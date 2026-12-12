@@ -2,10 +2,10 @@
   "frames": {
     "tile/cart_floor_0": {
       "frame": {
-        "x": 34,
-        "y": 0,
-        "w": 36,
-        "h": 36
+        "x": 36,
+        "y": 2,
+        "w": 32,
+        "h": 32
       },
       "rotated": false,
       "trimmed": false,
@@ -22,10 +22,10 @@
     },
     "tile/cart_floor_1": {
       "frame": {
-        "x": 70,
-        "y": 0,
-        "w": 36,
-        "h": 36
+        "x": 72,
+        "y": 2,
+        "w": 32,
+        "h": 32
       },
       "rotated": false,
       "trimmed": false,
@@ -42,10 +42,10 @@
     },
     "tile/cart_floor_2": {
       "frame": {
-        "x": 0,
-        "y": 50,
-        "w": 36,
-        "h": 36
+        "x": 2,
+        "y": 52,
+        "w": 32,
+        "h": 32
       },
       "rotated": false,
       "trimmed": false,
@@ -62,10 +62,10 @@
     },
     "tile/cart_floor_3": {
       "frame": {
-        "x": 36,
-        "y": 50,
-        "w": 36,
-        "h": 36
+        "x": 38,
+        "y": 52,
+        "w": 32,
+        "h": 32
       },
       "rotated": false,
       "trimmed": false,
@@ -82,10 +82,10 @@
     },
     "tile/cart_wall_0": {
       "frame": {
-        "x": 72,
-        "y": 50,
-        "w": 36,
-        "h": 36
+        "x": 74,
+        "y": 52,
+        "w": 32,
+        "h": 32
       },
       "rotated": false,
       "trimmed": false,
@@ -102,10 +102,10 @@
     },
     "tile/cart_wall_1": {
       "frame": {
-        "x": 0,
-        "y": 86,
-        "w": 36,
-        "h": 36
+        "x": 2,
+        "y": 88,
+        "w": 32,
+        "h": 32
       },
       "rotated": false,
       "trimmed": false,
@@ -122,10 +122,10 @@
     },
     "prop/lantern_bracket": {
       "frame": {
-        "x": 0,
-        "y": 0,
-        "w": 34,
-        "h": 50
+        "x": 1,
+        "y": 1,
+        "w": 32,
+        "h": 48
       },
       "rotated": false,
       "trimmed": false,
@@ -146,10 +146,10 @@
     },
     "fx/shadow_small": {
       "frame": {
-        "x": 36,
-        "y": 86,
-        "w": 26,
-        "h": 10
+        "x": 37,
+        "y": 87,
+        "w": 24,
+        "h": 8
       },
       "rotated": false,
       "trimmed": false,

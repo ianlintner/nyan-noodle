@@ -73,8 +73,9 @@ export function packPage(name, frames, manifest) {
     if (!category || category.page !== name)
       throw new Error(`Frame ${frame.key} does not belong to page ${name}`);
     const trimmed = category.trimmed ? trim(frame.image) : { image: frame.image, offset: null };
+    const padPx = category.extruded ? 2 : 1;
     const image = category.extruded ? extrude(trimmed.image, 2) : pad(trimmed.image, 1);
-    return { frame, def, category, image, trimmed: trimmed.offset };
+    return { frame, def, category, image, trimmed: trimmed.offset, padPx };
   });
 
   // Shelf packing: tallest first, ties by key, left to right.
@@ -115,7 +116,16 @@ export function packPage(name, frames, manifest) {
         p.image.rgba.subarray(row * p.image.w * 4, (row + 1) * p.image.w * 4),
         ((y + row) * size + x) * 4,
       );
-    placed.set(p.frame.key, { x, y, image: p.image });
+    placed.set(p.frame.key, {
+      x,
+      y,
+      image: p.image,
+      // JSON Hash frame rects exclude padding/extrusion and trim offsets.
+      innerX: x + (p.trimmed ? p.trimmed.x : 0) + p.padPx,
+      innerY: y + (p.trimmed ? p.trimmed.y : 0) + p.padPx,
+      innerW: p.trimmed ? p.trimmed.w : p.def.w,
+      innerH: p.trimmed ? p.trimmed.h : p.def.h,
+    });
     x += p.image.w;
     shelfH = Math.max(shelfH, p.image.h);
   }
@@ -140,11 +150,11 @@ export function packPage(name, frames, manifest) {
     const at = placed.get(def.key);
     const sourceSize = { w: def.w, h: def.h };
     const entry = {
-      frame: { x: at.x, y: at.y, w: p.image.w, h: p.image.h },
+      frame: { x: at.innerX, y: at.innerY, w: at.innerW, h: at.innerH },
       rotated: false,
       trimmed: !!p.trimmed,
       spriteSourceSize: p.trimmed
-        ? { x: p.trimmed.x, y: p.trimmed.y, w: def.w, h: def.h }
+        ? { x: p.trimmed.x, y: p.trimmed.y, w: p.trimmed.w, h: p.trimmed.h }
         : { x: 0, y: 0, w: def.w, h: def.h },
       sourceSize,
     };

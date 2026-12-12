@@ -2,10 +2,10 @@
   "frames": {
     "food/bowl_tonkotsu_counter": {
       "frame": {
-        "x": 0,
-        "y": 0,
-        "w": 66,
-        "h": 66
+        "x": 1,
+        "y": 1,
+        "w": 64,
+        "h": 64
       },
       "rotated": false,
       "trimmed": false,
@@ -22,10 +22,10 @@
     },
     "food/bowl_tonkotsu_table": {
       "frame": {
-        "x": 66,
-        "y": 0,
-        "w": 26,
-        "h": 22
+        "x": 67,
+        "y": 1,
+        "w": 24,
+        "h": 20
       },
       "rotated": false,
       "trimmed": false,

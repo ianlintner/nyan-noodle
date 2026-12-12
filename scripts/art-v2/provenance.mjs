@@ -1,7 +1,7 @@
 // Provenance audit for hand/hosted/generated stills under art-src/.
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { join } from 'node:path';
+import { relative, resolve, isAbsolute } from 'node:path';
 
 const ROOT = 'art-src';
 const FILE = `${ROOT}/provenance.jsonl`;
@@ -43,6 +43,7 @@ function rowError(row, line) {
 /** @returns {string[]} provenance errors; empty when the audit is clean. */
 export function checkProvenance() {
   const errors = [];
+  const rootAbs = resolve(ROOT);
   if (!existsSync(FILE)) return [`${FILE}: missing provenance file`];
   const rows = [];
   const text = readFileSync(FILE, 'utf8');
@@ -56,17 +57,25 @@ export function checkProvenance() {
       return;
     }
     const problem = rowError(row, `line ${i + 1}`);
-    if (problem) errors.push(problem);
+    if (problem) {
+      errors.push(problem);
+      return;
+    }
     rows.push({ row, line: i + 1 });
   });
 
   for (const { row, line } of rows) {
-    const path = join(process.cwd(), row.file);
-    if (!existsSync(path)) {
+    const path = resolve(process.cwd(), row.file);
+    const rel = relative(rootAbs, path);
+    if (isAbsolute(rel) || rel.startsWith('..')) {
+      errors.push(`${line}: file is outside ${ROOT}: ${row.file}`);
+      continue;
+    }
+    if (!existsSync(path) || !statSync(path).isFile()) {
       errors.push(`${line}: file is missing: ${row.file}`);
       continue;
     }
-    if (statSync(path).isFile() && sha256(readFileSync(path)) !== row.sha256)
+    if (sha256(readFileSync(path)) !== row.sha256)
       errors.push(`${line}: sha256 does not match ${row.file}`);
   }
 
