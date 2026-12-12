@@ -76,7 +76,8 @@ function boot(): void {
     antialias: false,
     scale: {
       mode: Phaser.Scale.NONE,
-      zoom: computeViewportFit(window.innerWidth, window.innerHeight).zoom,
+      zoom: computeViewportFit(window.innerWidth, window.innerHeight, window.devicePixelRatio || 1)
+        .zoom,
     },
     scene: sceneList(first),
   });
@@ -88,17 +89,21 @@ function boot(): void {
       height: Math.round(vv?.height ?? window.innerHeight),
     };
   };
-  let lastPortrait = computeViewportFit(viewportSize().width, viewportSize().height).portrait;
+  let lastPortrait = computeViewportFit(
+    viewportSize().width,
+    viewportSize().height,
+    window.devicePixelRatio || 1,
+  ).portrait;
 
   /**
-   * Integer zoom when the viewport can hold a whole native frame; on a narrow
-   * portrait phone the exact fractional fit keeps every HUD pixel reachable.
-   * The canvas is absolutely positioned so the remaining space is a true
+   * Prefer a whole number of device pixels per native pixel (at least one CSS pixel);
+   * on a narrow portrait phone the exact fractional fit keeps every HUD pixel
+   * reachable. The canvas is absolutely positioned so the remaining space is a true
    * letterbox rather than a stretched frame.
    */
   function applyFit(): void {
     const { width, height } = viewportSize();
-    const fit = computeViewportFit(width, height);
+    const fit = computeViewportFit(width, height, window.devicePixelRatio || 1);
     game.scale.setZoom(fit.zoom);
     const canvas = game.canvas;
     canvas.style.position = 'absolute';
