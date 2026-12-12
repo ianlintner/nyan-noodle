@@ -18,7 +18,11 @@ interface Fake {
 }
 
 class FakeGain implements GainLike {
-  gain = { value: 1, setValueAtTime: vi.fn((value: number) => (this.gain.value = value)) };
+  gain = {
+    value: 1,
+    setValueAtTime: vi.fn((value: number) => (this.gain.value = value)),
+    linearRampToValueAtTime: vi.fn((value: number) => (this.gain.value = value)),
+  };
   connections: AudioNodeLike[] = [];
   connect(node: AudioNodeLike): void {
     this.connections.push(node);

@@ -15,6 +15,7 @@ export interface ShopEvent {
   readonly beat: number;
   readonly customerId: number;
   readonly type: ShopEventType;
+  readonly outcome?: 'served' | 'lost';
 }
 
 interface Runtime {
@@ -267,7 +268,7 @@ export class ShopDirector {
     r.bowl = null;
     r.label?.destroy();
     r.label = null;
-    this.log(beat, r.visit.customerId, 'leave');
+    this.log(beat, r.visit.customerId, 'leave', r.visit.outcome);
     const exit = this.layout.spawns[r.visit.customerId % 2]!;
     const path = findPath(this.layout.blocked, r.actor.cell, exit);
     const finish = (): void => {
@@ -279,7 +280,12 @@ export class ShopDirector {
     else finish();
   }
 
-  private log(beat: number, customerId: number, type: ShopEventType): void {
-    this.events.push({ beat: Math.floor(beat), customerId, type });
+  private log(
+    beat: number,
+    customerId: number,
+    type: ShopEventType,
+    outcome?: 'served' | 'lost',
+  ): void {
+    this.events.push({ beat: Math.floor(beat), customerId, type, outcome });
   }
 }

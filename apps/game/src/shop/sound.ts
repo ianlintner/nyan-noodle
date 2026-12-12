@@ -3,6 +3,7 @@ import { audio } from '../audio/manager';
 import { createPauseOverlay } from '../audio/pause';
 import { persistAudioSettings } from '../audio/controller';
 import type { ShopEvent } from './director';
+import { cueFor } from './soundCues';
 
 export interface ShopSoundSource {
   events(): readonly ShopEvent[];
@@ -49,13 +50,8 @@ export class ShopSound {
     if (beat < this.lastBeat) this.lastSeen = 0;
     this.lastBeat = beat;
     for (let i = this.lastSeen; i < events.length; i++) {
-      const type = events[i]!.type;
-      // `spawn` is the arrival event emitted by ShopDirector; `queue` is declared but never
-      // emitted, so keying the ticket chime off `queue` left it silent during service.
-      if (type === 'spawn') audio.play('ticket');
-      else if (type === 'enter') audio.play('sizzle');
-      else if (type === 'sit') audio.play('meow');
-      else if (type === 'leave') audio.play('coins');
+      const cue = cueFor(events[i]!);
+      if (cue) audio.play(cue);
     }
     this.lastSeen = events.length;
   }
