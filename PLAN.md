@@ -73,5 +73,10 @@ Still no backend-dependent gameplay, accounts, ads or paid currency. Order is by
 | 3.5 | Cloud saves (opt-in, export-first) | - | keep IndexedDB as source of truth; optional sync via the user's own file/storage (e.g. a save-file download/upload or a third-party storage picker). No Nyan Noodle accounts or server. Conflict = newest-wins with backup. |
 | 3.6 | Polish carry-overs | - | phone landscape scaling decision (F4), deterministic kitchen e2e (F5), real bitmap font. |
 
+## Phase 4 — graduation to 1.0
+See the [graduation plan](docs/GRADUATION-PLAN.md) for milestones and approval gates.
+The [style book](docs/stylebook/README.md) sets the design rules for the rebuild.
+The classic game is frozen after NN-G0; the v2 rebuild lands behind `?v2=1`.
+
 ## Later
 Multiplayer/visiting shops, localization, lexiconlang-generated cat names, music beyond the procedural loop.
