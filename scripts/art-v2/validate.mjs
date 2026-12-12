@@ -12,14 +12,18 @@ const round6 = (n) => Math.round(n * 1e6) / 1e6;
 
 /** Restore a packed frame's rectangle to its untrimmed source size. */
 function restoreSource(image, entry) {
-  const { w, h } = entry.sourceSize;
+  const { w, h } = entry.sourceSize ?? { w: 0, h: 0 };
+  if (!w || !h) return { w: 0, h: 0, rgba: new Uint8Array(0) };
+  const rect = entry.frame ?? { x: 0, y: 0, w: 0, h: 0 };
+  const source = entry.spriteSourceSize ?? { x: 0, y: 0, w: rect.w, h: rect.h };
   const out = { w, h, rgba: new Uint8Array(w * h * 4) };
-  const rect = entry.frame;
+  if (rect.x < 0 || rect.y < 0 || rect.x + rect.w > image.w || rect.y + rect.h > image.h)
+    return out;
   for (let y = 0; y < rect.h; y++)
     for (let x = 0; x < rect.w; x++) {
       const s = ((rect.y + y) * image.w + rect.x + x) * 4;
-      const dx = x + entry.spriteSourceSize.x;
-      const dy = y + entry.spriteSourceSize.y;
+      const dx = x + source.x;
+      const dy = y + source.y;
       if (dx >= w || dy >= h) continue;
       const d = (dy * w + dx) * 4;
       out.rgba[d] = image.rgba[s];
@@ -125,15 +129,18 @@ export function validateAtlasV2(pages, manifest) {
       if (found.has(key)) continue;
       add(key, 'frames', `${anim} is missing frame ${i} of ${count}`);
     }
-    for (const key of Object.keys(found)) {
+    for (const key of found.keys()) {
       if (!key.startsWith(`${group}_`)) continue;
       if (!/^\d+$/.test(key.slice(group.length + 1))) continue;
       if (Number(key.slice(group.length + 1)) >= count)
         add(key, 'frames', `${anim} has ${count} numbered frames; index is out of range`);
     }
-    if (!manifest.FRAMES.some((d) => d.key === `${group}_0`))
-      add(`${group}_0`, 'frames', `${anim} has no frame 0`);
   }
+
+  // A packed key absent from the manifest is an untracked frame.
+  const declared = new Set(manifest.FRAMES.map((d) => d.key));
+  for (const key of found.keys())
+    if (!declared.has(key)) add(key, 'frames', 'packed key is not in the manifest');
 
   // Consecutive animation frames must differ after restoring to source size.
   const restored = new Map();
@@ -153,21 +160,24 @@ export function validateAtlasV2(pages, manifest) {
   return errors;
 }
 
-if (process.argv[1]?.endsWith('validate.mjs')) {
-  const manifest = { FRAMES, CATEGORIES, ANIMATIONS };
+/** Read the committed atlas pages from disk (also used by the CLI). */
+export function loadCommittedPages() {
   const pages = [];
   for (const def of FRAMES) {
     const name = CATEGORIES[def.category].page;
-    let page = pages.find((p) => p.name === name);
-    if (!page) {
-      page = {
-        name,
-        image: decodePng(readFileSync(`${OUT_DIR}/${name}.png`)),
-        json: JSON.parse(readFileSync(`${OUT_DIR}/${name}.json`, 'utf8')),
-      };
-      pages.push(page);
-    }
+    if (pages.some((p) => p.name === name)) continue;
+    pages.push({
+      name,
+      image: decodePng(readFileSync(`${OUT_DIR}/${name}.png`)),
+      json: JSON.parse(readFileSync(`${OUT_DIR}/${name}.json`, 'utf8')),
+    });
   }
+  return pages;
+}
+
+if (process.argv[1]?.endsWith('validate.mjs')) {
+  const manifest = { FRAMES, CATEGORIES, ANIMATIONS };
+  const pages = loadCommittedPages();
   const errors = validateAtlasV2(pages, manifest);
   for (const error of errors) console.error(error);
   console.info(`art2:validate: ${errors.length} error(s) across ${pages.length} page(s)`);

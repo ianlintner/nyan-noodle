@@ -5,7 +5,9 @@ import { FRAMES } from './manifest.mjs';
 import { packPage } from './pack-atlas.mjs';
 import { isOutlineColor, pixelHex } from './outline.mjs';
 import { PALETTE_V2 } from './canvas.mjs';
-import { validateAtlasV2 } from './validate.mjs';
+import { validateAtlasV2, loadCommittedPages } from './validate.mjs';
+import { buildSheets } from './contact-sheet.mjs';
+import { readFileSync } from 'node:fs';
 
 const clean = () => structuredClone(buildPages());
 const pageWith = (pages, key) => pages.find((p) => p.json.frames[key]);
@@ -14,7 +16,29 @@ const rules = (errors, rule) => errors.filter((e) => e.includes(`: ${rule}:`));
 
 describe('validateAtlasV2', () => {
   it('accepts the committed atlas pages', () => {
-    expect(validateAtlasV2(clean(), MANIFEST)).toEqual([]);
+    const pages = loadCommittedPages();
+    expect(pages.length).toBeGreaterThan(0);
+    expect(validateAtlasV2(pages, MANIFEST)).toEqual([]);
+  });
+
+  it('reports an out-of-range animation frame index as frames', () => {
+    const pages = clean();
+    const key = 'cat/tabby/walk_99';
+    const source = pageWith(pages, 'cat/tabby/walk_5').json.frames['cat/tabby/walk_5'];
+    const page = pageWith(pages, 'cat/tabby/walk_5');
+    page.json.frames[key] = structuredClone(source);
+    const errors = rules(validateAtlasV2(pages, MANIFEST), 'frames');
+    expect(errors.some((e) => e.startsWith(`${key}: frames:`))).toBe(true);
+  });
+
+  it('reports malformed metadata without throwing', () => {
+    const pages = clean();
+    const key = 'cat/tabby/idle_0';
+    delete pageWith(pages, key).json.frames[key].sourceSize;
+    expect(() => validateAtlasV2(pages, MANIFEST)).not.toThrow();
+    expect(
+      rules(validateAtlasV2(pages, MANIFEST), 'size').some((e) => e.startsWith(`${key}: size:`)),
+    ).toBe(true);
   });
 
   it('reports one off-palette pixel as palette', () => {
@@ -91,5 +115,13 @@ describe('validateAtlasV2', () => {
     const errors = validateAtlasV2(pages, MANIFEST);
     expect(errors.some((e) => e.startsWith(`${key}: size:`))).toBe(true);
     expect(errors.some((e) => e.startsWith(`${key}: pivot:`))).toBe(true);
+  });
+});
+
+describe('contact sheets', () => {
+  it('regenerates the committed sheets byte-for-byte', () => {
+    const sheets = buildSheets();
+    expect(sheets.size).toBe(2);
+    for (const [path, bytes] of sheets) expect(bytes.equals(readFileSync(path))).toBe(true);
   });
 });
