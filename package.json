@@ -13,10 +13,12 @@
     "apps/*"
   ],
   "scripts": {
-    "check": "npm run typecheck && npm run lint && npm run format:check && npm run test && npm run validate-assets && npm run build",
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm run test && npm run validate-assets && npm run build && npm run art2:validate",
     "assets:generate": "node scripts/generate-art.mjs",
     "art2:spike": "node scripts/art-v2/spike.mjs",
     "art2:build": "node scripts/art-v2/build.mjs",
+    "art2:validate": "node scripts/art-v2/validate.mjs",
+    "art2:sheets": "node scripts/art-v2/contact-sheet.mjs",
     "assets:icons": "node scripts/generate-icons.mjs",
     "validate-assets": "node scripts/validate-assets.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json && npm run typecheck --workspaces --if-present",
