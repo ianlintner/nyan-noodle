@@ -1,0 +1,197 @@
+{
+  "version": 1,
+  "tokens": [
+    {
+      "name": "ink",
+      "hex": "#2b1d2e"
+    },
+    {
+      "name": "outline",
+      "hex": "#3d2b3f"
+    },
+    {
+      "name": "cream",
+      "hex": "#fff3d6"
+    },
+    {
+      "name": "brothGold",
+      "hex": "#f2b84b"
+    },
+    {
+      "name": "misoOrange",
+      "hex": "#e8833a"
+    },
+    {
+      "name": "chiliRed",
+      "hex": "#d6453d"
+    },
+    {
+      "name": "noriGreen",
+      "hex": "#3f7a52"
+    },
+    {
+      "name": "scallion",
+      "hex": "#8fc66b"
+    },
+    {
+      "name": "steamWhite",
+      "hex": "#f4f7f8"
+    },
+    {
+      "name": "woodLight",
+      "hex": "#c98f5a"
+    },
+    {
+      "name": "woodMid",
+      "hex": "#9a6340"
+    },
+    {
+      "name": "woodDark",
+      "hex": "#6b3f2e"
+    },
+    {
+      "name": "norenIndigo",
+      "hex": "#3b4a8c"
+    },
+    {
+      "name": "nightBlue",
+      "hex": "#232a4d"
+    },
+    {
+      "name": "paperPink",
+      "hex": "#f4b6c2"
+    },
+    {
+      "name": "sakura",
+      "hex": "#ec8fa7"
+    },
+    {
+      "name": "slate",
+      "hex": "#5b6475"
+    },
+    {
+      "name": "stone",
+      "hex": "#8b93a1"
+    },
+    {
+      "name": "tatami",
+      "hex": "#d9c98a"
+    },
+    {
+      "name": "lanternYellow",
+      "hex": "#ffd86b"
+    },
+    {
+      "name": "tabbyOrange",
+      "hex": "#e39a4f"
+    },
+    {
+      "name": "catGrey",
+      "hex": "#9aa3b2"
+    },
+    {
+      "name": "catBlack",
+      "hex": "#2d2a33"
+    },
+    {
+      "name": "catWhite",
+      "hex": "#f2efe9"
+    },
+    {
+      "name": "nightDeep",
+      "hex": "#171b36"
+    },
+    {
+      "name": "duskPeriwinkle",
+      "hex": "#5c6db5"
+    },
+    {
+      "name": "shadowSlate",
+      "hex": "#3e4456"
+    },
+    {
+      "name": "pebbleLight",
+      "hex": "#c3cad4"
+    },
+    {
+      "name": "woodUmber",
+      "hex": "#4a2821"
+    },
+    {
+      "name": "parchment",
+      "hex": "#f2dfad"
+    },
+    {
+      "name": "crimsonDeep",
+      "hex": "#8f242c"
+    },
+    {
+      "name": "glowPale",
+      "hex": "#fff0a8"
+    },
+    {
+      "name": "mossDeep",
+      "hex": "#244c3c"
+    },
+    {
+      "name": "bambooMid",
+      "hex": "#64a15d"
+    },
+    {
+      "name": "sproutLight",
+      "hex": "#bfe394"
+    },
+    {
+      "name": "plumRose",
+      "hex": "#9e4b6b"
+    },
+    {
+      "name": "rosewood",
+      "hex": "#c46885"
+    },
+    {
+      "name": "blossomPale",
+      "hex": "#fbe0e5"
+    },
+    {
+      "name": "shoyuDark",
+      "hex": "#522d24"
+    },
+    {
+      "name": "siameseSeal",
+      "hex": "#4f362f"
+    },
+    {
+      "name": "charcoalFur",
+      "hex": "#45414f"
+    },
+    {
+      "name": "caramelFur",
+      "hex": "#b86e37"
+    },
+    {
+      "name": "chashuCrust",
+      "hex": "#a84b3a"
+    },
+    {
+      "name": "warmIvory",
+      "hex": "#dfd8cb"
+    },
+    {
+      "name": "tealTile",
+      "hex": "#387c8a"
+    },
+    {
+      "name": "seafoamGlaze",
+      "hex": "#6bb6b8"
+    },
+    {
+      "name": "lavenderSleep",
+      "hex": "#7d84b8"
+    },
+    {
+      "name": "amberSky",
+      "hex": "#e8a26b"
+    }
+  ]
+}
