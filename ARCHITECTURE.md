@@ -77,3 +77,7 @@ prep: buyStock (<= stockCap(tier)) -> planService (demand x tier, seats) -> sett
 ```
 
 Capacity has three ceilings and the binding one moves as the shop grows: owner + staff bowls (`day.ts`), seats (`shop.ts` x stoves, `layoutRules.ts`), and the pantry (`STOCK_CAP_BY_TIER`). A new tier must raise all three, or the cheapest one silently caps it (the Phase 2 playtest found Grand Hall capped by a flat 40-bowl pantry).
+
+## Planned: the v2 rebuild
+
+The new game will run behind the URL flag `?v2=1`. Neither the gameplay code in `apps/game/src/v2/` nor the live simulation in `packages/sim/src/live/` exists yet; only the v2 art atlases are in place. The classic game is frozen after NN-G0 and stays the default until owner Gate 2. See [the style book](docs/stylebook/README.md).

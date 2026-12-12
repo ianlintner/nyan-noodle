@@ -13,7 +13,8 @@
     "apps/*"
   ],
   "scripts": {
-    "check": "npm run typecheck && npm run lint && npm run format:check && npm run test && npm run validate-assets && npm run build && npm run art2:validate",
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm run test && npm run validate-assets && npm run build && npm run art2:validate && npm run docs:links",
+    "docs:links": "node scripts/check-doc-links.mjs docs/stylebook docs/GRADUATION-PLAN.md",
     "assets:generate": "node scripts/generate-art.mjs",
     "art2:spike": "node scripts/art-v2/spike.mjs",
     "art2:build": "node scripts/art-v2/build.mjs",
