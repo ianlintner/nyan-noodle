@@ -1,10 +1,19 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { decodePng } from '../art/core.mjs';
+import {
+  existsSync,
+  readFileSync,
+  mkdirSync,
+  mkdtempSync,
+  writeFileSync,
+  rmSync,
+  symlinkSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildAtlases, buildPages } from './build.mjs';
+import { buildAtlases, buildPages, buildFrames, OUT_DIR } from './build.mjs';
 import { FRAMES, CATEGORIES, ANIMATIONS } from './manifest.mjs';
 import { packPage } from './pack-atlas.mjs';
 import { checkProvenance } from './provenance.mjs';
@@ -106,6 +115,52 @@ describe('v2 atlas build', () => {
     const world = pages.find((p) => p.name === 'world-0');
     expect(world.json.frames['prop/lantern_bracket'].pivot).toEqual({ x: 0.5, y: 1 });
   });
+
+  it('round-trips every frame rect to the source pixels', () => {
+    const sources = new Map(buildFrames().map((f) => [f.key, f.image]));
+    for (const page of pages) {
+      // Decode the built atlas so this covers the committed PNG bytes too.
+      const img = decodePng(readFileSync(`${OUT_DIR}/${page.name}.png`));
+      expect([img.w, img.h]).toEqual([page.image.w, page.image.h]);
+      for (const [key, entry] of Object.entries(page.json.frames)) {
+        const src = sources.get(key);
+        const { x, y, w, h } = entry.frame;
+        const sx = entry.trimmed ? entry.spriteSourceSize.x : 0;
+        const sy = entry.trimmed ? entry.spriteSourceSize.y : 0;
+        let mismatch = 0;
+        for (let dy = 0; dy < h; dy++)
+          for (let dx = 0; dx < w; dx++) {
+            const ax = x + dx;
+            const ay = y + dy;
+            if (ax < 0 || ay < 0 || ax >= img.w || ay >= img.h) {
+              mismatch++;
+              continue;
+            }
+            for (let c = 0; c < 4; c++)
+              if (
+                img.rgba[(ay * img.w + ax) * 4 + c] !==
+                src.rgba[((sy + dy) * src.w + sx + dx) * 4 + c]
+              ) {
+                mismatch++;
+                break;
+              }
+          }
+        expect(mismatch, `${key}: ${mismatch}/${w * h} pixels differ`).toBe(0);
+      }
+    }
+  });
+
+  it('rejects a frame wider than any candidate page', () => {
+    const w = 1100;
+    const rgba = new Uint8Array(w * 8 * 4).fill(255);
+    expect(() =>
+      packPage('cats-0', [{ key: 'cat/tabby/idle_0', image: { w, h: 8, rgba } }], {
+        FRAMES,
+        CATEGORIES,
+        ANIMATIONS,
+      }),
+    ).toThrow(/does not fit/);
+  });
 });
 
 describe('v2 provenance', () => {
@@ -151,6 +206,35 @@ describe('v2 provenance', () => {
       expect(errors.some((e) => e.includes('file is missing'))).toBe(true);
       expect(errors.some((e) => e.includes('outside art-src'))).toBe(true);
       expect(errors.some((e) => e.includes('expected exactly one provenance row'))).toBe(true);
+    } finally {
+      process.chdir(prev);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects a provenance row whose symlink escapes art-src', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'art2-prov-link-'));
+    const prev = process.cwd();
+    try {
+      process.chdir(dir);
+      mkdirSync('art-src/stills', { recursive: true });
+      writeFileSync('outside.png', 'x');
+      symlinkSync('../../outside.png', 'art-src/stills/link.png');
+      writeFileSync(
+        'art-src/provenance.jsonl',
+        JSON.stringify({
+          file: 'art-src/stills/link.png',
+          method: 'hand',
+          model: '',
+          seed: null,
+          prompt_sha256: null,
+          est_cost_usd: 0,
+          sha256: sha('x'),
+          approved: true,
+        }) + '\n',
+      );
+      const errors = checkProvenance();
+      expect(errors.some((e) => e.includes('outside art-src'))).toBe(true);
     } finally {
       process.chdir(prev);
       rmSync(dir, { recursive: true, force: true });

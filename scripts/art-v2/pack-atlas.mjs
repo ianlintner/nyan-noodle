@@ -83,6 +83,8 @@ export function packPage(name, frames, manifest) {
     (a, b) => b.image.h - a.image.h || a.frame.key.localeCompare(b.frame.key),
   );
   const size = PAGES.find((side) => {
+    // A frame wider or taller than the candidate page can never fit anywhere.
+    if (prepared.some((p) => p.image.w > side || p.image.h > side)) return false;
     let x = 0;
     let y = 0;
     let shelfH = 0;
@@ -120,9 +122,10 @@ export function packPage(name, frames, manifest) {
       x,
       y,
       image: p.image,
-      // JSON Hash frame rects exclude padding/extrusion and trim offsets.
-      innerX: x + (p.trimmed ? p.trimmed.x : 0) + p.padPx,
-      innerY: y + (p.trimmed ? p.trimmed.y : 0) + p.padPx,
+      // JSON Hash frame rects exclude padding/extrusion. The image is already
+      // cropped, so the trim offset belongs only in spriteSourceSize.
+      innerX: x + p.padPx,
+      innerY: y + p.padPx,
       innerW: p.trimmed ? p.trimmed.w : p.def.w,
       innerH: p.trimmed ? p.trimmed.h : p.def.h,
     });

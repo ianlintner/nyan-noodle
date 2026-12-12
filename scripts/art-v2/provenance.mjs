@@ -1,5 +1,5 @@
 // Provenance audit for hand/hosted/generated stills under art-src/.
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync, realpathSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { relative, resolve, isAbsolute } from 'node:path';
 
@@ -19,6 +19,18 @@ const FIELDS = [
 ];
 
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
+
+const rootTarget = () => realpathSync(resolve(ROOT));
+
+function insideRoot(path) {
+  const inside = (p) => {
+    const rel = relative(rootTarget(), p);
+    return !isAbsolute(rel) && !rel.startsWith('..');
+  };
+  if (!inside(resolve(process.cwd(), path))) return false;
+  if (!existsSync(path)) return false;
+  return inside(realpathSync(path));
+}
 
 function rowError(row, line) {
   if (typeof row !== 'object' || row === null || Array.isArray(row))
@@ -43,7 +55,6 @@ function rowError(row, line) {
 /** @returns {string[]} provenance errors; empty when the audit is clean. */
 export function checkProvenance() {
   const errors = [];
-  const rootAbs = resolve(ROOT);
   if (!existsSync(FILE)) return [`${FILE}: missing provenance file`];
   const rows = [];
   const text = readFileSync(FILE, 'utf8');
@@ -65,13 +76,12 @@ export function checkProvenance() {
   });
 
   for (const { row, line } of rows) {
-    const path = resolve(process.cwd(), row.file);
-    const rel = relative(rootAbs, path);
-    if (isAbsolute(rel) || rel.startsWith('..')) {
-      errors.push(`${line}: file is outside ${ROOT}: ${row.file}`);
+    if (!insideRoot(row.file)) {
+      errors.push(`${line}: file is outside ${ROOT} (including symlink targets): ${row.file}`);
       continue;
     }
-    if (!existsSync(path) || !statSync(path).isFile()) {
+    const path = resolve(process.cwd(), row.file);
+    if (!statSync(path).isFile()) {
       errors.push(`${line}: file is missing: ${row.file}`);
       continue;
     }
@@ -83,7 +93,7 @@ export function checkProvenance() {
   if (existsSync(stills)) {
     for (const name of readdirSync(stills)) {
       const rel = `${stills}/${name}`;
-      if (!statSync(rel).isFile()) continue;
+      if (!statSync(rel).isFile() || !insideRoot(rel)) continue;
       const matching = rows.filter(({ row }) => row.file === rel);
       if (matching.length !== 1) {
         errors.push(`${rel}: expected exactly one provenance row, found ${matching.length}`);
