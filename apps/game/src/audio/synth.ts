@@ -8,7 +8,11 @@ export interface AudioNodeLike {
 }
 
 export interface GainLike extends AudioNodeLike {
-  gain: { value: number; setValueAtTime(value: number, when: number): void };
+  gain: {
+    value: number;
+    setValueAtTime(value: number, when: number): void;
+    linearRampToValueAtTime(value: number, when: number): void;
+  };
 }
 
 export interface OscillatorLike extends AudioNodeLike {
@@ -59,6 +63,24 @@ export type SfxName =
   | 'click';
 
 export type MusicMode = 'prep' | 'service';
+
+export const ATTACK_S = 0.006;
+export const RELEASE_S = 0.04;
+
+/** Fade in and out so scheduled notes do not start or stop as audible clicks. */
+export function shapeEnvelope(
+  param: GainLike['gain'],
+  level: number,
+  at: number,
+  end: number,
+): void {
+  const attack = Math.min(ATTACK_S, (end - at) / 4);
+  const release = Math.min(RELEASE_S, (end - at) / 2);
+  param.setValueAtTime(0.0001, at);
+  param.linearRampToValueAtTime(level, at + attack);
+  param.setValueAtTime(level, end - release);
+  param.linearRampToValueAtTime(0.0001, end);
+}
 
 // A minor-pentatonic-ish loop: warm e-piano chords over a soft bass, with vinyl noise on top.
 const PREP_CHORDS = [
@@ -163,8 +185,7 @@ export class MusicSynth {
     const gain = this.ctx.createGain();
     osc.type = type;
     osc.frequency.setValueAtTime(frequency, at);
-    gain.gain.setValueAtTime(level, at);
-    gain.gain.setValueAtTime(0.0001, at + 0.55);
+    shapeEnvelope(gain.gain, level, at, at + 0.55);
     osc.connect(gain);
     gain.connect(this.bus);
     osc.start(at);
@@ -260,8 +281,7 @@ export function playSfx(ctx: AudioContextLike, bus: GainLike, name: SfxName): vo
       // Ramp across the audible duration, not at the end where the note is already faded out.
       osc.frequency.linearRampToValueAtTime(note.endFrequency, at + note.duration * 0.9);
     }
-    gain.gain.setValueAtTime(note.level ?? 0.1, at);
-    gain.gain.setValueAtTime(0.0001, at + note.duration);
+    shapeEnvelope(gain.gain, note.level ?? 0.1, at, at + note.duration);
     osc.connect(gain);
     gain.connect(bus);
     osc.start(at);
