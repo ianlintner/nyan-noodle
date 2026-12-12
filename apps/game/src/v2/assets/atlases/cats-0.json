@@ -1,0 +1,399 @@
+{
+  "frames": {
+    "cat/tabby/idle_0": {
+      "frame": {
+        "x": 51,
+        "y": 1,
+        "w": 23,
+        "h": 41
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 6,
+        "y": 5,
+        "w": 23,
+        "h": 41
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 48
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.916667
+      }
+    },
+    "cat/tabby/idle_1": {
+      "frame": {
+        "x": 1,
+        "y": 1,
+        "w": 23,
+        "h": 42
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 6,
+        "y": 5,
+        "w": 23,
+        "h": 42
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 48
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.916667
+      }
+    },
+    "cat/tabby/idle_2": {
+      "frame": {
+        "x": 76,
+        "y": 1,
+        "w": 23,
+        "h": 41
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 6,
+        "y": 5,
+        "w": 23,
+        "h": 41
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 48
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.916667
+      }
+    },
+    "cat/tabby/idle_3": {
+      "frame": {
+        "x": 26,
+        "y": 1,
+        "w": 23,
+        "h": 42
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 6,
+        "y": 5,
+        "w": 23,
+        "h": 42
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 48
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.916667
+      }
+    },
+    "cat/tabby/walk_0": {
+      "frame": {
+        "x": 179,
+        "y": 1,
+        "w": 24,
+        "h": 39
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 3,
+        "y": 7,
+        "w": 24,
+        "h": 39
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 48
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.916667
+      }
+    },
+    "cat/tabby/walk_1": {
+      "frame": {
+        "x": 101,
+        "y": 1,
+        "w": 24,
+        "h": 40
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 4,
+        "y": 7,
+        "w": 24,
+        "h": 40
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 48
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.916667
+      }
+    },
+    "cat/tabby/walk_2": {
+      "frame": {
+        "x": 205,
+        "y": 1,
+        "w": 24,
+        "h": 39
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 5,
+        "y": 7,
+        "w": 24,
+        "h": 39
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 48
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.916667
+      }
+    },
+    "cat/tabby/walk_3": {
+      "frame": {
+        "x": 127,
+        "y": 1,
+        "w": 24,
+        "h": 40
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 4,
+        "y": 7,
+        "w": 24,
+        "h": 40
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 48
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.916667
+      }
+    },
+    "cat/tabby/walk_4": {
+      "frame": {
+        "x": 231,
+        "y": 1,
+        "w": 24,
+        "h": 39
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 3,
+        "y": 7,
+        "w": 24,
+        "h": 39
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 48
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.916667
+      }
+    },
+    "cat/tabby/walk_5": {
+      "frame": {
+        "x": 153,
+        "y": 1,
+        "w": 24,
+        "h": 40
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 2,
+        "y": 7,
+        "w": 24,
+        "h": 40
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 48
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.916667
+      }
+    },
+    "cat/tabby/slurp_0": {
+      "frame": {
+        "x": 1,
+        "y": 45,
+        "w": 23,
+        "h": 38
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 6,
+        "y": 7,
+        "w": 23,
+        "h": 38
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 48
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.916667
+      }
+    },
+    "cat/tabby/slurp_1": {
+      "frame": {
+        "x": 76,
+        "y": 45,
+        "w": 23,
+        "h": 37
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 6,
+        "y": 8,
+        "w": 23,
+        "h": 37
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 48
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.916667
+      }
+    },
+    "cat/tabby/slurp_2": {
+      "frame": {
+        "x": 26,
+        "y": 45,
+        "w": 23,
+        "h": 38
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 6,
+        "y": 7,
+        "w": 23,
+        "h": 38
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 48
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.916667
+      }
+    },
+    "cat/tabby/slurp_3": {
+      "frame": {
+        "x": 101,
+        "y": 45,
+        "w": 23,
+        "h": 37
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 6,
+        "y": 8,
+        "w": 23,
+        "h": 37
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 48
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.916667
+      }
+    },
+    "cat/tabby/slurp_4": {
+      "frame": {
+        "x": 51,
+        "y": 45,
+        "w": 23,
+        "h": 38
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 6,
+        "y": 7,
+        "w": 23,
+        "h": 38
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 48
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.916667
+      }
+    },
+    "cat/tabby/slurp_5": {
+      "frame": {
+        "x": 126,
+        "y": 45,
+        "w": 23,
+        "h": 37
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 6,
+        "y": 8,
+        "w": 23,
+        "h": 37
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 48
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.916667
+      }
+    }
+  },
+  "meta": {
+    "app": "nyan-noodle/scripts/art-v2/build.mjs",
+    "version": "2",
+    "image": "cats-0.png",
+    "format": "RGBA8888",
+    "size": {
+      "w": 256,
+      "h": 256
+    },
+    "scale": "1"
+  }
+}

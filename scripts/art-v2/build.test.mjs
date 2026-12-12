@@ -1,0 +1,243 @@
+// @vitest-environment node
+import { describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
+import { decodePng } from '../art/core.mjs';
+import {
+  existsSync,
+  readFileSync,
+  mkdirSync,
+  mkdtempSync,
+  writeFileSync,
+  rmSync,
+  symlinkSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { buildAtlases, buildPages, buildFrames, OUT_DIR } from './build.mjs';
+import { FRAMES, CATEGORIES, ANIMATIONS } from './manifest.mjs';
+import { packPage } from './pack-atlas.mjs';
+import { checkProvenance } from './provenance.mjs';
+
+const sha = (buf) => createHash('sha256').update(buf).digest('hex');
+const pages = buildPages();
+const atlases = buildAtlases();
+
+describe('v2 atlas manifest', () => {
+  it('lists exactly the shared table with animation counts', () => {
+    expect(ANIMATIONS).toEqual({ idle: 4, walk: 6, slurp: 6 });
+    expect(FRAMES).toHaveLength(26);
+    expect(Object.keys(CATEGORIES)).toEqual([
+      'cat',
+      'tile',
+      'prop',
+      'fx',
+      'backdrop',
+      'food',
+      'icon',
+    ]);
+    expect(CATEGORIES.cat.trimmed).toBe(true);
+    for (const [key, c] of Object.entries(CATEGORIES))
+      if (key !== 'cat') expect(c.trimmed).toBe(false);
+  });
+});
+
+describe('v2 atlas build', () => {
+  it('is deterministic', () => {
+    expect([...buildAtlases().keys()]).toEqual([...atlases.keys()]);
+    for (const [path, buf] of atlases) expect(sha(buildAtlases().get(path))).toBe(sha(buf));
+  });
+
+  it('matches the committed files exactly', () => {
+    for (const [path, buf] of atlases) {
+      expect(existsSync(path), path).toBe(true);
+      expect(sha(readFileSync(path)), path).toBe(sha(buf));
+    }
+  });
+
+  it('packs three pages no larger than 1024x1024', () => {
+    expect(pages.map((p) => p.name)).toEqual(['cats-0', 'world-0', 'ui-food-0']);
+    for (const page of pages) {
+      expect(page.image.w).toBeLessThanOrEqual(1024);
+      expect(page.image.h).toBeLessThanOrEqual(1024);
+      expect(page.json.meta.size).toEqual({ w: page.image.w, h: page.image.h });
+    }
+  });
+
+  it('extrudes a synthetic tile by 2 px on every edge', () => {
+    const w = 32;
+    const h = 32;
+    const rgba = new Uint8Array(w * h * 4);
+    for (let i = 0; i < w * h; i++) rgba.set([240, 120, 60, 255], i * 4);
+    const page = packPage('world-0', [{ key: 'tile/cart_floor_0', image: { w, h, rgba } }], {
+      FRAMES,
+      CATEGORIES,
+      ANIMATIONS,
+    });
+    const f = page.json.frames['tile/cart_floor_0'].frame;
+    expect([f.w, f.h]).toEqual([32, 32]);
+    expect(page.json.frames['tile/cart_floor_0'].sourceSize).toEqual({ w: 32, h: 32 });
+    // The 2px bleed sits outside the JSON frame rect, on every edge.
+    const alpha = (x, y) => page.image.rgba[(y * page.image.w + x) * 4 + 3];
+    for (const x of [f.x - 2, f.x - 1, f.x, f.x + 31, f.x + 32, f.x + 33])
+      expect(alpha(x, f.y - 2), `top ${x}`).toBe(255);
+    for (const x of [f.x - 2, f.x - 1, f.x, f.x + 31, f.x + 32, f.x + 33])
+      expect(alpha(x, f.y + 33), `bottom ${x}`).toBe(255);
+    for (const y of [f.y - 2, f.y - 1, f.y, f.y + 31, f.y + 32, f.y + 33])
+      expect(alpha(f.x - 2, y), `left ${y}`).toBe(255);
+    for (const y of [f.y - 2, f.y - 1, f.y, f.y + 31, f.y + 32, f.y + 33])
+      expect(alpha(f.x + 33, y), `right ${y}`).toBe(255);
+  });
+
+  it('keeps untrimmed JSON frame rects at source size', () => {
+    for (const page of pages)
+      for (const def of FRAMES.filter((d) => CATEGORIES[d.category].page === page.name)) {
+        const entry = page.json.frames[def.key];
+        if (entry.trimmed) continue;
+        expect([entry.frame.w, entry.frame.h], def.key).toEqual([def.w, def.h]);
+        expect(entry.spriteSourceSize, def.key).toEqual({ x: 0, y: 0, w: def.w, h: def.h });
+      }
+  });
+
+  it('trims every cat frame and records a fractional pivot', () => {
+    const cats = pages.find((p) => p.name === 'cats-0');
+    for (const def of FRAMES.filter((f) => f.category === 'cat')) {
+      const entry = cats.json.frames[def.key];
+      expect(entry.trimmed, def.key).toBe(true);
+      expect(entry.sourceSize, def.key).toEqual({ w: 32, h: 48 });
+      expect(entry.pivot, def.key).toEqual({ x: 0.5, y: 0.916667 });
+      expect(entry.frame.w, def.key).toBe(entry.spriteSourceSize.w);
+      expect(entry.frame.h, def.key).toBe(entry.spriteSourceSize.h);
+      expect(entry.spriteSourceSize.w, def.key).toBeLessThan(def.w);
+    }
+  });
+
+  it('records the lantern bracket pivot', () => {
+    const world = pages.find((p) => p.name === 'world-0');
+    expect(world.json.frames['prop/lantern_bracket'].pivot).toEqual({ x: 0.5, y: 1 });
+  });
+
+  it('round-trips every frame rect to the source pixels', () => {
+    const sources = new Map(buildFrames().map((f) => [f.key, f.image]));
+    for (const page of pages) {
+      // Decode the built atlas so this covers the committed PNG bytes too.
+      const img = decodePng(readFileSync(`${OUT_DIR}/${page.name}.png`));
+      expect([img.w, img.h]).toEqual([page.image.w, page.image.h]);
+      for (const [key, entry] of Object.entries(page.json.frames)) {
+        const src = sources.get(key);
+        const { x, y, w, h } = entry.frame;
+        const sx = entry.trimmed ? entry.spriteSourceSize.x : 0;
+        const sy = entry.trimmed ? entry.spriteSourceSize.y : 0;
+        let mismatch = 0;
+        for (let dy = 0; dy < h; dy++)
+          for (let dx = 0; dx < w; dx++) {
+            const ax = x + dx;
+            const ay = y + dy;
+            if (ax < 0 || ay < 0 || ax >= img.w || ay >= img.h) {
+              mismatch++;
+              continue;
+            }
+            for (let c = 0; c < 4; c++)
+              if (
+                img.rgba[(ay * img.w + ax) * 4 + c] !==
+                src.rgba[((sy + dy) * src.w + sx + dx) * 4 + c]
+              ) {
+                mismatch++;
+                break;
+              }
+          }
+        expect(mismatch, `${key}: ${mismatch}/${w * h} pixels differ`).toBe(0);
+      }
+    }
+  });
+
+  it('rejects a frame wider than any candidate page', () => {
+    const w = 1100;
+    const rgba = new Uint8Array(w * 8 * 4).fill(255);
+    expect(() =>
+      packPage('cats-0', [{ key: 'cat/tabby/idle_0', image: { w, h: 8, rgba } }], {
+        FRAMES,
+        CATEGORIES,
+        ANIMATIONS,
+      }),
+    ).toThrow(/does not fit/);
+  });
+});
+
+describe('v2 provenance', () => {
+  it('has no errors for the empty code-drawn source set', () => {
+    expect(checkProvenance()).toEqual([]);
+  });
+
+  it('reports invalid rows, missing files, hash mismatches and unlisted stills', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'art2-prov-'));
+    const prev = process.cwd();
+    try {
+      process.chdir(dir);
+      mkdirSync('art-src/stills', { recursive: true });
+      writeFileSync('art-src/stills/a.png', 'a');
+      writeFileSync('art-src/stills/b.png', 'b');
+      writeFileSync('art-src/stills/c.png', 'c');
+      mkdirSync('art-src/dir');
+      const row = (file, sha256) =>
+        JSON.stringify({
+          file,
+          method: 'hand',
+          model: '',
+          seed: null,
+          prompt_sha256: null,
+          est_cost_usd: 0,
+          sha256,
+          approved: true,
+        });
+      writeFileSync(
+        'art-src/provenance.jsonl',
+        [
+          'null',
+          row('art-src/stills/a.png', 'a'.repeat(64)),
+          row('art-src/stills/b.png', sha('b')),
+          row('art-src/stills/missing.png', '0'.repeat(64)),
+          row('../outside.png', '0'.repeat(64)),
+          row('art-src/dir', '0'.repeat(64)),
+        ].join('\n') + '\n',
+      );
+      const errors = checkProvenance();
+      expect(errors.some((e) => e.includes('row is not a JSON object'))).toBe(true);
+      expect(errors.some((e) => e.includes('sha256 does not match'))).toBe(true);
+      expect(errors.some((e) => e.includes('file is missing'))).toBe(true);
+      expect(errors.some((e) => e.includes('outside art-src'))).toBe(true);
+      expect(errors.some((e) => e.includes('expected exactly one provenance row'))).toBe(true);
+    } finally {
+      process.chdir(prev);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects a provenance row whose symlink escapes art-src', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'art2-prov-link-'));
+    const prev = process.cwd();
+    try {
+      process.chdir(dir);
+      mkdirSync('art-src/stills', { recursive: true });
+      writeFileSync('outside.png', 'x');
+      symlinkSync('../../outside.png', 'art-src/stills/link.png');
+      writeFileSync(
+        'art-src/provenance.jsonl',
+        JSON.stringify({
+          file: 'art-src/stills/link.png',
+          method: 'hand',
+          model: '',
+          seed: null,
+          prompt_sha256: null,
+          est_cost_usd: 0,
+          sha256: sha('x'),
+          approved: true,
+        }) + '\n',
+      );
+      const errors = checkProvenance();
+      expect(errors.some((e) => e.includes('outside art-src'))).toBe(true);
+    } finally {
+      process.chdir(prev);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

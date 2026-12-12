@@ -10,3 +10,4 @@ PLAN.md
 
 # Generated pixel-art atlas JSON
 apps/game/public/assets/
+apps/game/src/v2/assets/atlases/
