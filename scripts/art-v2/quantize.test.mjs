@@ -51,7 +51,31 @@ describe('quantize', () => {
     for (const [token, hex] of Object.entries(PALETTE_V2)) expect(snapLab(...rgb(hex))).toBe(token);
   });
 
+  it('matches the Sharma/Wu/Dalal CIEDE2000 reference pairs, including blue hues', () => {
+    // Published reference data: Sharma, Wu & Dalal (2005), pairs 1-11 and 34.
+    const pairs = [
+      [[50, 2.6772, -79.7751], [50, 0, -82.7485], 2.0425],
+      [[50, 3.1571, -77.2803], [50, 0, -82.7485], 2.8615],
+      [[50, 2.8361, -74.02], [50, 0, -82.7485], 3.4412],
+      [[50, -1.3802, -84.2814], [50, 0, -82.7485], 1.0],
+      [[50, -1.1848, -84.8006], [50, 0, -82.7485], 1.0],
+      [[50, -0.9009, -85.5211], [50, 0, -82.7485], 1.0],
+      [[50, 0, 0], [50, -1, 2], 2.3669],
+      [[50, -1, 2], [50, 0, 0], 2.3669],
+      [[50, 2.49, -0.001], [50, -2.49, 0.0009], 7.1792],
+      [[50, 2.49, -0.001], [50, -2.49, 0.001], 7.1792],
+      [[50, 2.49, -0.001], [50, -2.49, 0.0011], 7.2195],
+      [[50, 2.49, -0.001], [50, -2.49, 0.0012], 7.2195],
+      [[60.2574, -34.0099, 36.2677], [60.4626, -34.1751, 39.4387], 1.2644],
+    ];
+    for (const [a, b, expected] of pairs) {
+      expect(ciede2000(a, b)).toBeCloseTo(expected, 3);
+      expect(ciede2000(b, a)).toBeCloseTo(expected, 3);
+    }
+  });
+
   it('has a symmetric, zero-distance CIEDE2000 for identical colours', () => {
     expect(ciede2000([50, 20, -30], [50, 20, -30])).toBeCloseTo(0, 6);
+    expect(ciede2000([50, -20, 30], [50, -20, 30])).toBeCloseTo(0, 6);
   });
 });

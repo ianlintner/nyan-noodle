@@ -38,8 +38,11 @@ export function ciede2000(lab1, lab2) {
   const a2p = (1 + G) * a2;
   const C1p = Math.hypot(a1p, b1);
   const C2p = Math.hypot(a2p, b2);
-  const h1p = C1p === 0 ? 0 : (Math.atan2(b1, a1p) * 180) / Math.PI;
-  const h2p = C2p === 0 ? 0 : (Math.atan2(b2, a2p) * 180) / Math.PI;
+  let h1p = C1p === 0 ? 0 : (Math.atan2(b1, a1p) * 180) / Math.PI;
+  let h2p = C2p === 0 ? 0 : (Math.atan2(b2, a2p) * 180) / Math.PI;
+  // CIEDE2000 requires h' in [0, 360); atan2 returns (-180, 180].
+  if (h1p < 0) h1p += 360;
+  if (h2p < 0) h2p += 360;
   const dLp = L2 - L1;
   const dCp = C2p - C1p;
   let dhp = h2p - h1p;
