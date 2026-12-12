@@ -10,15 +10,33 @@ import { OUT_DIR } from './build.mjs';
 const MIN_OUTLINE = 0.95;
 const round6 = (n) => Math.round(n * 1e6) / 1e6;
 
+/** True when a frame's metadata describes a rectangle that can be restored. */
+function usableGeometry(entry, def, image) {
+  const rect = entry?.frame;
+  const sourceSize = entry?.sourceSize;
+  const source = entry?.spriteSourceSize;
+  if (!rect || !Number.isInteger(rect.x) || !Number.isInteger(rect.y)) return false;
+  if (!(rect.w > 0) || !(rect.h > 0)) return false;
+  if (rect.x < 0 || rect.y < 0 || rect.x + rect.w > image.w || rect.y + rect.h > image.h)
+    return false;
+  if (!sourceSize || !(sourceSize.w > 0) || !(sourceSize.h > 0)) return false;
+  if (!source || !(source.w > 0) || !(source.h > 0)) return false;
+  if (
+    source.x < 0 ||
+    source.y < 0 ||
+    source.x + source.w > sourceSize.w ||
+    source.y + source.h > sourceSize.h
+  )
+    return false;
+  return true;
+}
+
 /** Restore a packed frame's rectangle to its untrimmed source size. */
 function restoreSource(image, entry) {
-  const { w, h } = entry.sourceSize ?? { w: 0, h: 0 };
-  if (!w || !h) return { w: 0, h: 0, rgba: new Uint8Array(0) };
-  const rect = entry.frame ?? { x: 0, y: 0, w: 0, h: 0 };
-  const source = entry.spriteSourceSize ?? { x: 0, y: 0, w: rect.w, h: rect.h };
+  const { w, h } = entry.sourceSize;
+  const rect = entry.frame;
+  const source = entry.spriteSourceSize;
   const out = { w, h, rgba: new Uint8Array(w * h * 4) };
-  if (rect.x < 0 || rect.y < 0 || rect.x + rect.w > image.w || rect.y + rect.h > image.h)
-    return out;
   for (let y = 0; y < rect.h; y++)
     for (let x = 0; x < rect.w; x++) {
       const s = ((rect.y + y) * image.w + rect.x + x) * 4;
@@ -65,14 +83,71 @@ export function validateAtlasV2(pages, manifest) {
     const { page, entry } = at;
     const rect = entry.frame;
     const image = page.image;
+    const sourceSize = entry.sourceSize;
+    const source = entry.spriteSourceSize;
+    const trimmed = !!manifest.CATEGORIES[def.category]?.trimmed;
+
+    if (!sourceSize || sourceSize.w !== def.w || sourceSize.h !== def.h)
+      add(
+        def.key,
+        'size',
+        `sourceSize ${JSON.stringify(sourceSize)} != ${JSON.stringify({ w: def.w, h: def.h })}`,
+      );
+    if (!source || !rect || source.w !== rect.w || source.h !== rect.h)
+      add(
+        def.key,
+        'size',
+        `frame ${rect ? `${rect.w}x${rect.h}` : 'missing'} != spriteSourceSize ${source ? `${source.w}x${source.h}` : 'missing'}`,
+      );
+
+    // Geometry invariants: a trim rect must fit its source, and an untrimmed
+    // frame's packed rect must fill that source exactly.
     if (
-      !rect ||
-      rect.x < 0 ||
-      rect.y < 0 ||
-      rect.x + rect.w > image.w ||
-      rect.y + rect.h > image.h
-    ) {
-      add(def.key, 'size', `frame rect ${JSON.stringify(rect)} is outside ${page.name}`);
+      source &&
+      (source.x < 0 ||
+        source.y < 0 ||
+        source.x + source.w > (sourceSize?.w ?? -1) ||
+        source.y + source.h > (sourceSize?.h ?? -1))
+    )
+      add(
+        def.key,
+        'size',
+        `spriteSourceSize ${JSON.stringify(source)} is outside sourceSize ${JSON.stringify(sourceSize)}`,
+      );
+    if (
+      !trimmed &&
+      sourceSize &&
+      rect &&
+      sourceSize.w > 0 &&
+      sourceSize.h > 0 &&
+      (rect.w !== sourceSize.w || rect.h !== sourceSize.h)
+    )
+      add(
+        def.key,
+        'size',
+        `untrimmed frame ${rect.w}x${rect.h} does not fill sourceSize ${sourceSize.w}x${sourceSize.h}`,
+      );
+
+    const pivot = def.pivot ? { x: round6(def.pivot.x), y: round6(def.pivot.y) } : null;
+    const got = entry.pivot ?? null;
+    if (
+      (pivot === null && got !== null) ||
+      (pivot !== null && (!got || got.x !== pivot.x || got.y !== pivot.y))
+    )
+      add(def.key, 'pivot', `pivot ${JSON.stringify(got)} != ${JSON.stringify(pivot)}`);
+
+    const geometryOk = usableGeometry(entry, def, image);
+    if (!geometryOk) {
+      if (!rect) add(def.key, 'size', 'frame rect is missing');
+      else if (rect.x < 0 || rect.y < 0 || rect.x + rect.w > image.w || rect.y + rect.h > image.h)
+        add(def.key, 'size', `frame rect ${JSON.stringify(rect)} is outside ${page.name}`);
+      else if (!sourceSize || !(sourceSize.w > 0) || !(sourceSize.h > 0))
+        add(
+          def.key,
+          'size',
+          `sourceSize ${JSON.stringify(sourceSize)} != ${JSON.stringify({ w: def.w, h: def.h })}`,
+        );
+      else add(def.key, 'size', `frame rect or spriteSourceSize has invalid geometry`);
       continue;
     }
 
@@ -90,28 +165,6 @@ export function validateAtlasV2(pages, manifest) {
       const share = outlineShare(image, rect);
       if (share < MIN_OUTLINE) add(def.key, 'outline', `outline share ${share.toFixed(3)} < 0.95`);
     }
-
-    const sourceSize = entry.sourceSize;
-    if (!sourceSize || sourceSize.w !== def.w || sourceSize.h !== def.h)
-      add(
-        def.key,
-        'size',
-        `sourceSize ${JSON.stringify(sourceSize)} != ${JSON.stringify({ w: def.w, h: def.h })}`,
-      );
-    const source = entry.spriteSourceSize;
-    if (!source || source.w !== rect.w || source.h !== rect.h)
-      add(
-        def.key,
-        'size',
-        `frame ${rect.w}x${rect.h} != spriteSourceSize ${source ? `${source.w}x${source.h}` : 'missing'}`,
-      );
-    const pivot = def.pivot ? { x: round6(def.pivot.x), y: round6(def.pivot.y) } : null;
-    const got = entry.pivot ?? null;
-    if (
-      (pivot === null && got !== null) ||
-      (pivot !== null && (!got || got.x !== pivot.x || got.y !== pivot.y))
-    )
-      add(def.key, 'pivot', `pivot ${JSON.stringify(got)} != ${JSON.stringify(pivot)}`);
   }
 
   // Animation frame lists: group by the coat prefix before `<anim>_<n>`.
@@ -144,7 +197,9 @@ export function validateAtlasV2(pages, manifest) {
 
   // Consecutive animation frames must differ after restoring to source size.
   const restored = new Map();
-  for (const [key, at] of found) restored.set(key, restoreSource(at.page.image, at.entry));
+  for (const [key, at] of found)
+    if (usableGeometry(at.entry, { key }, at.page.image))
+      restored.set(key, restoreSource(at.page.image, at.entry));
   for (const def of manifest.FRAMES) {
     const match = /^(cat\/[^/]+)\/(\w+)_(\d+)$/.exec(def.key);
     if (!match || !(match[2] in manifest.ANIMATIONS)) continue;
@@ -152,6 +207,7 @@ export function validateAtlasV2(pages, manifest) {
     if (i === 0 || i >= manifest.ANIMATIONS[match[2]]) continue;
     const prevKey = `${match[1]}/${match[2]}_${i - 1}`;
     if (!found.has(def.key) || !found.has(prevKey)) continue;
+    if (!restored.has(def.key) || !restored.has(prevKey)) continue;
     if (samePixels(restored.get(def.key), restored.get(prevKey)))
       add(def.key, 'static', `identical to ${prevKey} after restoring to source size`);
   }

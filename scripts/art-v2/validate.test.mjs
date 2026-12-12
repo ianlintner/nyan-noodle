@@ -28,9 +28,8 @@ describe('validateAtlasV2', () => {
     const page = pageWith(pages, 'cat/tabby/walk_5');
     page.json.frames[key] = structuredClone(source);
     const errors = rules(validateAtlasV2(pages, MANIFEST), 'frames');
-    expect(errors.some((e) => e.startsWith(`${key}: frames:`))).toBe(true);
+    expect(errors).toContain(`${key}: frames: walk has 6 numbered frames; index is out of range`);
   });
-
   it('reports malformed metadata without throwing', () => {
     const pages = clean();
     const key = 'cat/tabby/idle_0';
@@ -39,6 +38,39 @@ describe('validateAtlasV2', () => {
     expect(
       rules(validateAtlasV2(pages, MANIFEST), 'size').some((e) => e.startsWith(`${key}: size:`)),
     ).toBe(true);
+  });
+
+  it.each([
+    [
+      'negative sourceSize width',
+      (entry) => {
+        entry.sourceSize.w = -1;
+      },
+    ],
+    [
+      'trim rect outside sourceSize',
+      (entry) => {
+        entry.spriteSourceSize.x = entry.sourceSize.w + 1;
+      },
+    ],
+    [
+      'shrunken untrimmed frame',
+      (entry) => {
+        entry.frame.w = 1;
+        entry.frame.h = 1;
+        entry.spriteSourceSize.w = 1;
+        entry.spriteSourceSize.h = 1;
+      },
+    ],
+  ])('reports %s as size without throwing', (_label, breakEntry) => {
+    const pages = clean();
+    const key = 'tile/cart_floor_0';
+    breakEntry(pageWith(pages, key).json.frames[key]);
+    let errors;
+    expect(() => {
+      errors = validateAtlasV2(pages, MANIFEST);
+    }).not.toThrow();
+    expect(rules(errors, 'size').some((e) => e.startsWith(`${key}: size:`))).toBe(true);
   });
 
   it('reports one off-palette pixel as palette', () => {
