@@ -55,4 +55,69 @@ describe('viewport fitting', () => {
       expect(fit.top).toBeGreaterThanOrEqual(0);
     }
   });
+
+  describe('device pixel ratio', () => {
+    it('uses whole device pixels per native pixel on a 3x landscape phone', () => {
+      const fit = computeViewportFit(844, 390, 3);
+      expect(fit.dpr).toBe(3);
+      expect(fit.zoom).toBeCloseTo(4 / 3, 6);
+      expect(fit.width).toBeCloseTo(640, 6);
+      expect(fit.height).toBeCloseTo(360, 6);
+      expect(fit.integer).toBe(true);
+      expect((fit.width * fit.height) / (844 * 390)).toBeGreaterThanOrEqual(0.65);
+    });
+
+    it('uses a half-CSS-pixel step on a 2x portrait tablet', () => {
+      const fit = computeViewportFit(820, 1180, 2);
+      expect(fit.dpr).toBe(2);
+      expect(fit.zoom).toBeCloseTo(1.5, 6);
+      expect(fit.width).toBeCloseTo(720, 6);
+      expect(fit.height).toBeCloseTo(405, 6);
+      expect(fit.integer).toBe(true);
+      expect((fit.width * fit.height) / (820 * 1180)).toBeGreaterThanOrEqual(0.28);
+    });
+
+    it('fits exactly at a 1.25 ratio without letterboxing', () => {
+      const fit = computeViewportFit(1536, 864, 1.25);
+      expect(fit.dpr).toBeCloseTo(1.25, 6);
+      expect(fit.zoom).toBeCloseTo(3.2, 6);
+      expect(fit.width).toBeCloseTo(1536, 6);
+      expect(fit.height).toBeCloseTo(864, 6);
+      expect(fit.left).toBeCloseTo(0, 6);
+      expect(fit.top).toBeCloseTo(0, 6);
+    });
+
+    it('keeps the classic integer zoom at dpr 1', () => {
+      const fit = computeViewportFit(1366, 768, 1);
+      expect(fit.dpr).toBe(1);
+      expect(fit.zoom).toBeCloseTo(2, 6);
+      expect(fit.width).toBeCloseTo(960, 6);
+      expect(fit.height).toBeCloseTo(540, 6);
+      expect(fit.integer).toBe(true);
+    });
+
+    it('falls back to the exact fractional fit on a 3x portrait phone', () => {
+      const fit = computeViewportFit(390, 844, 3);
+      expect(fit.dpr).toBe(3);
+      expect(fit.zoom).toBeCloseTo(0.8125, 6);
+      expect(fit.width).toBeCloseTo(390, 6);
+      expect(fit.height).toBeCloseTo(219.375, 6);
+      expect(fit.integer).toBe(false);
+      expect(fit.left).toBeCloseTo(0, 6);
+      expect(fit.top).toBeCloseTo(312, 6);
+    });
+
+    it('treats zero and NaN ratios as 1', () => {
+      for (const dpr of [0, Number.NaN]) {
+        const fit = computeViewportFit(1440, 810, dpr);
+        expect(fit.dpr).toBe(1);
+        expect(fit.zoom).toBeCloseTo(3, 6);
+        expect(fit.width).toBeCloseTo(1440, 6);
+        expect(fit.height).toBeCloseTo(810, 6);
+        expect(fit.integer).toBe(true);
+        expect(fit.left).toBeCloseTo(0, 6);
+        expect(fit.top).toBeCloseTo(0, 6);
+      }
+    });
+  });
 });
