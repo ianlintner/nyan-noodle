@@ -212,13 +212,17 @@ async function expectRoomPixels(page: Page): Promise<void> {
   // Beyond the room's 2-texel border, still inside the stage: night backdrop.
   const outside = shot.pixel(Math.max(0, left - 4 * zoom - 3), Math.max(0, top + 4 * zoom + 3));
   for (let i = 0; i < 3; i++) expect(Math.abs(outside[i]! - night[i]!)).toBeLessThanOrEqual(4);
-  // The counter placeholder moved to UiScene and must still cover vp.counter.
+  // G1.3: the counter dock is woodDark and the centred primary button is gold.
+  // Sample the dock away from the button, and the button at the dock centre.
   const counter = shot.pixel(
     Math.floor(vp.counter.x + vp.counter.w / 2),
     Math.floor(vp.counter.y + vp.counter.h / 2),
   );
-  const wood = hexRgb('#4a2821');
-  for (let i = 0; i < 3; i++) expect(Math.abs(counter[i]! - wood[i]!)).toBeLessThanOrEqual(4);
+  const gold = hexRgb('#f2b84b');
+  for (let i = 0; i < 3; i++) expect(Math.abs(counter[i]! - gold[i]!)).toBeLessThanOrEqual(4);
+  const dock = shot.pixel(Math.floor(vp.counter.x + 4), Math.floor(vp.counter.y + 4));
+  const wood = hexRgb('#6b3f2e');
+  for (let i = 0; i < 3; i++) expect(Math.abs(dock[i]! - wood[i]!)).toBeLessThanOrEqual(4);
 }
 
 test.describe('v2 full-bleed shell', () => {

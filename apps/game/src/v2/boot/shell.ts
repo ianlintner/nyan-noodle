@@ -4,6 +4,7 @@ import { readV2Flags, type V2Flags } from './flag';
 import { computeViewport, type Insets, type ViewportModel } from './viewport';
 import { WorldScene } from '../world/WorldScene';
 import { UiScene } from '../ui/UiScene';
+import { installAuditHook, syncAuditViewport } from '../ui/audit';
 
 type V2Hook = {
   sceneStarts: number;
@@ -90,6 +91,11 @@ export function bootV2(): void {
   const probe = makeProbe();
   const safe = readSafeInsets(probe);
   let vp = makeViewport(flags, safe);
+  installAuditHook(
+    () =>
+      readV2Flags().reducedMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  );
+  syncAuditViewport(vp);
   const hook: V2Hook = {
     sceneStarts: 0,
     cameraZoom: () => game.scene.getScene('world').cameras.main.zoom,
@@ -142,6 +148,7 @@ export function bootV2(): void {
   const relayout = (observed?: { w: number; h: number }): void => {
     const next = makeViewport(flags, readSafeInsets(probe), observed);
     vp = next;
+    syncAuditViewport(next);
     game.registry.set('v2Viewport', next);
     game.scale.resize(next.devW, next.devH);
     game.scale.setZoom(1 / next.effDpr);
