@@ -12,11 +12,8 @@ import { inflateSync } from 'node:zlib';
 
 const SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-type Png = {
-  width: number;
-  height: number;
-  pixel: (x: number, y: number) => [number, number, number];
-};
+// prettier-ignore
+type Png = { width: number; height: number; pixel: (x: number, y: number) => [number, number, number] };
 
 /** Decode a non-interlaced 8-bit RGB/RGBA PNG, including all filter types. */
 function decodePng(buf: Buffer): Png {
@@ -67,7 +64,7 @@ function decodePng(buf: Buffer): Png {
   return {
     width,
     height,
-    pixel: (x, y) => {
+    pixel: (x: number, y: number) => {
       const i = y * stride + x * channels;
       return [out[i]!, out[i + 1]!, out[i + 2]!];
     },
@@ -82,7 +79,8 @@ const hexRgb = (hex: string): [number, number, number] => [
 
 const CART_ROOM = { w: 224, h: 256 };
 
-const BASE = process.env.E2E_BASE_PATH ?? '/';
+const BASE_PATH = process.env.E2E_BASE_PATH ?? '/';
+const BASE = BASE_PATH;
 /** Cart zoom from the G1.2 reference table, keyed by viewport label. */
 const CART_ZOOM: Record<string, number> = {
   'phone-portrait': 5,
@@ -104,36 +102,18 @@ const CART_ZOOM_BY_SIZE: Record<string, number> = {
   '2560x1440': 7,
 };
 
-type Vp = {
-  devW: number;
-  devH: number;
-  effDpr: number;
-  uiZoom: number;
-  family: string;
-  stage: { x: number; y: number; w: number; h: number };
-  counter: { x: number; y: number; w: number; h: number };
-};
-type Hook = {
-  sceneStarts: number;
-  cameraZoom: () => number;
-  cameraScroll: () => { x: number; y: number };
-  uiCamera: () => { zoom: number; scrollX: number; scrollY: number; active: string[] };
-  viewport: () => Vp;
-};
-type WindowHooks = {
-  __nyanV2?: Hook;
-  __nyan?: unknown;
-  __nyanSession?: unknown;
-};
+type Rect = { x: number; y: number; w: number; h: number };
+// prettier-ignore
+type Vp = { devW: number; devH: number; effDpr: number; uiZoom: number; family: string; stage: Rect; counter: Rect };
+// prettier-ignore
+type Hook = { sceneStarts: number; cameraZoom: () => number; cameraScroll: () => { x: number; y: number }; uiCamera: () => { zoom: number; scrollX: number; scrollY: number; active: string[] }; viewport: () => Vp };
+type WindowHooks = { __nyanV2?: Hook; __nyan?: unknown; __nyanSession?: unknown };
 
 async function open(
   browser: Browser,
   testInfo: TestInfo,
   ref: (typeof REFERENCE_VIEWPORTS)[number],
-): Promise<{
-  page: Page;
-  context: BrowserContext;
-}> {
+): Promise<{ page: Page; context: BrowserContext }> {
   const context = await browser.newContext({
     baseURL: testInfo.project.use.baseURL,
     viewport: ref.viewport,
@@ -151,9 +131,8 @@ async function open(
 }
 
 /** Coverage in CSS px, computed from the actual canvas rect and visual viewport. */
-async function coverage(
-  page: Page,
-): Promise<{ ratio: number; edges: number[]; cssW: number; cssH: number; dpr: number; vp: Vp }> {
+type Coverage = { ratio: number; edges: number[]; cssW: number; cssH: number; dpr: number; vp: Vp };
+async function coverage(page: Page): Promise<Coverage> {
   return page.evaluate(() => {
     const w = window as unknown as WindowHooks;
     const vp = w.__nyanV2!.viewport();
@@ -393,6 +372,26 @@ test.describe('v2 full-bleed shell', () => {
       });
       expect(hooks.nyan).toBe(true);
       expect(hooks.v2).toBeUndefined();
+    } finally {
+      await context.close();
+    }
+  });
+  test('baked font files load over HTTP at the base path', async ({ browser }, testInfo) => {
+    const context = await browser.newContext({ baseURL: testInfo.project.use.baseURL });
+    try {
+      const page = await context.newPage();
+      const seen: Array<{ url: string; status: number }> = [];
+      page.on('response', (res) => seen.push({ url: res.url(), status: res.status() }));
+      await page.goto(`${BASE}?v2=1`);
+      // prettier-ignore
+      await page.waitForFunction(() => (window as unknown as WindowHooks).__nyanV2?.sceneStarts === 1, undefined, { timeout: 40_000 });
+      for (const ext of ['png', 'xml']) {
+        const hit = seen.find(
+          (r) => r.url.includes(`${BASE_PATH}assets/nyan-pixel-`) && r.url.endsWith(`.${ext}`),
+        );
+        expect(hit, `nyan-pixel.${ext} response`).toBeDefined();
+        expect(hit!.status).toBe(200);
+      }
     } finally {
       await context.close();
     }

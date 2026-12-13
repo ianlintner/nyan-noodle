@@ -64,7 +64,8 @@ const gap = (a: Rect, b: Rect): number =>
   Math.max(b.x - a.x - a.w, a.x - b.x - b.w, b.y - a.y - a.h, a.y - b.y - b.h);
 
 /** Assert all binding UX lint rules on a loaded page. */
-async function expectUxLints(page: Page, hasTouch: boolean): Promise<void> {
+async function expectUxLints(page: Page, ref: (typeof REFERENCE_VIEWPORTS)[number]): Promise<void> {
+  const hasTouch = ref.hasTouch;
   const { snap, canvas, vv } = await page.evaluate(() => {
     const w = window as unknown as Hooks;
     const rect = document.querySelector('canvas')!.getBoundingClientRect();
@@ -142,10 +143,19 @@ async function expectUxLints(page: Page, hasTouch: boolean): Promise<void> {
     expect(r.y + r.h, `${t.id} safe.bottom`).toBeLessThanOrEqual(bounds.bottom + 0.001);
   }
 
-  // U10 touch purity (there is no text in G1.3, but the rule still applies).
+  // U10 touch purity: no keyboard jargon in visible copy.
+  expect(snap.texts.length).toBeGreaterThanOrEqual(1);
   for (const t of snap.texts) {
     expect(t.text).not.toMatch(/\b(SPACE|ESC|ENTER|CLICK|SHIFT|CTRL|KEYS?)\b/i);
   }
+
+  // U4 typography: cap height floors by viewport class, measured in CSS px.
+  const floor = ref.label.startsWith('phone') ? 10.65 : ref.label.startsWith('tablet') ? 13 : 14;
+  const status = snap.texts.find((t) => t.id === 'hud.status');
+  expect(status, 'hud.status text is registered').toBeDefined();
+  expect(status!.text).toBe('Cart');
+  expect(status!.capHeightCss, `U4 ${ref.label}`).toBeGreaterThanOrEqual(floor);
+  for (const t of snap.texts) expect(t.capHeightCss, `U4 ${t.id}`).toBeGreaterThanOrEqual(floor);
 }
 
 test.describe('v2 binding UX lints', () => {
@@ -153,7 +163,7 @@ test.describe('v2 binding UX lints', () => {
     test(`${ref.label} passes every binding UX lint`, async ({ browser }, testInfo) => {
       const { page, context } = await open(browser, testInfo, ref);
       try {
-        await expectUxLints(page, ref.hasTouch);
+        await expectUxLints(page, ref);
         expect(
           (await page.evaluate(() => (window as unknown as Hooks).__nyanV2!)).sceneStarts,
         ).toBe(1);
@@ -174,7 +184,7 @@ test.describe('v2 binding UX lints', () => {
         );
         expect(safe.top).toBe(59);
         expect(safe.bottom).toBe(34);
-        await expectUxLints(page, ref.hasTouch);
+        await expectUxLints(page, ref);
       } finally {
         await context.close();
       }
@@ -208,7 +218,7 @@ test.describe('v2 binding UX lints', () => {
         const s = (window as unknown as Hooks).__nyanUi!.snapshot();
         return Math.round(s.cssW) === 844 && Math.round(s.cssH) === 390;
       });
-      await expectUxLints(page, true);
+      await expectUxLints(page, ref);
       expect((await page.evaluate(() => (window as unknown as Hooks).__nyanV2!)).sceneStarts).toBe(
         1,
       );
