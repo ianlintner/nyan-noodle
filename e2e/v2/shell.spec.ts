@@ -20,6 +20,16 @@ const CART_ZOOM: Record<string, number> = {
   'desktop-1920': 3,
   'desktop-2560': 5,
 };
+/** Same table keyed by the rotation test's size steps (DPR stays 3). */
+const CART_ZOOM_BY_SIZE: Record<string, number> = {
+  '844x390': 3,
+  '390x844': 5,
+  '1366x768': 4,
+  '360x640': 3,
+  '1920x1080': 5,
+  '820x1180': 3,
+  '2560x1440': 7,
+};
 
 type Vp = {
   devW: number;
@@ -32,6 +42,7 @@ type Hook = {
   sceneStarts: number;
   cameraZoom: () => number;
   cameraScroll: () => { x: number; y: number };
+  uiCamera: () => { zoom: number; scrollX: number; scrollY: number; active: string[] };
   viewport: () => Vp;
 };
 type WindowHooks = {
@@ -118,12 +129,22 @@ test.describe('v2 full-bleed shell', () => {
           const w = window as unknown as WindowHooks;
           const zoom = w.__nyanV2!.cameraZoom();
           const scroll = w.__nyanV2!.cameraScroll();
-          return { zoom, scroll };
+          return {
+            zoom,
+            scroll,
+            ui: w.__nyanV2!.uiCamera(),
+            uiZoom: w.__nyanV2!.viewport().uiZoom,
+          };
         });
         expect(camera.zoom).toBe(CART_ZOOM[ref.label]);
         expect(Number.isInteger(camera.zoom)).toBe(true);
         expect(Number.isInteger(camera.scroll.x * camera.zoom)).toBe(true);
         expect(Number.isInteger(camera.scroll.y * camera.zoom)).toBe(true);
+        // World must boot before UiScene and stay under it in the active list.
+        expect(camera.ui.active.indexOf('world')).toBeLessThan(camera.ui.active.indexOf('ui'));
+        expect(camera.ui.zoom).toBe(camera.uiZoom);
+        expect(camera.ui.scrollX).toBe(0);
+        expect(camera.ui.scrollY).toBe(0);
         await page.screenshot({
           path: path.join('test-results', 'v2-shell', `${ref.label}--v2-shell.png`),
         });
@@ -171,6 +192,7 @@ test.describe('v2 full-bleed shell', () => {
           return { starts: h.sceneStarts, z, sx: s.x * z, sy: s.y * z };
         });
         expect(after.starts).toBe(1);
+        expect(after.z).toBe(CART_ZOOM_BY_SIZE[`${size.width}x${size.height}`]);
         expect(Number.isInteger(after.sx)).toBe(true);
         expect(Number.isInteger(after.sy)).toBe(true);
       }

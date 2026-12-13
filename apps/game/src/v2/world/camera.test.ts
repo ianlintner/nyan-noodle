@@ -297,6 +297,23 @@ describe('world camera at whole-number device-pixel zoom', () => {
     expect(Number.isInteger(cam.scrollY * cam.zoom)).toBe(true);
   });
 
+  it('keeps the whole room inside the stage whenever Z equals fit', () => {
+    for (const row of rows.filter((r) => r.Z === r.fit)) {
+      const vp = computeViewport(row.cssW, row.cssH, row.dpr, NO_INSETS);
+      const room = ROOM_SIZES[row.room];
+      const cam = cameraScroll(vp.stage, room, vp.effDpr);
+      // With origin (0,0), a room texel at 0 draws at stage origin - scroll * Z.
+      const left = vp.stage.x - cam.scrollX * cam.zoom;
+      const top = vp.stage.y - cam.scrollY * cam.zoom;
+      const right = left + room.w * cam.zoom;
+      const bottom = top + room.h * cam.zoom;
+      expect(left).toBeGreaterThanOrEqual(vp.stage.x - 1e-9);
+      expect(top).toBeGreaterThanOrEqual(vp.stage.y - 1e-9);
+      expect(right).toBeLessThanOrEqual(vp.stage.x + vp.stage.w + 1e-9);
+      expect(bottom).toBeLessThanOrEqual(vp.stage.y + vp.stage.h + 1e-9);
+    }
+  });
+
   it('centres on the room by default at fit zoom', () => {
     const vp = computeViewport(390, 844, 3, NO_INSETS);
     expect(cameraScroll(vp.stage, ROOM_SIZES.cart, vp.effDpr)).toEqual(
@@ -322,5 +339,23 @@ describe('world camera at whole-number device-pixel zoom', () => {
     expect(cam.setOrigin).toHaveBeenCalledWith(0, 0);
     expect(cam.setZoom).toHaveBeenCalledWith(5);
     expect(cam.setScroll).toHaveBeenCalledWith(model.scrollX, model.scrollY);
+  });
+
+  it('applies a clamped follow scroll to the camera', () => {
+    const stage = { x: 0, y: 0, w: 400, h: 300 };
+    const cam = {
+      setViewport: vi.fn(() => cam),
+      setOrigin: vi.fn(() => cam),
+      setZoom: vi.fn(() => cam),
+      setScroll: vi.fn(() => cam),
+    };
+    applyWorldCamera(
+      cam as unknown as Phaser.Cameras.Scene2D.Camera,
+      stage,
+      ROOM_SIZES['grand-hall'],
+      3,
+      { x: 300, y: 100 },
+    );
+    expect(cam.setScroll).toHaveBeenCalledWith(200, 25);
   });
 });

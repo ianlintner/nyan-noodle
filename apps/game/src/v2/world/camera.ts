@@ -2,9 +2,11 @@
  * Pure device-pixel camera maths for the v2 world scene. No Phaser import:
  * unit tests run in jsdom with plain rects and stub cameras.
  *
- * The world camera is clipped to vp.stage instead of covering the whole canvas,
- * explicitly superseding the "one camera covers the whole canvas" note in
- * docs/stylebook/chapters/05-tech-architecture.md (GRADUATION-PLAN.md preamble).
+ * The world camera is clipped to vp.stage instead of covering the whole canvas.
+ * This is required by the NN-G1.2 ticket body, which explicitly supersedes the
+ * "one camera covers the whole canvas" note in
+ * docs/stylebook/chapters/05-tech-architecture.md §2.3 (epic-over-table
+ * precedence); the canvas itself stays full-bleed for UiScene and the backdrop.
  */
 import type Phaser from 'phaser';
 import type { Rect } from '../boot/viewport';

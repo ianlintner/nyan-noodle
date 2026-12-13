@@ -9,6 +9,7 @@ type V2Hook = {
   sceneStarts: number;
   cameraZoom: () => number;
   cameraScroll: () => { x: number; y: number };
+  uiCamera: () => { zoom: number; scrollX: number; scrollY: number; active: string[] };
   viewport: () => ViewportModel;
   /** G1.3 wires audit sync here without G1.1 importing audit.ts. */
   onResize?: (vp: ViewportModel) => void;
@@ -95,6 +96,15 @@ export function bootV2(): void {
     cameraScroll: () => {
       const cam = game.scene.getScene('world').cameras.main;
       return { x: cam.scrollX, y: cam.scrollY };
+    },
+    uiCamera: () => {
+      const cam = game.scene.getScene('ui').cameras.main;
+      return {
+        zoom: cam.zoom,
+        scrollX: cam.scrollX,
+        scrollY: cam.scrollY,
+        active: game.scene.getScenes(true).map((s) => (s as { scene: { key: string } }).scene.key),
+      };
     },
     viewport: () => vp,
   };
