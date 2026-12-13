@@ -244,4 +244,59 @@ describe('settle and replay', () => {
     expect(report.customersServed).toBe(2);
     expect(report.reputation).toBeCloseTo(0.05, 8);
   });
+
+  it('pins lost-customer complaint accounting from the settle contract (G2.3)', () => {
+    // The card pins `complaints: 0` and all-zero complaintKinds even when cats are lost;
+    // missed cats are reported through customersLost only. No classic complaint path runs.
+    const { day, report, state: settled } = replay(state, choice, []);
+    expect(day.tally.missed).toBeGreaterThan(0);
+    expect(day.tally.served).toBe(0);
+    expect(report.customersLost).toBe(day.tally.missed);
+    expect(report.complaints).toBe(0);
+    expect(report.complaintKinds).toEqual({
+      queue: 0,
+      'sold-out': 0,
+      'too-slow': 0,
+      pricey: 0,
+    });
+    expect(report.revenue).toBe(0);
+    expect(settled.economy.fishCoins).toBe(state.economy.fishCoins);
+  });
+
+  it('pins goal reward coins in the saved state, not in report revenue', () => {
+    // Spec: fishCoins/lifetimeEarned/revenueHistory use revenue+tips before evaluateGoals;
+    // the saved state then includes goal coins through `...goals.state`.
+    const base = createSimState(1, 'cart');
+    const day: LiveDay = {
+      ...startDay(base, choice),
+      tally: {
+        served: 6,
+        coins: 30,
+        tips: 0,
+        hearts: 6,
+        perfects: 0,
+        missed: 0,
+        repMilli: 0,
+        warmBowls: 6,
+        tastyBowls: 0,
+      },
+    };
+    const { report, state: settled } = settle(base, day);
+    const reward = report.goalsCompleted.find((g) => g.id === 'cart-served');
+    expect(reward?.coins).toBe(5);
+    expect(report.revenue).toBe(30);
+    expect(report.profit).toBe(30);
+    expect(settled.revenueHistory.at(-1)).toBe(30);
+    expect(settled.economy.fishCoins).toBe(base.economy.fishCoins + 30 + 5);
+    expect(settled.economy.lifetimeEarned).toBe(base.economy.lifetimeEarned + 30 + 5);
+  });
+
+  it('keeps the caller-selected special; dealing is a pure helper in G2.3', () => {
+    // startDay setup landed in G2.1 and takes MorningChoice; replay must not override it,
+    // otherwise replayDay hashes from earlier tickets would change.
+    for (const specialId of SPECIAL_IDS) {
+      const { day } = replay(state, { specialId }, []);
+      expect(day.special).toBe(specialId);
+    }
+  });
 });
