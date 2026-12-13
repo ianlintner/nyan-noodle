@@ -108,7 +108,6 @@ function phaseAt(tick: number): LivePhase {
 /** True when a command is currently actionable under G2.1 preconditions. */
 function isAccepted(cmd: Command, d: ReturnType<typeof draftOf>): boolean {
   const focused = d.cats.find((c) => c.id === d.counter.focusCatId);
-  const waiting = d.cats.find((c) => c.state === 'waiting' && !c.served);
   switch (cmd.t) {
     case 'focus':
       return d.cats.some((c) => c.id === cmd.cat && c.state === 'waiting' && !c.served);
@@ -128,14 +127,20 @@ function isAccepted(cmd: Command, d: ReturnType<typeof draftOf>): boolean {
       );
     case 'topping':
       return (
-        focused !== undefined &&
+        focused?.state === 'waiting' &&
+        !focused.served &&
         d.counter.broth !== null &&
         d.counter.noodleScore !== null &&
         focused.requiredToppings.includes(cmd.id) &&
         !d.counter.toppingsAdded.includes(cmd.id)
       );
     case 'serve':
-      return d.counter.broth !== null && d.counter.noodleScore !== null && waiting !== undefined;
+      return (
+        focused?.state === 'waiting' &&
+        !focused.served &&
+        d.counter.broth !== null &&
+        d.counter.noodleScore !== null
+      );
     case 'pet':
       return d.cats.some(
         (c) => c.id === cmd.cat && c.state === 'waiting' && c.petCooldownTicks === 0,

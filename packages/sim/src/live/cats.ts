@@ -48,7 +48,7 @@ export interface Draft {
 export function draftOf(day: LiveDay): Draft {
   return {
     ...day,
-    cats: [...day.cats],
+    cats: day.cats.map((c) => ({ ...c, requiredToppings: [...c.requiredToppings] })),
     seats: [...day.seats],
     counter: { ...day.counter, toppingsAdded: [...day.counter.toppingsAdded] } as Draft['counter'],
     events: [...day.events],
@@ -115,11 +115,12 @@ export function spawnCat(state: SimState, d: Draft, events: LiveEvent[]): void {
   const firmness = FIRMNESSES[draw() % FIRMNESSES.length]!;
   const toppingCount = state.tierId === 'cart' ? 1 : 1 + (draw() % 2);
   const avail = RECIPES[recipeId].availableToppings;
-  const first = avail[draw() % avail.length] as ToppingId;
+  const firstIdx = draw() % avail.length;
+  const first = avail[firstIdx] as ToppingId;
   const required: ToppingId[] = [first];
   if (toppingCount === 2) {
     required.push(
-      avail[(required.length + (draw() % (avail.length - 1))) % avail.length] as ToppingId,
+      avail[(firstIdx + 1 + (draw() % (avail.length - 1))) % avail.length] as ToppingId,
     );
   }
   let regularIndex: number | null = null;
@@ -149,7 +150,7 @@ export function spawnCat(state: SimState, d: Draft, events: LiveEvent[]): void {
 export function seatCats(d: Draft, events: LiveEvent[]): void {
   for (const cat of d.cats) {
     if (cat.state !== 'queued') continue;
-    while (seatedUnservedCount(d) < d.stockRemaining) {
+    if (seatedUnservedCount(d) < d.stockRemaining) {
       const idx = d.seats.findIndex((s) => s === null);
       if (idx < 0) return;
       cat.state = 'walkingIn';
@@ -157,7 +158,6 @@ export function seatCats(d: Draft, events: LiveEvent[]): void {
       cat.stateSinceTick = d.tick;
       d.seats[idx] = cat.id;
       events.push({ type: 'seat', tick: d.tick, catId: cat.id, amount: idx });
-      break;
     }
   }
 }
