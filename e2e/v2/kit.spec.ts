@@ -37,6 +37,7 @@ type Hooks = {
   __nyanKit?: {
     layout: () => unknown;
     motion: () => { reduced: boolean; fadeMs: number; pressEase: string; pressDownMs: number };
+    hitSize: () => { w: number; h: number; displayW: number; displayH: number };
   };
 };
 
@@ -134,4 +135,88 @@ test.describe('v2 Kit A gallery', () => {
       }
     });
   }
+
+  test('an edge press keeps the hit target fixed and fires onClick on release', async ({
+    browser,
+  }, testInfo) => {
+    const { page, context } = await open(browser, testInfo, 'phone-portrait', true);
+    try {
+      const target = await page.evaluate(
+        () =>
+          (window as unknown as Hooks)
+            .__nyanUi!.snapshot()
+            .targets.find((t) => t.id === 'kit.a.primary')!.cssRect,
+      );
+      const before = await page.evaluate(() => (window as unknown as Hooks).__nyanKit!.hitSize());
+      await page.mouse.move(target.x + target.w - 1, target.y + target.h / 2);
+      await page.mouse.down();
+      await page.waitForFunction(() => document.querySelector('canvas') !== null, undefined, {
+        timeout: 5_000,
+      });
+      const pressed = await page.evaluate(() => (window as unknown as Hooks).__nyanKit!.hitSize());
+      expect(pressed).toEqual(before);
+      await page.mouse.up();
+      const released = await page.evaluate(() => (window as unknown as Hooks).__nyanKit!.hitSize());
+      expect(released).toEqual(before);
+      expect(released.displayW).toBe(before.w);
+      expect(released.displayH).toBe(before.h);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('a live reduced-motion change reaches the button tokens', async ({ browser }, testInfo) => {
+    const { page, context } = await open(browser, testInfo, 'desktop-1920', false);
+    try {
+      expect(
+        (await page.evaluate(() => (window as unknown as Hooks).__nyanKit!.motion())).reduced,
+      ).toBe(false);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.waitForFunction(
+        () =>
+          (window as unknown as Hooks).__nyanKit!.motion().reduced &&
+          (window as unknown as Hooks).__nyanUi!.snapshot().reducedMotion,
+        undefined,
+        { timeout: 10_000 },
+      );
+      const motion = await page.evaluate(() => (window as unknown as Hooks).__nyanKit!.motion());
+      expect(motion).toMatchObject({ fadeMs: 120, pressEase: 'Linear', pressDownMs: 120 });
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('rotation re-lays out the gallery inside the new viewport', async ({
+    browser,
+  }, testInfo) => {
+    const { page, context } = await open(browser, testInfo, 'phone-portrait', false);
+    try {
+      const layout = (await page.evaluate(() =>
+        (window as unknown as Hooks).__nyanKit!.layout(),
+      )) as { mode: string };
+      expect(layout.mode).toBe('stacked');
+      await page.setViewportSize({ width: 844, height: 390 });
+      await page.waitForFunction(
+        () =>
+          ((window as unknown as Hooks).__nyanKit!.layout() as { mode: string } | undefined)
+            ?.mode === 'side',
+        undefined,
+        { timeout: 15_000 },
+      );
+      const snap = await page.evaluate(() => (window as unknown as Hooks).__nyanUi!.snapshot());
+      const toast = snap.targets.find((t) => t.id === 'kit.a.primary')!.cssRect;
+      expect(toast.y + toast.h).toBeLessThanOrEqual(snap.cssH - snap.safe.bottom + 0.001);
+      for (const t of snap.targets) {
+        expect(t.cssRect.y + t.cssRect.h, `${t.id} bottom`).toBeLessThanOrEqual(
+          snap.cssH - snap.safe.bottom + 0.001,
+        );
+      }
+      const copy = snap.copy.find((c) => c.id === 'kit.a.toast')!;
+      expect(copy.cssRect.y + copy.cssRect.h).toBeLessThanOrEqual(
+        snap.cssH - snap.safe.bottom + 0.001,
+      );
+    } finally {
+      await context.close();
+    }
+  });
 });

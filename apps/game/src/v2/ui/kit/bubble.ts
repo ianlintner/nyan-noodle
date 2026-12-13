@@ -2,7 +2,7 @@
 import type Phaser from 'phaser';
 import { SLICE_SKINS, makeSlice } from './nineSlice';
 import { setTextVisible } from '../audit';
-import { createPixelText, destroyPixelText } from '../text';
+import { createPixelText, destroyPixelText, setPixelTextPosition } from '../text';
 
 export type BubbleOptions = { id: string; x: number; y: number; text: string };
 export const BUBBLE_W = 36;
@@ -14,6 +14,7 @@ export function createBubble(
 ): {
   container: Phaser.GameObjects.Container;
   setVisible(v: boolean): void;
+  setPosition(x: number, y: number): void;
   destroy(): void;
 } {
   const { id, x, y, text } = options;
@@ -34,6 +35,18 @@ export function createBubble(
       container.setVisible(v);
       label.setVisible(v);
       setTextVisible(`${id}.label`, v);
+    },
+    setPosition: (nx: number, ny: number) => {
+      container.setPosition(nx, ny);
+      setPixelTextPosition(
+        label,
+        `${id}.label`,
+        nx + 8,
+        ny + 12,
+        { x: nx, y: ny, w: BUBBLE_W, h: BUBBLE_H },
+        text,
+        7,
+      );
     },
     destroy: () => {
       destroyPixelText(`${id}.label`, label);

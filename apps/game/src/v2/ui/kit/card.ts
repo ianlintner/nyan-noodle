@@ -1,8 +1,9 @@
 /** G1.5 parchment info card (96x120). Non-interactive; registers UiCopy. */
 import type Phaser from 'phaser';
 import { registerCopy, setCopyVisible, setTextVisible, unregisterCopy } from '../audit';
+import type { Rect } from '../../boot/viewport';
 import { SLICE_SKINS, makeSlice } from './nineSlice';
-import { createPixelText, destroyPixelText } from '../text';
+import { createPixelText, destroyPixelText, setPixelTextPosition } from '../text';
 
 export type CardOptions = {
   id: string;
@@ -23,6 +24,7 @@ export function createCard(
 ): {
   container: Phaser.GameObjects.Container;
   setVisible(v: boolean): void;
+  setPosition(x: number, y: number): void;
   destroy(): void;
 } {
   const { id, x, y, title, body } = options;
@@ -57,9 +59,31 @@ export function createCard(
     container,
     setVisible: (v: boolean) => {
       container.setVisible(v);
+      titleText.setVisible(v);
+      bodyText.setVisible(v);
       setCopyVisible(id, v);
       setTextVisible(`${id}.title`, v);
       setTextVisible(`${id}.body`, v);
+    },
+    setPosition: (nx: number, ny: number) => {
+      container.setPosition(nx, ny);
+      const wasVisible = (
+        globalThis as unknown as {
+          __nyanUi?: { snapshot: () => { copy: Array<{ id: string }> } };
+        }
+      ).__nyanUi
+        ?.snapshot()
+        .copy.some((c) => c.id === id);
+      registerCopy(id, 'card', countWords(`${title} ${body}`), {
+        x: nx,
+        y: ny,
+        w: CARD_W,
+        h: CARD_H,
+      });
+      if (wasVisible === false) setCopyVisible(id, false);
+      const parent: Rect = { x: nx, y: ny, w: CARD_W, h: CARD_H };
+      setPixelTextPosition(titleText, `${id}.title`, nx + 8, ny + 8, parent, title, 14);
+      setPixelTextPosition(bodyText, `${id}.body`, nx + 8, ny + 38, parent, body, 7);
     },
     destroy: () => {
       unregisterCopy(id);

@@ -2,7 +2,8 @@
 import type Phaser from 'phaser';
 import { registerCopy, setCopyVisible, setTextVisible, unregisterCopy } from '../audit';
 import { SLICE_SKINS, makeSlice } from './nineSlice';
-import { createPixelText, destroyPixelText } from '../text';
+import { createPixelText, destroyPixelText, setPixelTextPosition } from '../text';
+import type { Rect } from '../../boot/viewport';
 import { countWords } from './card';
 
 export type ToastOptions = { id: string; x: number; y: number; body: string };
@@ -16,6 +17,7 @@ export function createToast(
 ): {
   container: Phaser.GameObjects.Container;
   setVisible(v: boolean): void;
+  setPosition(x: number, y: number): void;
   destroy(): void;
 } {
   const { id, x, y, body } = options;
@@ -36,8 +38,23 @@ export function createToast(
     container,
     setVisible: (v: boolean) => {
       container.setVisible(v);
+      text.setVisible(v);
       setCopyVisible(id, v);
       setTextVisible(`${id}.body`, v);
+    },
+    setPosition: (nx: number, ny: number) => {
+      container.setPosition(nx, ny);
+      const wasVisible = (
+        globalThis as unknown as {
+          __nyanUi?: { snapshot: () => { copy: Array<{ id: string }> } };
+        }
+      ).__nyanUi
+        ?.snapshot()
+        .copy.some((c) => c.id === id);
+      registerCopy(id, 'toast', countWords(body), { x: nx, y: ny, w: TOAST_W, h: TOAST_H });
+      if (wasVisible === false) setCopyVisible(id, false);
+      const parent: Rect = { x: nx, y: ny, w: TOAST_W, h: TOAST_H };
+      setPixelTextPosition(text, `${id}.body`, nx + 8, ny + 12, parent, body, 7);
     },
     destroy: () => {
       unregisterCopy(id);

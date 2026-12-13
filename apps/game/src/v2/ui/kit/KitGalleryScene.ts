@@ -8,16 +8,33 @@ import type { ViewportModel } from '../../boot/viewport';
 import { preloadV2Assets } from '../../boot/preload';
 import { syncAuditViewport } from '../audit';
 import { preloadSliceTextures } from './nineSlice';
-import { createPrimaryButton, createToolButton, kitLayout, type KitLayout } from './buttons';
+import {
+  createPrimaryButton,
+  createToolButton,
+  kitLayout,
+  type BaseButtonHandle,
+  type KitLayout,
+} from './buttons';
 import { createIconPill } from './pill';
 import { createCard } from './card';
 import { createToast } from './toast';
 import { createBubble } from './bubble';
 import { createProgressArc } from './progressArc';
 
+type Movable = { setPosition(x: number, y: number): void };
+
 export class KitGalleryScene extends Phaser.Scene {
   private layout?: KitLayout;
   private backdrop?: Phaser.GameObjects.Rectangle;
+  private widgets?: {
+    primary: BaseButtonHandle;
+    tool: Movable;
+    pill: Movable;
+    bubble: Movable;
+    arc: Movable;
+    card: Movable;
+    toast: Movable;
+  };
 
   constructor() {
     super('kit');
@@ -36,45 +53,46 @@ export class KitGalleryScene extends Phaser.Scene {
     this.backdrop = this.add
       .rectangle(0, 0, vp.uiW, vp.uiH, Number.parseInt(PALETTE_V2.nightDeep.slice(1), 16))
       .setOrigin(0, 0);
-    // preloadV2Assets() is called in preload(); the font loads through Phaser's
-    // preload pipeline before create(), so no queue-and-start fallback is needed here.
-    const l = kitLayout(vp);
-    this.layout = l;
-    const primary = createPrimaryButton(this, {
-      id: 'kit.a.primary',
-      x: l.primary.x,
-      y: l.primary.y,
-    });
-    createToolButton(this, { id: 'kit.a.tool', x: l.row.x, y: l.row.y });
-    createIconPill(this, {
-      id: 'kit.a.pill',
-      x: l.row.x + 40,
-      y: l.row.y,
-      label: '50 hearts',
-    });
-    createBubble(this, { id: 'kit.a.bubble', x: l.row.x + 120, y: l.row.y, text: '!' });
-    createProgressArc(this, { id: 'kit.a.arc', x: l.row.x + 164, y: l.row.y, progress: 0.5 });
-    createCard(this, {
-      id: 'kit.a.card',
-      x: l.card.x,
-      y: l.card.y,
-      title: 'Kit A',
-      body: 'A clean kit',
-    });
-    createToast(this, {
-      id: 'kit.a.toast',
-      x: l.toast.x,
-      y: l.toast.y,
-      body: 'Ready to serve',
-    });
+    // preloadV2Assets() runs in preload(); Phaser starts the queue before create().
+    this.widgets = {
+      primary: createPrimaryButton(this, { id: 'kit.a.primary', x: 0, y: 0 }),
+      tool: createToolButton(this, { id: 'kit.a.tool', x: 0, y: 0 }),
+      pill: createIconPill(this, { id: 'kit.a.pill', x: 0, y: 0, label: '50 hearts' }),
+      bubble: createBubble(this, { id: 'kit.a.bubble', x: 0, y: 0, text: '!' }),
+      arc: createProgressArc(this, { id: 'kit.a.arc', x: 0, y: 0, progress: 0.5 }),
+      card: createCard(this, {
+        id: 'kit.a.card',
+        x: 0,
+        y: 0,
+        title: 'Kit A',
+        body: 'A clean kit',
+      }),
+      toast: createToast(this, {
+        id: 'kit.a.toast',
+        x: 0,
+        y: 0,
+        body: 'Ready to serve',
+      }),
+    };
     this.onViewportChange(vp);
     (
       window as unknown as {
-        __nyanKit?: { layout: () => KitLayout | undefined; motion: () => typeof primary.tokens };
+        __nyanKit?: {
+          layout: () => KitLayout | undefined;
+          motion: () => unknown;
+          hitSize: () => { w: number; h: number; displayW: number; displayH: number };
+        };
       }
     ).__nyanKit = {
       layout: () => this.layout,
-      motion: () => primary.tokens,
+      // Live resolution: a preference change after boot must be visible to e2e.
+      motion: () => this.widgets?.primary.tokens,
+      hitSize: () => {
+        const t = this.widgets?.primary.hitTarget;
+        return t
+          ? { w: t.width, h: t.height, displayW: t.displayWidth, displayH: t.displayHeight }
+          : { w: 0, h: 0, displayW: 0, displayH: 0 };
+      },
     };
   }
 
@@ -86,5 +104,16 @@ export class KitGalleryScene extends Phaser.Scene {
       .setZoom(vp.uiZoom);
     syncAuditViewport(vp);
     this.backdrop?.setSize(vp.uiW, vp.uiH);
+    const l = kitLayout(vp);
+    this.layout = l;
+    const w = this.widgets;
+    if (!w) return;
+    w.primary.setPosition(l.primary.x, l.primary.y);
+    w.tool.setPosition(l.row.x, l.row.y);
+    w.pill.setPosition(l.row.x + 40, l.row.y);
+    w.bubble.setPosition(l.row.x + 120, l.row.y);
+    w.arc.setPosition(l.row.x + 164, l.row.y);
+    w.card.setPosition(l.card.x, l.card.y);
+    w.toast.setPosition(l.toast.x, l.toast.y);
   }
 }

@@ -84,7 +84,7 @@ describe('G1.5 motion tokens', () => {
 describe('buildHandle motion wiring (no runtime Phaser)', () => {
   const makeScene = (osReduced: boolean, flagReduced = false) => {
     const tweens: Array<Record<string, unknown>> = [];
-    const bg = {
+    const makeBg = () => ({
       x: 0,
       y: 0,
       input: { hitArea: { width: 32, height: 32 } },
@@ -94,23 +94,42 @@ describe('buildHandle motion wiring (no runtime Phaser)', () => {
       setDisplaySize() {},
       setSize() {},
       setInteractive() {},
-      on() {},
+      on(event: string, cb: () => void) {
+        if (event === 'pointerdown' || event === 'pointerup') handlers.set(event, cb);
+      },
       destroy() {},
-    };
+    });
+    const handlers = new Map<string, () => void>();
+    const container = { add() {}, setVisible() {}, setPosition() {}, destroy() {} };
+    const bg = makeBg();
+    const visual = makeBg();
     const registry = new Map<string, unknown>([
       ['v2Viewport', vp(390, 844, 3)],
       ['v2Flags', { reducedMotion: flagReduced }],
     ]);
+    let osReducedNow = osReduced;
+    let sliceCount = 0;
     const scene = {
       registry: { get: (k: string) => registry.get(k) },
       tweens: { add: (cfg: Record<string, unknown>) => tweens.push(cfg) },
       add: {
-        container: () => ({ add() {}, setVisible() {}, destroy() {} }),
-        nineslice: () => bg,
+        container: () => container,
+        nineslice: () => (sliceCount++ === 0 ? bg : visual),
       },
     };
-    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('reduce') && osReduced }));
-    return { scene: scene as unknown as Phaser.Scene, tweens };
+    vi.stubGlobal('matchMedia', (q: string) => ({
+      matches: q.includes('reduce') && osReducedNow,
+    }));
+    return {
+      scene: scene as unknown as Phaser.Scene,
+      tweens,
+      hitTarget: bg,
+      visual,
+      handlers,
+      setReduced: (v: boolean) => {
+        osReducedNow = v;
+      },
+    };
   };
 
   it('honours the OS preference through buildHandle, not just the pure helper', () => {
@@ -131,6 +150,49 @@ describe('buildHandle motion wiring (no runtime Phaser)', () => {
     handle.setState('pressed');
     expect(tweens.at(-1)).toMatchObject({ duration: 120, ease: 'Linear', alpha: 1 });
     expect(tweens.at(-1)).not.toHaveProperty('displayWidth');
+  });
+
+  it('resolves reduced motion at press time, not just at creation', () => {
+    const s = makeScene(false);
+    const handle = buildHandle({
+      scene: s.scene,
+      id: 'test.live',
+      x: 8,
+      y: 44,
+      w: 32,
+      h: 32,
+      skin: SLICE_SKINS.btn_cream,
+      zone: 'hud',
+      group: 'test',
+      words: 1,
+    });
+    expect(handle.tokens.reduced).toBe(false);
+    s.setReduced(true);
+    expect(handle.tokens).toMatchObject({ reduced: true, fadeMs: 120 });
+    s.handlers.get('pointerdown')?.();
+    expect(s.tweens.at(-1)).toMatchObject({ duration: 120, ease: 'Linear', alpha: 1 });
+    expect(s.tweens.at(-1)).not.toHaveProperty('displayWidth');
+    s.handlers.get('pointerup')?.();
+    expect(s.tweens.at(-1)).toMatchObject({ duration: 120, ease: 'Linear', alpha: 1 });
+  });
+
+  it('keeps the registered hit target out of every size tween (edge release)', () => {
+    const s = makeScene(false);
+    const handle = buildHandle({
+      scene: s.scene,
+      id: 'test.edge',
+      x: 8,
+      y: 44,
+      w: 32,
+      h: 32,
+      skin: SLICE_SKINS.btn_cream,
+      zone: 'hud',
+      group: 'test',
+      words: 1,
+    });
+    s.handlers.get('pointerdown')?.();
+    expect(s.tweens.at(-1)?.targets).not.toBe(handle.hitTarget);
+    expect(s.tweens.at(-1)).toMatchObject({ displayWidth: 30, displayHeight: 30 });
   });
 
   it('uses the flag override and the normal bounce timings when neither is set', () => {

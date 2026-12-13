@@ -4,11 +4,11 @@
  * skins go through hit.ts so the UX audit sees real touch geometry.
  */
 import type Phaser from 'phaser';
-import { registerTarget, setTargetVisible, unregisterTarget } from '../hit';
+import { registerTarget, setTargetBounds, setTargetVisible, unregisterTarget } from '../hit';
 import { setTextVisible } from '../audit';
 import { motionTokensForScene, type MotionTokens } from './motion';
 import { SLICE_SKINS, makeSlice } from './nineSlice';
-import { createPixelText, destroyPixelText } from '../text';
+import { createPixelText, destroyPixelText, setPixelTextPosition } from '../text';
 import type { Rect, ViewportModel } from '../../boot/viewport';
 
 /** Pure gallery geometry shared by the scene and the unit tests. */
@@ -44,10 +44,12 @@ export type KitButtonState = 'default' | 'pressed' | 'disabled';
 export type BaseButtonHandle = {
   container: Phaser.GameObjects.Container;
   hitTarget: Phaser.GameObjects.NineSlice;
-  /** Tokens this instance resolved at creation time (e2e asserts the F6 swap). */
+  /** Tokens this instance resolves at creation time (e2e asserts the F6 swap). */
   readonly tokens: MotionTokens;
   setState(s: KitButtonState): void;
   setVisible(v: boolean): void;
+  /** Move the whole widget (incl. audit rects) after a viewport change. */
+  setPosition(x: number, y: number): void;
   destroy(): void;
 };
 
@@ -103,28 +105,38 @@ export type SharedHandleParts = {
   onClick?: () => void;
 };
 
-/** Common container, NineSlice, hit registration and animated state machine. */
+/** Common container, fixed hit target, animated visual and state machine. */
 export function buildHandle(parts: SharedHandleParts): BaseButtonHandle {
   const { scene, id, x, y, w, h, skin, zone, group, words, onClick } = parts;
   const container = scene.add.container(x, y);
+  // The registered NineSlice is a STATIONARY hit box. Phaser's pointer hit-area
+  // is tied to the object's transform, so scaling it during a press can drop a
+  // valid edge release. Visual squash/bounce happens on a separate sibling.
   const bg = makeSlice(scene, skin, w, h);
-  container.add(bg);
+  bg.setAlpha(0.001);
+  const visual = makeSlice(scene, skin, w, h);
+  container.add([bg, visual]);
   registerTarget(scene, bg, { id, group, zone, uiW: w, uiH: h, words, uiX: x, uiY: y });
-  // F6: read the OS matchMedia preference AND the URL flag through the same
-  // helper the audit hook uses; never rely on a registry key nobody sets.
-  const tokens: MotionTokens = motionTokensForScene(scene);
   let state: KitButtonState = 'default';
-  const apply = (animate = false): void => {
-    bg.setTint(STATE_TINT[state]);
+  // Resolve at every interaction: the OS preference can change while the
+  // gallery is open, so a creation-time snapshot would go stale (F6).
+  const tokensNow = (): MotionTokens => motionTokensForScene(scene);
+  const apply = (animate = false): boolean => {
+    const tokens = tokensNow();
+    visual.setTint(STATE_TINT[state]);
     const squash = state === 'pressed' ? PRESS_SQUASH : 0;
     if (animate && scene.tweens?.add) {
       if (tokens.reduced) {
-        // F6: reduced motion never squashes/bounces; a short opacity fade only.
-        bg.setAlpha(0.6);
-        scene.tweens.add({ targets: bg, alpha: 1, duration: tokens.fadeMs, ease: 'Linear' });
+        visual.setAlpha(0.6);
+        scene.tweens.add({
+          targets: visual,
+          alpha: 1,
+          duration: tokens.fadeMs,
+          ease: 'Linear',
+        });
       } else {
         scene.tweens.add({
-          targets: bg,
+          targets: visual,
           displayWidth: w - squash,
           displayHeight: h - squash,
           duration: state === 'pressed' ? tokens.pressDownMs : tokens.pressBackMs,
@@ -132,14 +144,17 @@ export function buildHandle(parts: SharedHandleParts): BaseButtonHandle {
         });
       }
     } else {
-      // Same display-size model as the tween: scale the texture, not the hit box.
-      bg.setDisplaySize(w - squash, h - squash);
+      // The visual uses the display-size model consistently in both paths.
+      visual.setDisplaySize(w - squash, h - squash);
+      visual.setAlpha(1);
     }
+    return tokens.reduced;
   };
+  apply();
   const setState = (s: KitButtonState): void => {
-    const changed = s !== state;
+    if (s === state) return;
     state = s;
-    apply(changed);
+    apply(true);
   };
   bg.on('pointerdown', () => {
     if (state === 'disabled') return;
@@ -150,15 +165,20 @@ export function buildHandle(parts: SharedHandleParts): BaseButtonHandle {
     setState(nextButtonState(state, 'up'));
     onClick?.();
   });
-  apply();
   return {
     container,
     hitTarget: bg,
-    tokens,
+    get tokens() {
+      return tokensNow();
+    },
     setState,
     setVisible: (v: boolean) => {
       container.setVisible(v);
       setTargetVisible(id, v);
+    },
+    setPosition: (nx: number, ny: number) => {
+      container.setPosition(nx, ny);
+      setTargetBounds(id, { x: nx, y: ny, w, h });
     },
     destroy: () => {
       unregisterTarget(id);
@@ -206,10 +226,25 @@ export function createPrimaryButton(
   });
   const baseDestroy = handle.destroy;
   const baseSetVisible = handle.setVisible;
+  const labelX = (px: number) => px + Math.floor(uiW / 2) - 3 * Math.max(1, label.length - 1);
+  const labelY = (py: number) => py + Math.floor((uiH - 7) / 2);
   handle.setVisible = (v: boolean) => {
     baseSetVisible(v);
     text.setVisible(v);
     setTextVisible(`${id}.label`, v);
+  };
+  const baseSetPosition = handle.setPosition;
+  handle.setPosition = (nx: number, ny: number) => {
+    baseSetPosition(nx, ny);
+    setPixelTextPosition(
+      text,
+      `${id}.label`,
+      labelX(nx),
+      labelY(ny),
+      { x: nx, y: ny, w: uiW, h: uiH },
+      label,
+      7,
+    );
   };
   handle.destroy = () => {
     destroyPixelText(`${id}.label`, text);

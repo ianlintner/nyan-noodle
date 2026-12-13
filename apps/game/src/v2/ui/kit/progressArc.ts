@@ -17,6 +17,7 @@ export function createProgressArc(
   container: Phaser.GameObjects.Container;
   setProgress(p: number): void;
   setVisible(v: boolean): void;
+  setPosition(x: number, y: number): void;
   destroy(): void;
 } {
   const { x, y, progress = 0 } = options;
@@ -41,6 +42,7 @@ export function createProgressArc(
     container,
     setProgress,
     setVisible: (v: boolean) => container.setVisible(v),
+    setPosition: (nx: number, ny: number) => container.setPosition(nx, ny),
     destroy: () => container.destroy(),
   };
 }
