@@ -25,6 +25,7 @@ export type UiText = {
   capHeightUi: number;
   capHeightCss: number;
   cssRect: Rect;
+  /** Parent box in the same UI screen space as cssRect, so U11 containment compares like-for-like. */
   parentRect: Rect;
 };
 export type UiSnapshot = {

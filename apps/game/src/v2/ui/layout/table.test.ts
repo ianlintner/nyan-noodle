@@ -1,5 +1,18 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { computeViewport, type Insets, type ViewportOpts, type Rect } from '../../boot/viewport';
+import {
+  installAuditHook,
+  registerCopy,
+  registerText,
+  setCopyVisible,
+  setTextVisible,
+  syncAuditViewport,
+  unregisterCopy,
+  unregisterText,
+  type UiSnapshot,
+} from '../audit';
+import { registerTarget, unregisterTarget } from '../hit';
+import type Phaser from 'phaser';
 import { layout, type SlotId } from './table';
 
 type Row = {
@@ -279,5 +292,83 @@ describe('G1.3 layout(vp)', () => {
       expect(x + box.w * scale).toBeLessThanOrEqual(model.cssW - model.safe.right + 0.001);
       expect(y + box.h * scale).toBeLessThanOrEqual(model.cssH - model.safe.bottom + 0.001);
     }
+  });
+});
+
+describe('G1.3 audit registry', () => {
+  const model = computeViewport(1920, 1080, 1, { top: 0, right: 0, bottom: 0, left: 0 });
+  const snap = (): UiSnapshot =>
+    (window as unknown as { __nyanUi: { snapshot: () => UiSnapshot } }).__nyanUi.snapshot();
+
+  it('projects copy and text rects lazily from UI to CSS and honours visibility', () => {
+    const reduced = vi.fn(() => true);
+    installAuditHook(reduced);
+    syncAuditViewport(model);
+    const uiRect: Rect = { x: 10, y: 20, w: 30, h: 40 };
+    registerCopy('probe-copy', 'toast', 4, uiRect);
+    registerText('probe-text', 'Press SPACE', 8, uiRect, { x: 0, y: 0, w: 100, h: 100 });
+    const scale = model.uiZoom / model.effDpr;
+    expect(snap().copy[0]).toEqual({
+      id: 'probe-copy',
+      kind: 'toast',
+      words: 4,
+      cssRect: { x: 10 * scale, y: 20 * scale, w: 30 * scale, h: 40 * scale },
+    });
+    expect(snap().texts[0]!.capHeightCss).toBeCloseTo(8 * scale, 5);
+    expect(snap().texts[0]!.parentRect).toEqual({
+      x: 0,
+      y: 0,
+      w: 100 * scale,
+      h: 100 * scale,
+    });
+    expect(snap().reducedMotion).toBe(true);
+    setCopyVisible('probe-copy', false);
+    setTextVisible('probe-text', false);
+    expect(snap().copy).toEqual([]);
+    expect(snap().texts).toEqual([]);
+    registerCopy('probe-copy', 'toast', 4, uiRect);
+    registerText('probe-text', 'Press SPACE', 8, uiRect, uiRect);
+    unregisterCopy('probe-copy');
+    unregisterText('probe-text');
+    expect(snap().copy).toEqual([]);
+    expect(snap().texts).toEqual([]);
+  });
+
+  it('enforces the zone floor in all builds and resolves nested container origins', () => {
+    installAuditHook(() => false);
+    syncAuditViewport(model);
+    const hitArea = { width: 0, height: 0 };
+    const child = {
+      x: 2,
+      y: 3,
+      parentContainer: null as unknown,
+      setInteractive: () => undefined,
+      input: { hitArea },
+    };
+    const inner = { x: 5, y: 7, parentContainer: null as unknown };
+    const outer = { x: 11, y: 13, parentContainer: null as unknown };
+    child.parentContainer = inner;
+    inner.parentContainer = outer;
+    const scene = {
+      registry: { get: (key: string) => (key === 'v2Viewport' ? model : undefined) },
+    } as unknown as Phaser.Scene;
+    const spec = { id: 'probe', group: 'hud', zone: 'hud' as const, uiW: 30, uiH: 30, words: 1 };
+    registerTarget(scene, child as unknown as Parameters<typeof registerTarget>[1], spec);
+    expect(snap().targets[0]!.cssRect.x).toBeCloseTo(
+      ((11 + 5 + 2) * model.uiZoom) / model.effDpr,
+      5,
+    );
+    expect(hitArea).toEqual({ width: 30, height: 30 });
+    unregisterTarget('probe');
+    expect(snap().targets).toEqual([]);
+    expect(() =>
+      registerTarget(scene, child as unknown as Parameters<typeof registerTarget>[1], {
+        ...spec,
+        id: 'too-small',
+        zone: 'counter',
+        uiW: 20,
+        uiH: 40,
+      }),
+    ).toThrow(/>= 32 UI px/);
   });
 });

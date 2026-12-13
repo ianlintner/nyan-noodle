@@ -54,8 +54,10 @@ function topLeft(obj: Obj, spec: TargetSpec): { x: number; y: number } {
 /** Register an interactive object and apply a hit box of at least minUiPx. */
 export function registerTarget(scene: Phaser.Scene, obj: Obj, spec: TargetSpec): void {
   const vp = scene.registry.get('v2Viewport') as ViewportModel | undefined;
+  if (!vp) throw new Error('registerTarget: v2Viewport is missing from the scene registry');
   const min = minPx(spec.zone);
-  if (import.meta.env?.DEV && (spec.uiW < min || spec.uiH < min)) {
+  // Enforce the binding touch-target floor in every build, not just dev.
+  if (spec.uiW < min || spec.uiH < min) {
     throw new Error(`${spec.id}: target must be >= ${min} UI px (got ${spec.uiW}x${spec.uiH})`);
   }
   const { x, y } = topLeft(obj, spec);
@@ -76,7 +78,6 @@ export function registerTarget(scene: Phaser.Scene, obj: Obj, spec: TargetSpec):
     hit.width = Math.max(min, spec.uiW);
     hit.height = Math.max(min, spec.uiH);
   }
-  void vp; // viewport is the scene-owned source of truth; audit.ts projects lazily.
 }
 
 export function setTargetBounds(id: string, uiRect: Rect): void {

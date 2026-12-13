@@ -94,7 +94,19 @@ async function expectUxLints(page: Page, hasTouch: boolean): Promise<void> {
   expect(snap.targets.length).toBeGreaterThan(0);
   for (const t of snap.targets) {
     expect(t.words, `${t.id} words`).toBeLessThanOrEqual(3);
-    expect(overlap(t.cssRect, { x: 0, y: 0, w: 0, h: 0 })).toBe(false);
+    // A degenerate rect must never satisfy the lint by having zero area.
+    expect(Number.isFinite(t.cssRect.x), `${t.id} finite x`).toBe(true);
+    expect(Number.isFinite(t.cssRect.y), `${t.id} finite y`).toBe(true);
+    expect(t.cssRect.w, `${t.id} positive w`).toBeGreaterThan(0);
+    expect(t.cssRect.h, `${t.id} positive h`).toBeGreaterThan(0);
+    expect(t.cssRect.x, `${t.id} canvas left`).toBeGreaterThanOrEqual(0);
+    expect(t.cssRect.y, `${t.id} canvas top`).toBeGreaterThanOrEqual(0);
+    expect(t.cssRect.x + t.cssRect.w, `${t.id} canvas right`).toBeLessThanOrEqual(
+      snap.cssW + 0.001,
+    );
+    expect(t.cssRect.y + t.cssRect.h, `${t.id} canvas bottom`).toBeLessThanOrEqual(
+      snap.cssH + 0.001,
+    );
     if (hasTouch) {
       expect(t.uiW, `${t.id} uiW`).toBeGreaterThanOrEqual(t.zone === 'counter' ? 32 : 30);
       expect(t.uiH, `${t.id} uiH`).toBeGreaterThanOrEqual(t.zone === 'counter' ? 32 : 30);
