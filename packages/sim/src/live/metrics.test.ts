@@ -1,0 +1,92 @@
+import { describe, expect, it } from 'vitest';
+import { hireStaff } from '../progression';
+import { createSimState } from '../state';
+import type { SimState } from '../state';
+import { DAY_TICKS } from './constants';
+import { makePolicy } from './policy';
+import { dealMorningSpecials } from './specials';
+import { startDay, step, availableActions } from './step';
+import type { LiveDay, MorningChoice } from './types';
+import { isSoldOutAndClear, longestDeadAir, measureLiveDay, recordPolicyRun } from './metrics';
+
+const SEEDS = [1, 2, 3, 42, 99, 1337, 2024, 7777] as const;
+const style = 'reference' as const;
+
+function fixture(seed: number, tier: 'cart' | 'stall'): { state: SimState; choice: MorningChoice } {
+  const base = createSimState(seed, tier);
+  let state = base;
+  if (tier === 'stall') {
+    const ready = {
+      ...base,
+      economy: { ...base.economy, fishCoins: 100, reputation: 1.5 },
+    };
+    const hired = hireStaff(ready);
+    if (!hired.ok) throw new Error(hired.reason);
+    state = hired.state;
+  }
+  const choice = {
+    specialId: dealMorningSpecials(seed, state.clock.day)[0],
+    weather: 'clear',
+  } as const;
+  return { state, choice };
+}
+
+function independentSamples(state: SimState, choice: MorningChoice): readonly number[] {
+  const policy = makePolicy(style);
+  let day: LiveDay = startDay(state, choice);
+  const samples: number[] = [];
+  for (let t = 0; t <= DAY_TICKS && day.phase !== 'closed'; t++) {
+    if (t < 1000) samples.push(availableActions(day));
+    day = step(state, day, policy(state, day)).day;
+  }
+  return samples;
+}
+
+describe('live loop measures: stylebook §4 / FUN-1..3', () => {
+  it('samples availableActions immediately before each step on ticks 0..999', () => {
+    for (const seed of SEEDS) {
+      const { state, choice } = fixture(seed, 'cart');
+      const run = recordPolicyRun(state, choice, style);
+      expect(run.availablePerTick).toHaveLength(1000);
+      expect(run.availablePerTick).toEqual(independentSamples(state, choice));
+    }
+  });
+
+  it('counts only valid executed non-focus commands via step', () => {
+    const { state, choice } = fixture(1, 'cart');
+    const run = recordPolicyRun(state, choice, style);
+    const focusCount = run.log.filter(
+      (entry) => entry.tick < 1000 && entry.cmd.t === 'focus',
+    ).length;
+    expect(run.log.filter((entry) => entry.tick < 1000)).toHaveLength(36 + focusCount);
+  });
+
+  it.each(['cart', 'stall'] as const)(
+    '%s meets APM, dead-air and first-reward targets on all 8 seeds',
+    (tier) => {
+      for (const seed of SEEDS) {
+        const { state, choice } = fixture(seed, tier);
+        const run = recordPolicyRun(state, choice, style);
+        const metrics = measureLiveDay(state, choice, run.log);
+        const label = `${tier} seed ${seed}`;
+        expect(metrics.timeToFirstRewardTicks, label).toBeLessThanOrEqual(350);
+        expect(metrics.apm, label).toBeGreaterThanOrEqual(12);
+        expect(metrics.apm, label).toBeLessThanOrEqual(24);
+        expect(metrics.maxDeadAirTicks, label).toBeLessThanOrEqual(60);
+        if (tier === 'cart') {
+          // 12 bowls x 3 manual commands = 36 executed / 1.6667 min = 21.6 APM.
+          expect(metrics.apm, label).toBeLessThanOrEqual(21.6);
+        }
+      }
+    },
+  );
+
+  it('excludes end-of-night idle time once the shop is sold out and clear', () => {
+    const { state, choice } = fixture(3, 'stall');
+    const run = recordPolicyRun(state, choice, style);
+    expect(isSoldOutAndClear(run.day)).toBe(true);
+    // 75 idle ticks before tick 1000 are after the last bowl and must not count.
+    expect(longestDeadAir(run.availablePerTick, 0, 1000)).toBe(75);
+    expect(measureLiveDay(state, choice, run.log).maxDeadAirTicks).toBeLessThanOrEqual(60);
+  });
+});

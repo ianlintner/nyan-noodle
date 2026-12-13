@@ -19,3 +19,5 @@ export { settle, replay } from './settle';
 export type { SettleResult, ReplayResult } from './settle';
 export { makePolicy, eveningSpend, runLiveSimulation } from './policy';
 export type { Policy, PolicyStyle, LiveSimSummary } from './policy';
+export { isSoldOutAndClear, longestDeadAir, measureLiveDay, recordPolicyRun } from './metrics';
+export type { LiveMetrics, PolicyRun } from './metrics';
