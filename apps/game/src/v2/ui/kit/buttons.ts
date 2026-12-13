@@ -6,9 +6,9 @@
 import type Phaser from 'phaser';
 import { registerTarget, setTargetVisible, unregisterTarget } from '../hit';
 import { setTextVisible } from '../audit';
-import { resolveMotionTokens, type MotionTokens } from './motion';
+import { motionTokensForScene, type MotionTokens } from './motion';
 import { SLICE_SKINS, makeSlice } from './nineSlice';
-import { createPixelText, destroyPixelText, setPixelTextPosition } from '../text';
+import { createPixelText, destroyPixelText } from '../text';
 import type { Rect, ViewportModel } from '../../boot/viewport';
 
 /** Pure gallery geometry shared by the scene and the unit tests. */
@@ -44,6 +44,8 @@ export type KitButtonState = 'default' | 'pressed' | 'disabled';
 export type BaseButtonHandle = {
   container: Phaser.GameObjects.Container;
   hitTarget: Phaser.GameObjects.NineSlice;
+  /** Tokens this instance resolved at creation time (e2e asserts the F6 swap). */
+  readonly tokens: MotionTokens;
   setState(s: KitButtonState): void;
   setVisible(v: boolean): void;
   destroy(): void;
@@ -107,11 +109,9 @@ export function buildHandle(parts: SharedHandleParts): BaseButtonHandle {
   const bg = makeSlice(scene, skin, w, h);
   container.add(bg);
   registerTarget(scene, bg, { id, group, zone, uiW: w, uiH: h, words, uiX: x, uiY: y });
-  const tokens: MotionTokens = resolveMotionTokens(
-    scene.registry.get('reducedMotion') === true ||
-      (scene.registry.get('v2Flags') as { reducedMotion?: boolean } | undefined)?.reducedMotion ===
-        true,
-  );
+  // F6: read the OS matchMedia preference AND the URL flag through the same
+  // helper the audit hook uses; never rely on a registry key nobody sets.
+  const tokens: MotionTokens = motionTokensForScene(scene);
   let state: KitButtonState = 'default';
   const apply = (animate = false): void => {
     bg.setTint(STATE_TINT[state]);
@@ -131,7 +131,8 @@ export function buildHandle(parts: SharedHandleParts): BaseButtonHandle {
         });
       }
     } else {
-      bg.setSize(w - squash, h - squash);
+      // Same display-size model as the tween: scale the texture, not the hit box.
+      bg.setDisplaySize(w - squash, h - squash);
     }
   };
   const setState = (s: KitButtonState): void => {
@@ -152,6 +153,7 @@ export function buildHandle(parts: SharedHandleParts): BaseButtonHandle {
   return {
     container,
     hitTarget: bg,
+    tokens,
     setState,
     setVisible: (v: boolean) => {
       container.setVisible(v);
@@ -234,6 +236,3 @@ export function createToolButton(
     onClick,
   });
 }
-
-/** Keep the text helper's position API referenced for G1.6 sheet buttons. */
-export { setPixelTextPosition };

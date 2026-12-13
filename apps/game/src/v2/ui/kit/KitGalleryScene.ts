@@ -5,7 +5,7 @@
 import Phaser from 'phaser';
 import { PALETTE_V2 } from '../../../theme/paletteV2';
 import type { ViewportModel } from '../../boot/viewport';
-import { preloadV2Assets, V2_FONT_KEY } from '../../boot/preload';
+import { preloadV2Assets } from '../../boot/preload';
 import { syncAuditViewport } from '../audit';
 import { preloadSliceTextures } from './nineSlice';
 import { createPrimaryButton, createToolButton, kitLayout, type KitLayout } from './buttons';
@@ -36,11 +36,15 @@ export class KitGalleryScene extends Phaser.Scene {
     this.backdrop = this.add
       .rectangle(0, 0, vp.uiW, vp.uiH, Number.parseInt(PALETTE_V2.nightDeep.slice(1), 16))
       .setOrigin(0, 0);
-    // The font is queued here too: preloadV2Assets may run twice on relaunch.
-    if (!this.cache.bitmapFont.exists(V2_FONT_KEY)) preloadV2Assets(this);
+    // preloadV2Assets() is called in preload(); the font loads through Phaser's
+    // preload pipeline before create(), so no queue-and-start fallback is needed here.
     const l = kitLayout(vp);
     this.layout = l;
-    createPrimaryButton(this, { id: 'kit.a.primary', x: l.primary.x, y: l.primary.y });
+    const primary = createPrimaryButton(this, {
+      id: 'kit.a.primary',
+      x: l.primary.x,
+      y: l.primary.y,
+    });
     createToolButton(this, { id: 'kit.a.tool', x: l.row.x, y: l.row.y });
     createIconPill(this, {
       id: 'kit.a.pill',
@@ -64,8 +68,13 @@ export class KitGalleryScene extends Phaser.Scene {
       body: 'Ready to serve',
     });
     this.onViewportChange(vp);
-    (window as unknown as { __nyanKit?: { layout: () => KitLayout | undefined } }).__nyanKit = {
+    (
+      window as unknown as {
+        __nyanKit?: { layout: () => KitLayout | undefined; motion: () => typeof primary.tokens };
+      }
+    ).__nyanKit = {
       layout: () => this.layout,
+      motion: () => primary.tokens,
     };
   }
 

@@ -1,21 +1,20 @@
 /** G1.5 Kit A unit checks: no runtime Phaser import, only pure helpers. */
 import type Phaser from 'phaser';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { computeViewport, NO_INSETS, type ViewportModel } from '../../boot/viewport';
-import { kitLayout } from './buttons';
+import { buildHandle, kitLayout, nextButtonState, STATE_TINT, PRESS_SQUASH } from './buttons';
 import { MOTION, isReducedMotion, resolveMotionTokens } from './motion';
-import { nextButtonState, STATE_TINT, PRESS_SQUASH } from './buttons';
+import { SLICE_SKINS, sliceColor } from './nineSlice';
 import { PILL_W, PILL_H } from './pill';
 import { CARD_W, CARD_H } from './card';
 import { TOAST_W, TOAST_H } from './toast';
 import { BUBBLE_W, BUBBLE_H } from './bubble';
 import { ARC_W, ARC_H, clampProgress } from './progressArc';
-import { SLICE_SKINS, sliceColor } from './nineSlice';
 
 const vp = (w: number, h: number, dpr: number): ViewportModel =>
   computeViewport(w, h, dpr, NO_INSETS);
 
-describe(' Kit A sizing (pure descriptors)', () => {
+describe('Kit A sizing (pure descriptors)', () => {
   it('matches the specified widget boxes', () => {
     expect([PILL_W, PILL_H]).toEqual([72, 30]);
     expect([CARD_W, CARD_H]).toEqual([96, 120]);
@@ -79,6 +78,94 @@ describe('G1.5 motion tokens', () => {
     expect(isReducedMotion(query(true))).toBe(true);
     expect(isReducedMotion(query(false), { reducedMotion: true })).toBe(true);
     expect(isReducedMotion(query(false), { reducedMotion: false })).toBe(false);
+  });
+});
+
+describe('buildHandle motion wiring (no runtime Phaser)', () => {
+  const makeScene = (osReduced: boolean, flagReduced = false) => {
+    const tweens: Array<Record<string, unknown>> = [];
+    const bg = {
+      x: 0,
+      y: 0,
+      input: { hitArea: { width: 32, height: 32 } },
+      setOrigin() {},
+      setTint() {},
+      setAlpha() {},
+      setDisplaySize() {},
+      setSize() {},
+      setInteractive() {},
+      on() {},
+      destroy() {},
+    };
+    const registry = new Map<string, unknown>([
+      ['v2Viewport', vp(390, 844, 3)],
+      ['v2Flags', { reducedMotion: flagReduced }],
+    ]);
+    const scene = {
+      registry: { get: (k: string) => registry.get(k) },
+      tweens: { add: (cfg: Record<string, unknown>) => tweens.push(cfg) },
+      add: {
+        container: () => ({ add() {}, setVisible() {}, destroy() {} }),
+        nineslice: () => bg,
+      },
+    };
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('reduce') && osReduced }));
+    return { scene: scene as unknown as Phaser.Scene, tweens };
+  };
+
+  it('honours the OS preference through buildHandle, not just the pure helper', () => {
+    const { scene, tweens } = makeScene(true);
+    const handle = buildHandle({
+      scene,
+      id: 'test.os-reduced',
+      x: 8,
+      y: 44,
+      w: 32,
+      h: 32,
+      skin: SLICE_SKINS.btn_cream,
+      zone: 'hud',
+      group: 'test',
+      words: 1,
+    });
+    expect(handle.tokens).toMatchObject({ reduced: true, fadeMs: 120, pressEase: 'Linear' });
+    handle.setState('pressed');
+    expect(tweens.at(-1)).toMatchObject({ duration: 120, ease: 'Linear', alpha: 1 });
+    expect(tweens.at(-1)).not.toHaveProperty('displayWidth');
+  });
+
+  it('uses the flag override and the normal bounce timings when neither is set', () => {
+    const flagged = makeScene(false, true);
+    expect(
+      buildHandle({
+        scene: flagged.scene,
+        id: 'test.flag-reduced',
+        x: 8,
+        y: 44,
+        w: 32,
+        h: 32,
+        skin: SLICE_SKINS.btn_cream,
+        zone: 'hud',
+        group: 'test',
+        words: 1,
+      }).tokens.reduced,
+    ).toBe(true);
+    const normal = makeScene(false);
+    const handle = buildHandle({
+      scene: normal.scene,
+      id: 'test.normal',
+      x: 8,
+      y: 44,
+      w: 32,
+      h: 32,
+      skin: SLICE_SKINS.btn_cream,
+      zone: 'hud',
+      group: 'test',
+      words: 1,
+    });
+    expect(handle.tokens).toMatchObject({ reduced: false, pressDownMs: 70, pressBackMs: 160 });
+    handle.setState('pressed');
+    expect(normal.tweens.at(-1)).toMatchObject({ duration: 70, displayWidth: 30 });
+    vi.unstubAllGlobals();
   });
 });
 

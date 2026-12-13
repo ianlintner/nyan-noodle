@@ -34,7 +34,10 @@ type Snapshot = {
 type Hooks = {
   __nyanUi?: { snapshot: () => Snapshot };
   __nyanV2?: { sceneStarts: number; viewport: () => { family: string } };
-  __nyanKit?: { layout: () => unknown };
+  __nyanKit?: {
+    layout: () => unknown;
+    motion: () => { reduced: boolean; fadeMs: number; pressEase: string; pressDownMs: number };
+  };
 };
 
 async function open(
@@ -73,6 +76,12 @@ async function expectKitLints(page: Page, reduced: boolean): Promise<void> {
   const snap = await page.evaluate(() => (window as unknown as Hooks).__nyanUi!.snapshot());
   expect(snap.coverage).toBeGreaterThanOrEqual(0.995);
   expect(snap.reducedMotion).toBe(reduced);
+  // F6: the audit flag and the actual button tween tokens must agree.
+  const motion = await page.evaluate(() => (window as unknown as Hooks).__nyanKit!.motion());
+  expect(motion.reduced, 'button motion tokens').toBe(reduced);
+  expect(motion.fadeMs, 'button fade token').toBe(reduced ? 120 : 0);
+  expect(motion.pressEase, 'button ease token').toBe(reduced ? 'Linear' : 'Back.easeOut');
+  expect(motion.pressDownMs, 'button press-down token').toBe(reduced ? 120 : 70);
   expect(snap.targets.length).toBeGreaterThan(0);
   expect(snap.targets.length).toBeLessThanOrEqual(12);
   for (const t of snap.targets) {

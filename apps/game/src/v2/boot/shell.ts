@@ -95,15 +95,19 @@ export function bootV2(): void {
   let vp = makeViewport(flags, safe);
   installAuditHook(() => isReducedMotion((q) => window.matchMedia(q), flags));
   syncAuditViewport(vp);
+  // Debug hooks: in kit mode there is no world/ui scene, so fall back to the
+  // camera of whichever scene is actually active.
+  const mainCamera = () =>
+    (game.scene.getScene('world') ?? game.scene.getScenes(true)[0])!.cameras.main;
   const hook: V2Hook = {
     sceneStarts: 0,
-    cameraZoom: () => game.scene.getScene('world').cameras.main.zoom,
+    cameraZoom: () => mainCamera().zoom,
     cameraScroll: () => {
-      const cam = game.scene.getScene('world').cameras.main;
+      const cam = mainCamera();
       return { x: cam.scrollX, y: cam.scrollY };
     },
     uiCamera: () => {
-      const cam = game.scene.getScene('ui').cameras.main;
+      const cam = game.scene.getScene('ui')?.cameras.main ?? mainCamera();
       return {
         zoom: cam.zoom,
         scrollX: cam.scrollX,
