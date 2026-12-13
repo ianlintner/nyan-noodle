@@ -77,8 +77,7 @@ describe('v2 pixel font builder', () => {
       '.####',
     ]); // open C
     expect(art(97).slice(2, 7)).toEqual(['.###.', '....#', '.####', '#...#', '.####']);
-    expect(art(114)[4]).toBe('#.##.'); // r arm, not a u
-    expect(art(114)[6]).toBe('#....');
+    expect(art(114).slice(2, 7)).toEqual(['####.', '###..', '#....', '#....', '#....']); // r stem + connected arm
     expect(art(116)[2]).toBe('#####'); // t crossbar, not a bare vertical bar
     expect(art(101)[2]).toBe('.###.'); // e top
     expect(art(101)[4]).toBe('#####'); // e middle bar
@@ -94,6 +93,42 @@ describe('v2 pixel font builder', () => {
     expect(art(124)[3]).toBe('..#..'); // | has no gap
     expect(art(96)[0]).toBe('.#...'); // bare backtick, no hook
     expect(art(94)[0]).toBe('..#..'); // symmetrical caret
+    expect(art(123)[3]).toBe('.##..'); // { kink, distinct from (
+    expect(art(125)[3]).toBe('..##.'); // } kink, distinct from )
+    expect(art(123)).not.toEqual(art(40));
+    expect(art(125)).not.toEqual(art(41));
+  });
+
+  it('draws r as one connected ink component', () => {
+    // Flood-fill the 5x9 visible cell so a disconnected arm fails the test.
+    const rows = GLYPHS[114]
+      .slice(0, 9)
+      .map((mask) => Array.from({ length: 5 }, (_, x) => Boolean(mask & (1 << (4 - x)))));
+    const seen = new Set();
+    const stack = [];
+    for (let y = 0; y < rows.length; y++)
+      for (let x = 0; x < 5; x++) if (rows[y][x]) stack.push([x, y]);
+    if (!stack.length) throw new Error('r has no ink');
+    seen.add(stack[0].join(','));
+    while (stack.length) {
+      const [x, y] = stack.pop();
+      for (const [dx, dy] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ]) {
+        const nx = x + dx;
+        const ny = y + dy;
+        const key = `${nx},${ny}`;
+        if (nx < 0 || nx >= 5 || ny < 0 || ny >= rows.length || !rows[ny][nx] || seen.has(key))
+          continue;
+        seen.add(key);
+        stack.push([nx, ny]);
+      }
+    }
+    const ink = rows.reduce((n, row) => n + row.filter(Boolean).length, 0);
+    expect(seen.size).toBe(ink);
   });
 
   it('builds the same bytes every run', () => {

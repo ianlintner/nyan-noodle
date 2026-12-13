@@ -91,7 +91,8 @@ function renderSample(png) {
   // 2x magnification keeps the DPR 1/2/3 specimens inspectable at native size.
   const scales = [2, 4, 6];
   const pad = 24;
-  const w = Math.max(...scales.map((s) => pad * 2 + 24 * CELL_W * s));
+  const maxChars = Math.max(...lines.map((line) => line.length));
+  const w = Math.max(...scales.map((s) => pad * 2 + maxChars * CELL_W * s));
   const h = scales.reduce((sum, s) => sum + pad + lines.length * CELL_H * s, pad);
   const rgba = new Uint8Array(w * h * 4);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) put(rgba, x, y, w, h, 23, 27, 54, 255);
