@@ -6,7 +6,7 @@ import { DAY_TICKS } from './constants';
 import { makePolicy } from './policy';
 import { dealMorningSpecials } from './specials';
 import { startDay, step, availableActions } from './step';
-import type { LiveDay, MorningChoice } from './types';
+import type { LiveDay, MorningChoice, Stamped } from './types';
 import { isSoldOutAndClear, longestDeadAir, measureLiveDay, recordPolicyRun } from './metrics';
 
 const SEEDS = [1, 2, 3, 42, 99, 1337, 2024, 7777] as const;
@@ -59,6 +59,31 @@ describe('live loop measures: stylebook §4 / FUN-1..3', () => {
       (entry) => entry.tick < 1000 && entry.cmd.t === 'focus',
     ).length;
     expect(run.log.filter((entry) => entry.tick < 1000)).toHaveLength(36 + focusCount);
+
+    // Invalid commands are ignored by step and must not inflate the APM count.
+    const invalid: Stamped[] = [
+      { tick: 0, cmd: { t: 'focus', cat: 999 } },
+      { tick: 0, cmd: { t: 'ladle', broth: 'miso', hold: 750 } },
+      { tick: 0, cmd: { t: 'serve' } },
+      { tick: 0, cmd: { t: 'pet', cat: 999 } },
+      { tick: 0, cmd: { t: 'collect', cat: 999 } },
+      { tick: 0, cmd: { t: 'event', id: 'missing', action: 'clear' } },
+      { tick: 0, cmd: { t: 'pep', staff: 999 } },
+    ];
+    const original = step(state, startDay(state, choice), []);
+    expect(original.executed).toEqual([]);
+    expect(measureLiveDay(state, choice, [...invalid, ...run.log]).apm).toBeCloseTo(
+      measureLiveDay(state, choice, run.log).apm,
+      9,
+    );
+  });
+
+  it('counts a pet heart as the first reward when it precedes service (G2.6 event rule)', () => {
+    const { state, choice } = fixture(1, 'cart');
+    // Cat 1 is waiting at tick 31 (arrive 5 + walk-in 15 + order 10, then step);
+    // a pet there emits a `heart` LiveEvent at tick 31.
+    const metrics = measureLiveDay(state, choice, [{ tick: 31, cmd: { t: 'pet', cat: 1 } }]);
+    expect(metrics.timeToFirstRewardTicks).toBe(31);
   });
 
   it.each(['cart', 'stall'] as const)(
@@ -75,7 +100,8 @@ describe('live loop measures: stylebook §4 / FUN-1..3', () => {
         expect(metrics.maxDeadAirTicks, label).toBeLessThanOrEqual(60);
         if (tier === 'cart') {
           // 12 bowls x 3 manual commands = 36 executed / 1.6667 min = 21.6 APM.
-          expect(metrics.apm, label).toBeLessThanOrEqual(21.6);
+          // Compare by integer command count to avoid brittle float equality.
+          expect(metrics.apm * (1000 / 600), label).toBeLessThanOrEqual(36 + 1e-9);
         }
       }
     },

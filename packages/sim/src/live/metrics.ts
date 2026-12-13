@@ -82,6 +82,8 @@ export function recordPolicyRun(
 }
 
 function firstRewardTick(events: readonly LiveEvent[]): number {
+  // G2.6 verbatim: first `served`, `tip`, or `heart` LiveEvent on the measured day.
+  // Pet hearts are `heart` events too (flow.ts applyPet), so they count here by spec.
   const reward = events.find((e) => e.type === 'served' || e.type === 'tip' || e.type === 'heart');
   return reward ? reward.tick : DAY_TICKS;
 }
