@@ -26,6 +26,7 @@ import {
   TIP_PCT,
 } from './constants';
 import type { Draft } from './cats';
+import { flowForBand } from './flow';
 import type { BrothId, Command, Firmness, LiveEvent, SpecialId } from './types';
 
 export type QualityBand = 'warm' | 'tasty' | 'purr-fect';
@@ -181,7 +182,7 @@ export function applyServe(d: Draft, catId: number, events: LiveEvent[]): void {
     tastyBowls: d.tally.tastyBowls + (result.band === 'tasty' ? 1 : 0),
   };
   d.comboPct = result.nextComboPct;
-  // G2.4 adds Lantern Heat / Golden Fever here; flowTenths stays 0 in G2.2.
+  flowForBand(d, result.band, events);
   events.push({ type: 'served', tick: d.tick, catId, amount: result.bowlCoin, quality });
   events.push({ type: 'heart', tick: d.tick, catId, amount: result.hearts });
 }

@@ -13,6 +13,7 @@ export {
   stepCats,
 } from './cats';
 export { utf8Bytes, hashLiveDay } from './hash';
+export * from './flow';
 export { startDay, step, availableActions, replayDay } from './step';
 export { settle, replay } from './settle';
 export type { SettleResult, ReplayResult } from './settle';
