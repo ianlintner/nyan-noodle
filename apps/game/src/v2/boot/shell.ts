@@ -5,6 +5,8 @@ import { computeViewport, type Insets, type ViewportModel } from './viewport';
 import { WorldScene } from '../world/WorldScene';
 import { UiScene } from '../ui/UiScene';
 import { installAuditHook, syncAuditViewport } from '../ui/audit';
+import { KitGalleryScene } from '../ui/kit/KitGalleryScene';
+import { isReducedMotion } from '../ui/kit/motion';
 
 type V2Hook = {
   sceneStarts: number;
@@ -91,10 +93,7 @@ export function bootV2(): void {
   const probe = makeProbe();
   const safe = readSafeInsets(probe);
   let vp = makeViewport(flags, safe);
-  installAuditHook(
-    () =>
-      readV2Flags().reducedMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-  );
+  installAuditHook(() => isReducedMotion((q) => window.matchMedia(q), flags));
   syncAuditViewport(vp);
   const hook: V2Hook = {
     sceneStarts: 0,
@@ -116,6 +115,7 @@ export function bootV2(): void {
   };
   (window as unknown as { __nyanV2: V2Hook }).__nyanV2 = hook;
 
+  const scenes = flags.scene === 'kit' ? [KitGalleryScene] : [WorldScene, UiScene];
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: 'game',
@@ -126,7 +126,7 @@ export function bootV2(): void {
     roundPixels: true,
     antialias: false,
     scale: { mode: Phaser.Scale.NONE, zoom: 1 / vp.effDpr },
-    scene: [WorldScene, UiScene],
+    scene: scenes,
   });
   game.registry.set('v2Viewport', vp);
   game.registry.set('v2Flags', flags);

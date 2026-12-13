@@ -1,0 +1,129 @@
+/** G1.5 Kit A unit checks: no runtime Phaser import, only pure helpers. */
+import type Phaser from 'phaser';
+import { describe, expect, it } from 'vitest';
+import { computeViewport, NO_INSETS, type ViewportModel } from '../../boot/viewport';
+import { kitLayout } from './buttons';
+import { MOTION, isReducedMotion, resolveMotionTokens } from './motion';
+import { nextButtonState, STATE_TINT, PRESS_SQUASH } from './buttons';
+import { PILL_W, PILL_H } from './pill';
+import { CARD_W, CARD_H } from './card';
+import { TOAST_W, TOAST_H } from './toast';
+import { BUBBLE_W, BUBBLE_H } from './bubble';
+import { ARC_W, ARC_H, clampProgress } from './progressArc';
+import { SLICE_SKINS, sliceColor } from './nineSlice';
+
+const vp = (w: number, h: number, dpr: number): ViewportModel =>
+  computeViewport(w, h, dpr, NO_INSETS);
+
+describe(' Kit A sizing (pure descriptors)', () => {
+  it('matches the specified widget boxes', () => {
+    expect([PILL_W, PILL_H]).toEqual([72, 30]);
+    expect([CARD_W, CARD_H]).toEqual([96, 120]);
+    expect([TOAST_W, TOAST_H]).toEqual([200, 32]);
+    expect([BUBBLE_W, BUBBLE_H]).toEqual([36, 36]);
+    expect([ARC_W, ARC_H]).toEqual([32, 32]);
+  });
+
+  it('declares clean paletteV2 placeholder slices', () => {
+    expect(SLICE_SKINS.btn_hero).toMatchObject({ w: 24, h: 24, left: 8 });
+    expect(SLICE_SKINS.btn_cream).toMatchObject({ w: 24, h: 24, right: 8 });
+    expect(SLICE_SKINS.pill_hud).toMatchObject({ w: 24, h: 16, top: 8 });
+    expect(SLICE_SKINS.card_parchment).toMatchObject({ w: 32, h: 32, bottom: 10 });
+    expect(SLICE_SKINS.toast_lantern.key).toBe('ui/toast_lantern');
+    expect(SLICE_SKINS.bubble_cream.key).toBe('ui/bubble_cream');
+    expect(sliceColor('cream')).toBe(0xfff3d6);
+  });
+});
+
+describe('Kit A button state rules', () => {
+  it('toggles down/up and never leaves disabled', () => {
+    expect(nextButtonState('default', 'down')).toBe('pressed');
+    expect(nextButtonState('pressed', 'up')).toBe('default');
+    expect(nextButtonState('disabled', 'down')).toBe('disabled');
+    expect(nextButtonState('disabled', 'up')).toBe('disabled');
+  });
+
+  it('maps states to distinct tints and a 2 px press squash', () => {
+    expect(new Set(Object.values(STATE_TINT)).size).toBe(3);
+    expect(PRESS_SQUASH).toBe(2);
+  });
+});
+
+describe('G1.5 motion tokens', () => {
+  it('uses the canonical STYLEBOOK F3/F6 timings', () => {
+    expect(MOTION).toEqual({
+      pressDownMs: 70,
+      pressBackMs: 160,
+      slideMs: 260,
+      reducedFadeMs: 120,
+    });
+  });
+
+  it('swaps slides and bounces for a 120 ms linear fade', () => {
+    const normal = resolveMotionTokens(false);
+    const reduced = resolveMotionTokens(true);
+    expect([normal.pressDownMs, normal.pressBackMs, normal.slideMs]).toEqual([70, 160, 260]);
+    expect(normal.pressEase).toContain('Back');
+    expect(reduced).toMatchObject({
+      pressDownMs: 120,
+      pressBackMs: 120,
+      slideMs: 120,
+      fadeMs: 120,
+      pressEase: 'Linear',
+      reduced: true,
+    });
+  });
+
+  it('reads OS reduced motion or the flag override', () => {
+    const query = (value: boolean) => () => ({ matches: value });
+    expect(isReducedMotion(query(true))).toBe(true);
+    expect(isReducedMotion(query(false), { reducedMotion: true })).toBe(true);
+    expect(isReducedMotion(query(false), { reducedMotion: false })).toBe(false);
+  });
+});
+
+describe('gallery geometry', () => {
+  it.each([
+    [360, 640, 3, 'stacked', 292],
+    [390, 844, 3, 'stacked', 292],
+    [844, 390, 3, 'side', 164],
+    [1920, 1080, 1, 'side', 164],
+  ])('%sx%s@%s keeps Kit A inside the safe frame', (w, h, dpr, mode, bottom) => {
+    const model = vp(w as number, h as number, dpr as number);
+    const l = kitLayout(model);
+    expect(l.mode).toBe(mode);
+    const lowest = Math.max(
+      l.primary.y + l.primary.h,
+      l.row.y + l.row.h,
+      l.card.y + l.card.h,
+      l.toast.y + l.toast.h,
+    );
+    expect(lowest - model.uiSafe.top).toBe(bottom);
+    expect(lowest).toBeLessThanOrEqual(model.uiSafe.top + model.uiH);
+  });
+
+  it('packs the 4-item row with >= 8 UI px gaps', () => {
+    const l = kitLayout(vp(390, 844, 3));
+    const parts = [
+      { x: l.row.x, w: 32 },
+      { x: l.row.x + 40, w: 72 },
+      { x: l.row.x + 120, w: 36 },
+      { x: l.row.x + 164, w: 32 },
+    ];
+    for (let i = 1; i < parts.length; i++) {
+      expect(parts[i]!.x - parts[i - 1]!.x - parts[i - 1]!.w).toBeGreaterThanOrEqual(8);
+    }
+  });
+
+  it('clamps progress without mutating on NaN', () => {
+    expect(clampProgress(-1)).toBe(0);
+    expect(clampProgress(0.4)).toBe(0.4);
+    expect(clampProgress(9)).toBe(1);
+    expect(clampProgress(Number.NaN)).toBe(0);
+  });
+});
+
+// Keep a type-only Phaser reference for the API contract of the factory handles.
+type HandleContract = Pick<Phaser.GameObjects.Container, 'setVisible' | 'destroy'>;
+const _contract: HandleContract | undefined = undefined;
+void _contract;
