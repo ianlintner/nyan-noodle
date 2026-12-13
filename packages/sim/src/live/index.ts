@@ -17,3 +17,5 @@ export * from './flow';
 export { startDay, step, availableActions, replayDay } from './step';
 export { settle, replay } from './settle';
 export type { SettleResult, ReplayResult } from './settle';
+export { makePolicy, eveningSpend, runLiveSimulation } from './policy';
+export type { Policy, PolicyStyle, LiveSimSummary } from './policy';
