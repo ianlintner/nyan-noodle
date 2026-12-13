@@ -25,6 +25,7 @@ import {
   stepCats,
 } from './cats';
 import { applyCounterCommand } from './counter';
+import { applyEventClear, applyPet, collectTip } from './flow';
 import { hashLiveDay } from './hash';
 import { nextU32, seedStreams } from './rng';
 import { buildStations, stepBrothStation } from './stations';
@@ -228,7 +229,16 @@ export function step(state: SimState, day: LiveDay, cmds: readonly Command[]): S
       closeDayCats(d, events);
       return { day: sealedFrom(d), events, executed };
     }
-    applyCounterCommand(cmd, d, events);
+    if (cmd.t === 'pet') {
+      applyPet(d, cmd.cat, events);
+    } else if (cmd.t === 'collect') {
+      collectTip(d, cmd.cat, events);
+    } else if (cmd.t === 'event') {
+      const event = d.events.find((e) => e.id === cmd.id && !e.resolved);
+      if (event) applyEventClear(d, event, events);
+    } else {
+      applyCounterCommand(cmd, d, events);
+    }
   }
   // Step (6): Stall broth station auto-ladle (never resets idleTicks).
   stepBrothStation(d);

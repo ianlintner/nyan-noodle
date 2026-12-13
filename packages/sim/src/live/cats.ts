@@ -206,6 +206,11 @@ export function stepCats(d: Draft, events: LiveEvent[]): void {
     } else if (cat.state === 'waiting') {
       cat.waitTicks += 1;
       if (cat.waitTicks >= YAWN_WAIT_TICKS) {
+        if (cat.pendingTip > 0) {
+          d.tally.tips += cat.pendingTip;
+          events.push({ type: 'tip', tick: d.tick, catId: cat.id, amount: cat.pendingTip });
+          cat.pendingTip = 0;
+        }
         if (cat.seat !== null) d.seats[cat.seat] = null;
         cat.state = 'leaving';
         cat.seat = null;
