@@ -1,0 +1,164 @@
+import Phaser from 'phaser';
+import { PALETTE_V2 } from '../../theme/paletteV2';
+import { readV2Flags, type V2Flags } from './flag';
+import { computeViewport, type Insets, type ViewportModel } from './viewport';
+import { WorldScene } from '../world/WorldScene';
+
+type V2Hook = {
+  sceneStarts: number;
+  cameraZoom: () => number;
+  cameraScroll: () => { x: number; y: number };
+  viewport: () => ViewportModel;
+  /** G1.3 wires audit sync here without G1.1 importing audit.ts. */
+  onResize?: (vp: ViewportModel) => void;
+};
+
+const queryInsets = (search: string): Partial<Insets> => {
+  const q = new URLSearchParams(search);
+  const read = (key: string): number | undefined => {
+    const value = q.get(key);
+    if (value === null || !Number.isFinite(Number(value))) return undefined;
+    return Math.max(0, Number(value));
+  };
+  return {
+    top: read('safeTop'),
+    right: read('safeRight'),
+    bottom: read('safeBottom'),
+    left: read('safeLeft'),
+  };
+};
+
+/** CSS-var/env probe merged with deterministic ?safe* query overrides. */
+export function readSafeInsets(probe: HTMLElement, search = window.location.search): Insets {
+  const style = getComputedStyle(probe);
+  const pad = (side: string): number => parseFloat(style.getPropertyValue(`padding-${side}`)) || 0;
+  const q = queryInsets(search);
+  return {
+    top: Math.max(pad('top'), q.top ?? 0),
+    right: Math.max(pad('right'), q.right ?? 0),
+    bottom: Math.max(pad('bottom'), q.bottom ?? 0),
+    left: Math.max(pad('left'), q.left ?? 0),
+  };
+}
+
+function makeProbe(): HTMLElement {
+  const probe = document.createElement('div');
+  probe.id = 'nyan-safe-probe';
+  Object.assign(probe.style, {
+    position: 'fixed',
+    width: '0px',
+    height: '0px',
+    visibility: 'hidden',
+    pointerEvents: 'none',
+    padding:
+      'var(--nyan-safe-top, env(safe-area-inset-top, 0px)) var(--nyan-safe-right, env(safe-area-inset-right, 0px)) var(--nyan-safe-bottom, env(safe-area-inset-bottom, 0px)) var(--nyan-safe-left, env(safe-area-inset-left, 0px))',
+  });
+  document.body.appendChild(probe);
+  return probe;
+}
+
+const viewportSize = (): { w: number; h: number } => ({
+  w: Math.round(window.visualViewport?.width ?? window.innerWidth),
+  h: Math.round(window.visualViewport?.height ?? window.innerHeight),
+});
+
+function makeViewport(
+  flags: V2Flags,
+  safe: Insets,
+  observed?: { w: number; h: number },
+): ViewportModel {
+  const size = viewportSize();
+  return computeViewport(
+    size.w,
+    size.h,
+    window.devicePixelRatio || 1,
+    safe,
+    { quality: flags.quality, largeUi: flags.largeUi, leftHanded: flags.leftHanded },
+    observed,
+  );
+}
+
+/** Boots the v2 full-bleed device-pixel shell. Never touches the classic session. */
+export function bootV2(): void {
+  const flags = readV2Flags();
+  const host = document.getElementById('game');
+  if (!host) throw new Error('#game host missing');
+  Object.assign(host.style, { position: 'fixed', inset: '0' });
+
+  const probe = makeProbe();
+  const safe = readSafeInsets(probe);
+  let vp = makeViewport(flags, safe);
+  const hook: V2Hook = {
+    sceneStarts: 0,
+    cameraZoom: () => game.scene.getScene('world').cameras.main.zoom,
+    cameraScroll: () => {
+      const cam = game.scene.getScene('world').cameras.main;
+      return { x: cam.scrollX, y: cam.scrollY };
+    },
+    viewport: () => vp,
+  };
+  (window as unknown as { __nyanV2: V2Hook }).__nyanV2 = hook;
+
+  const game = new Phaser.Game({
+    type: Phaser.AUTO,
+    parent: 'game',
+    width: vp.devW,
+    height: vp.devH,
+    backgroundColor: PALETTE_V2.nightDeep,
+    pixelArt: true,
+    roundPixels: true,
+    antialias: false,
+    scale: { mode: Phaser.Scale.NONE, zoom: 1 / vp.effDpr },
+    scene: [WorldScene],
+  });
+  game.registry.set('v2Viewport', vp);
+
+  const applyCanvasStyle = (): void => {
+    game.canvas.style.width = '100%';
+    game.canvas.style.height = '100%';
+    game.canvas.style.display = 'block';
+    game.canvas.style.imageRendering =
+      vp.quality === 'low' || vp.effDpr !== vp.dpr ? 'pixelated' : 'auto';
+  };
+  applyCanvasStyle();
+
+  const relayout = (observed?: { w: number; h: number }): void => {
+    const next = makeViewport(flags, readSafeInsets(probe), observed);
+    vp = next;
+    game.registry.set('v2Viewport', next);
+    game.scale.resize(next.devW, next.devH);
+    game.scale.setZoom(1 / next.effDpr);
+    applyCanvasStyle();
+    game.scene.getScenes(true).forEach((scene) => {
+      (scene as { onViewportChange?: (v: ViewportModel) => void }).onViewportChange?.(next);
+    });
+    hook.onResize?.(next);
+  };
+
+  let timer: number | undefined;
+  const schedule = (observed?: { w: number; h: number }): void => {
+    if (timer !== undefined) window.clearTimeout(timer);
+    timer = window.setTimeout(() => relayout(observed), 60);
+  };
+
+  const observer = new ResizeObserver((entries) => {
+    const entry = entries[0];
+    if (!entry) return;
+    // Only trust devicePixelContentBoxSize when the CSS box still matches the
+    // visual viewport; pinch zoom / toolbar shifts must fall back to cssW * dpr.
+    const size = viewportSize();
+    const dev = entry.devicePixelContentBoxSize?.[0];
+    const observed =
+      Math.round(entry.contentRect.width) === size.w &&
+      Math.round(entry.contentRect.height) === size.h
+        ? { w: dev?.inlineSize ?? 0, h: dev?.blockSize ?? 0 }
+        : undefined;
+    schedule(observed);
+  });
+  observer.observe(host, { box: 'device-pixel-content-box' });
+
+  const onResize = (): void => schedule();
+  window.addEventListener('resize', onResize);
+  window.addEventListener('orientationchange', onResize);
+  window.visualViewport?.addEventListener('resize', onResize);
+}
