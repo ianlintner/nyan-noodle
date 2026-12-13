@@ -80,7 +80,8 @@ export const STATE_TINT: Record<KitButtonState, number> = {
   disabled: 0x8b93a1,
 };
 
-/** Squash amount in UI px applied for `pressDownMs` then released. */
+/** Squash amount in UI px applied for `pressDownMs` then released.
+ *  Both animated and static paths use display size so the hit box is stable. */
 export const PRESS_SQUASH = 2;
 
 export function nextButtonState(current: KitButtonState, event: 'down' | 'up'): KitButtonState {
