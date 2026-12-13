@@ -14,3 +14,5 @@ export {
 } from './cats';
 export { utf8Bytes, hashLiveDay } from './hash';
 export { startDay, step, availableActions, replayDay } from './step';
+export { settle, replay } from './settle';
+export type { SettleResult, ReplayResult } from './settle';
