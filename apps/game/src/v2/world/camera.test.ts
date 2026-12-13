@@ -341,6 +341,18 @@ describe('world camera at whole-number device-pixel zoom', () => {
     expect(cam.setScroll).toHaveBeenCalledWith(model.scrollX, model.scrollY);
   });
 
+  it('snaps follow scroll before clamping to the room edge', () => {
+    // Fractional stage width makes the clamp maximum fall off the 1/Z grid.
+    const stage = { x: 0, y: 0, w: 100.4, h: 100 };
+    const room = ROOM_SIZES.cart;
+    const cam = cameraScroll(stage, room, 3, { x: room.w, y: room.h });
+    expect(cam.zoom).toBe(2);
+    const maxX = Math.floor((room.w - stage.w / cam.zoom) * cam.zoom) / cam.zoom;
+    expect(cam.scrollX).toBeCloseTo(maxX, 9);
+    expect(Number.isInteger(cam.scrollX * cam.zoom)).toBe(true);
+    expect(cam.scrollX * cam.zoom).toBeLessThanOrEqual(room.w * cam.zoom - stage.w);
+  });
+
   it('applies a clamped follow scroll to the camera', () => {
     const stage = { x: 0, y: 0, w: 400, h: 300 };
     const cam = {

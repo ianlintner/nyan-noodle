@@ -8,6 +8,79 @@ import {
   type TestInfo,
 } from '@playwright/test';
 import { REFERENCE_VIEWPORTS } from './viewports';
+import { inflateSync } from 'node:zlib';
+
+const SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+type Png = {
+  width: number;
+  height: number;
+  pixel: (x: number, y: number) => [number, number, number];
+};
+
+/** Decode a non-interlaced 8-bit RGB/RGBA PNG, including all filter types. */
+function decodePng(buf: Buffer): Png {
+  if (!buf.subarray(0, 8).equals(SIG)) throw new Error('Not a PNG');
+  let off = 8;
+  let width = 0;
+  let height = 0;
+  let channels = 4;
+  const idat: Buffer[] = [];
+  while (off + 12 <= buf.length) {
+    const len = buf.readUInt32BE(off);
+    const type = buf.toString('ascii', off + 4, off + 8);
+    const data = buf.subarray(off + 8, off + 8 + len);
+    if (type === 'IHDR') {
+      width = data.readUInt32BE(0);
+      height = data.readUInt32BE(4);
+      if (data[8] !== 8 || (data[9] !== 6 && data[9] !== 2) || data[12] !== 0) {
+        throw new Error('Unsupported PNG variant');
+      }
+      channels = data[9] === 6 ? 4 : 3;
+    } else if (type === 'IDAT') idat.push(data);
+    off += 12 + len;
+  }
+  const raw = inflateSync(Buffer.concat(idat));
+  const stride = width * channels;
+  const out = Buffer.alloc(stride * height);
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (stride + 1)]!;
+    const line = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+    for (let i = 0; i < stride; i++) {
+      const a = i >= channels ? out[y * stride + i - channels]! : 0;
+      const b = y > 0 ? out[(y - 1) * stride + i]! : 0;
+      const c = i >= channels && y > 0 ? out[(y - 1) * stride + i - channels]! : 0;
+      let value = line[i]!;
+      if (filter === 1) value += a;
+      else if (filter === 2) value += b;
+      else if (filter === 3) value += Math.floor((a + b) / 2);
+      else if (filter === 4) {
+        const p = a + b - c;
+        const pa = Math.abs(p - a);
+        const pb = Math.abs(p - b);
+        const pc = Math.abs(p - c);
+        value += pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+      } else if (filter !== 0) throw new Error(`Unsupported PNG filter ${filter}`);
+      out[y * stride + i] = value & 0xff;
+    }
+  }
+  return {
+    width,
+    height,
+    pixel: (x, y) => {
+      const i = y * stride + x * channels;
+      return [out[i]!, out[i + 1]!, out[i + 2]!];
+    },
+  };
+}
+
+const hexRgb = (hex: string): [number, number, number] => [
+  Number.parseInt(hex.slice(1, 3), 16),
+  Number.parseInt(hex.slice(3, 5), 16),
+  Number.parseInt(hex.slice(5, 7), 16),
+];
+
+const CART_ROOM = { w: 224, h: 256 };
 
 const BASE = process.env.E2E_BASE_PATH ?? '/';
 /** Cart zoom from the G1.2 reference table, keyed by viewport label. */
@@ -37,6 +110,8 @@ type Vp = {
   effDpr: number;
   uiZoom: number;
   family: string;
+  stage: { x: number; y: number; w: number; h: number };
+  counter: { x: number; y: number; w: number; h: number };
 };
 type Hook = {
   sceneStarts: number;
@@ -112,6 +187,40 @@ async function expectFullResCanvas(page: Page, cssW: number, cssH: number): Prom
   expect([canvas.width, canvas.height]).toEqual([measured.vp.devW, measured.vp.devH]);
 }
 
+/**
+ * Sample the rendered room from the screenshot. Expected screen position is
+ * derived from the camera hook (stage - scroll * Z), not from WorldScene code,
+ * so a misplaced or magnified room fails the assertion.
+ */
+async function expectRoomPixels(page: Page): Promise<void> {
+  const shot = decodePng(await page.screenshot({ scale: 'device' }));
+  const hook = await page.evaluate(() => {
+    const h = (window as unknown as WindowHooks).__nyanV2!;
+    const cam = { zoom: h.cameraZoom(), scroll: h.cameraScroll(), vp: h.viewport() };
+    return cam;
+  });
+  const { zoom, scroll, vp } = hook;
+  const left = Math.floor(vp.stage.x - scroll.x * zoom);
+  const top = Math.floor(vp.stage.y - scroll.y * zoom);
+  const floor = hexRgb('#3e4456');
+  const night = hexRgb('#171b36');
+  const roomCentre = shot.pixel(
+    left + Math.floor((CART_ROOM.w * zoom) / 2),
+    top + Math.floor((CART_ROOM.h * zoom) / 2),
+  );
+  for (let i = 0; i < 3; i++) expect(Math.abs(roomCentre[i]! - floor[i]!)).toBeLessThanOrEqual(4);
+  // Beyond the room's 2-texel border, still inside the stage: night backdrop.
+  const outside = shot.pixel(Math.max(0, left - 4 * zoom - 3), Math.max(0, top + 4 * zoom + 3));
+  for (let i = 0; i < 3; i++) expect(Math.abs(outside[i]! - night[i]!)).toBeLessThanOrEqual(4);
+  // The counter placeholder moved to UiScene and must still cover vp.counter.
+  const counter = shot.pixel(
+    Math.floor(vp.counter.x + vp.counter.w / 2),
+    Math.floor(vp.counter.y + vp.counter.h / 2),
+  );
+  const wood = hexRgb('#4a2821');
+  for (let i = 0; i < 3; i++) expect(Math.abs(counter[i]! - wood[i]!)).toBeLessThanOrEqual(4);
+}
+
 test.describe('v2 full-bleed shell', () => {
   for (const ref of REFERENCE_VIEWPORTS) {
     test(`${ref.label} device-pixel canvas and no classic boot`, async ({ browser }, testInfo) => {
@@ -145,8 +254,10 @@ test.describe('v2 full-bleed shell', () => {
         expect(camera.ui.zoom).toBe(camera.uiZoom);
         expect(camera.ui.scrollX).toBe(0);
         expect(camera.ui.scrollY).toBe(0);
+        await expectRoomPixels(page);
         await page.screenshot({
           path: path.join('test-results', 'v2-shell', `${ref.label}--v2-shell.png`),
+          scale: 'device',
         });
       } finally {
         await context.close();

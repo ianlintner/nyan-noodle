@@ -10,7 +10,6 @@ export class WorldScene extends Phaser.Scene {
   private room: RoomId = 'cart';
   private backdrop?: Phaser.GameObjects.Rectangle;
   private floor?: Phaser.GameObjects.Rectangle;
-  private counter?: Phaser.GameObjects.Rectangle;
   private followTarget?: FollowTarget;
 
   constructor() {
@@ -53,19 +52,18 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private draw(): void {
-    const vp = this.vp;
+    const room = ROOM_SIZES[this.room];
     const col = (hex: string): number => Number.parseInt(hex.slice(1), 16);
     this.backdrop?.destroy();
     this.floor?.destroy();
-    this.counter?.destroy();
+    // The camera is clipped to vp.stage and works in room texel space: geometry
+    // must be expressed in texels, not device pixels.
     this.backdrop = this.add
-      .rectangle(0, 0, vp.devW, vp.devH, col(PALETTE_V2.nightDeep))
+      .rectangle(0, 0, room.w, room.h, col(PALETTE_V2.nightDeep))
       .setOrigin(0);
     this.floor = this.add
-      .rectangle(vp.stage.x, vp.stage.y, vp.stage.w, vp.stage.h, col(PALETTE_V2.shadowSlate))
-      .setOrigin(0);
-    this.counter = this.add
-      .rectangle(vp.counter.x, vp.counter.y, vp.counter.w, vp.counter.h, col(PALETTE_V2.woodUmber))
-      .setOrigin(0);
+      .rectangle(0, 0, room.w, room.h, col(PALETTE_V2.shadowSlate))
+      .setOrigin(0)
+      .setStrokeStyle(2, col(PALETTE_V2.woodUmber));
   }
 }

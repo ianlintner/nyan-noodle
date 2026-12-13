@@ -26,9 +26,6 @@ export function cameraZoom(stage: Rect, room: RoomBounds, effDpr: number): numbe
   return Math.max(1, fit, minZ);
 }
 
-const clamp = (value: number, max: number): number =>
-  Math.min(Math.max(0, value), Math.max(0, max));
-
 /**
  * Scroll in texels. At fit zoom the room is centred in the stage; at larger
  * zoom the follow target is centred and clamped to the room. Scroll is snapped
@@ -42,20 +39,25 @@ export function cameraScroll(
 ): WorldCamera {
   const Z = cameraZoom(stage, room, effDpr);
   const fit = Math.min(Math.floor(stage.w / room.w), Math.floor(stage.h / room.h));
-  let sx: number;
-  let sy: number;
+  const snap = (value: number): number => Math.round(value * Z) / Z;
+  const maxScroll = (span: number, view: number): number =>
+    Math.floor(Math.max(0, span - view / Z) * Z) / Z;
+  const maxX = maxScroll(room.w, stage.w);
+  const maxY = maxScroll(room.h, stage.h);
   if (Z <= fit) {
-    sx = (room.w - stage.w / Z) / 2;
-    sy = (room.h - stage.h / Z) / 2;
-  } else {
-    const target = followTarget ?? { x: room.w / 2, y: room.h / 2 };
-    sx = clamp(target.x - stage.w / (2 * Z), room.w - stage.w / Z);
-    sy = clamp(target.y - stage.h / (2 * Z), room.h - stage.h / Z);
+    return {
+      zoom: Z,
+      scrollX: snap((room.w - stage.w / Z) / 2),
+      scrollY: snap((room.h - stage.h / Z) / 2),
+    };
   }
+  const target = followTarget ?? { x: room.w / 2, y: room.h / 2 };
+  // Snap on the device-pixel grid first, then clamp to that same grid:
+  // clamping after the snap could show one device pixel past the room edge.
   return {
     zoom: Z,
-    scrollX: Math.round(sx * Z) / Z,
-    scrollY: Math.round(sy * Z) / Z,
+    scrollX: Math.min(maxX, Math.max(0, snap(target.x - stage.w / (2 * Z)))),
+    scrollY: Math.min(maxY, Math.max(0, snap(target.y - stage.h / (2 * Z)))),
   };
 }
 
