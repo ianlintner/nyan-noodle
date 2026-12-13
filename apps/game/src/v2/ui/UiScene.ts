@@ -4,6 +4,8 @@ import { hexToNumber } from '../../theme/palette';
 import type { Rect, ViewportModel } from '../boot/viewport';
 import { layout, type SlotId } from './layout/table';
 import { registerTarget, setTargetBounds } from './hit';
+import { preloadV2Assets, V2_FONT_KEY } from '../boot/preload';
+import { CAP_HEIGHT_UI, createPixelText, setPixelTextPosition } from './text';
 
 /**
  * G1.2 overlay camera + G1.3 layout-driven UI. Five plain rectangle
@@ -11,9 +13,15 @@ import { registerTarget, setTargetBounds } from './hit';
  */
 export class UiScene extends Phaser.Scene {
   private rects = new Map<SlotId, Phaser.GameObjects.Rectangle>();
+  private statusText?: Phaser.GameObjects.BitmapText;
 
   constructor() {
     super('ui');
+  }
+
+  /** The font may already be cached if this scene is relaunched on rotation. */
+  preload(): void {
+    if (!this.cache.bitmapFont.exists(V2_FONT_KEY)) preloadV2Assets(this);
   }
 
   create(): void {
@@ -23,6 +31,15 @@ export class UiScene extends Phaser.Scene {
     this.makeRect('hudTop', r.hudTop, PALETTE_V2.woodUmber, false);
     this.makeRect('counterDock', r.counterDock, PALETTE_V2.woodDark, false);
     this.makeRect('statusPill', r.statusPill, PALETTE_V2.cream, false);
+    this.statusText = createPixelText(this, {
+      id: 'hud.status',
+      x: r.statusPill.x + 8,
+      y: r.statusPill.y + 10,
+      text: 'Cart',
+      role: 'body',
+      color: 'ink',
+      parentRect: r.statusPill,
+    });
     const gear = this.makeRect('gearBtn', r.gearBtn, PALETTE_V2.cream, true);
     const primary = this.makeRect('primaryBtn', r.primaryBtn, PALETTE_V2.brothGold, true);
     registerTarget(this, gear, {
@@ -70,5 +87,16 @@ export class UiScene extends Phaser.Scene {
     }
     setTargetBounds('hud.gear', r.gearBtn);
     setTargetBounds('counter.primary', r.primaryBtn);
+    if (this.statusText) {
+      setPixelTextPosition(
+        this.statusText,
+        'hud.status',
+        r.statusPill.x + 8,
+        r.statusPill.y + 10,
+        r.statusPill,
+        'Cart',
+        CAP_HEIGHT_UI,
+      );
+    }
   }
 }

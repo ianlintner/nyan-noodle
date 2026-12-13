@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { PALETTE_V2 } from '../../theme/paletteV2';
 import type { V2Flags } from '../boot/flag';
+import { preloadV2Assets } from '../boot/preload';
 import { ROOM_SIZES, type RoomId, type ViewportModel } from '../boot/viewport';
 import { applyWorldCamera, type FollowTarget } from './camera';
 
@@ -20,6 +21,11 @@ export class WorldScene extends Phaser.Scene {
   setFollowTarget(target: FollowTarget | undefined): void {
     this.followTarget = target;
     if (this.backdrop) this.updateCamera();
+  }
+
+  /** Queue shared v2 assets before the scene creates its geometry. */
+  preload(): void {
+    preloadV2Assets(this);
   }
 
   create(): void {
