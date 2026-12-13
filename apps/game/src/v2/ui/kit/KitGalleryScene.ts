@@ -24,6 +24,7 @@ import { createProgressArc } from './progressArc';
 type Movable = { setPosition(x: number, y: number): void };
 
 export class KitGalleryScene extends Phaser.Scene {
+  private clicks = 0;
   private layout?: KitLayout;
   private backdrop?: Phaser.GameObjects.Rectangle;
   private widgets?: {
@@ -55,7 +56,14 @@ export class KitGalleryScene extends Phaser.Scene {
       .setOrigin(0, 0);
     // preloadV2Assets() runs in preload(); Phaser starts the queue before create().
     this.widgets = {
-      primary: createPrimaryButton(this, { id: 'kit.a.primary', x: 0, y: 0 }),
+      primary: createPrimaryButton(this, {
+        id: 'kit.a.primary',
+        x: 0,
+        y: 0,
+        onClick: () => {
+          this.clicks += 1;
+        },
+      }),
       tool: createToolButton(this, { id: 'kit.a.tool', x: 0, y: 0 }),
       pill: createIconPill(this, { id: 'kit.a.pill', x: 0, y: 0, label: '50 hearts' }),
       bubble: createBubble(this, { id: 'kit.a.bubble', x: 0, y: 0, text: '!' }),
@@ -81,6 +89,8 @@ export class KitGalleryScene extends Phaser.Scene {
           layout: () => KitLayout | undefined;
           motion: () => unknown;
           hitSize: () => { w: number; h: number; displayW: number; displayH: number };
+          visualSize: () => { displayW: number; displayH: number };
+          clicks: () => number;
         };
       }
     ).__nyanKit = {
@@ -93,6 +103,8 @@ export class KitGalleryScene extends Phaser.Scene {
           ? { w: t.width, h: t.height, displayW: t.displayWidth, displayH: t.displayHeight }
           : { w: 0, h: 0, displayW: 0, displayH: 0 };
       },
+      clicks: () => this.clicks,
+      visualSize: () => this.widgets?.primary.visualSize() ?? { displayW: 0, displayH: 0 },
     };
   }
 

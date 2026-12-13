@@ -87,6 +87,10 @@ describe('buildHandle motion wiring (no runtime Phaser)', () => {
     const makeBg = () => ({
       x: 0,
       y: 0,
+      width: 32,
+      height: 32,
+      displayWidth: 32,
+      displayHeight: 32,
       input: { hitArea: { width: 32, height: 32 } },
       setOrigin() {},
       setTint() {},
@@ -193,6 +197,9 @@ describe('buildHandle motion wiring (no runtime Phaser)', () => {
     s.handlers.get('pointerdown')?.();
     expect(s.tweens.at(-1)?.targets).not.toBe(handle.hitTarget);
     expect(s.tweens.at(-1)).toMatchObject({ displayWidth: 30, displayHeight: 30 });
+    // The tween targets the visual, not the registered hit box.
+    expect(s.visual).toBe((s.tweens.at(-1) as { targets: unknown }).targets);
+    expect(handle.visualSize()).toEqual({ displayW: 32, displayH: 32 });
   });
 
   it('uses the flag override and the normal bounce timings when neither is set', () => {

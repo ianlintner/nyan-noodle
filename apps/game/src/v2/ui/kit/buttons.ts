@@ -44,8 +44,10 @@ export type KitButtonState = 'default' | 'pressed' | 'disabled';
 export type BaseButtonHandle = {
   container: Phaser.GameObjects.Container;
   hitTarget: Phaser.GameObjects.NineSlice;
-  /** Tokens this instance resolves at creation time (e2e asserts the F6 swap). */
+  /** Live tokens: re-resolved on every press so OS changes take effect (F6). */
   readonly tokens: MotionTokens;
+  /** Dimensions of the animated skin (the hit target stays fixed). */
+  visualSize(): { displayW: number; displayH: number };
   setState(s: KitButtonState): void;
   setVisible(v: boolean): void;
   /** Move the whole widget (incl. audit rects) after a viewport change. */
@@ -171,6 +173,7 @@ export function buildHandle(parts: SharedHandleParts): BaseButtonHandle {
     get tokens() {
       return tokensNow();
     },
+    visualSize: () => ({ displayW: visual.displayWidth, displayH: visual.displayHeight }),
     setState,
     setVisible: (v: boolean) => {
       container.setVisible(v);

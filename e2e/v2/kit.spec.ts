@@ -38,6 +38,8 @@ type Hooks = {
     layout: () => unknown;
     motion: () => { reduced: boolean; fadeMs: number; pressEase: string; pressDownMs: number };
     hitSize: () => { w: number; h: number; displayW: number; displayH: number };
+    visualSize: () => { displayW: number; displayH: number };
+    clicks: () => number;
   };
 };
 
@@ -136,10 +138,12 @@ test.describe('v2 Kit A gallery', () => {
     });
   }
 
-  test('an edge press keeps the hit target fixed and fires onClick on release', async ({
+  test('an edge press squashes only the visual and fires onClick on release', async ({
     browser,
   }, testInfo) => {
-    const { page, context } = await open(browser, testInfo, 'phone-portrait', true);
+    // Non-reduced mode: the squash tween exists only here, so this test fails
+    // against the old implementation that scaled the registered hit target.
+    const { page, context } = await open(browser, testInfo, 'phone-portrait', false);
     try {
       const target = await page.evaluate(
         () =>
@@ -148,14 +152,28 @@ test.describe('v2 Kit A gallery', () => {
             .targets.find((t) => t.id === 'kit.a.primary')!.cssRect,
       );
       const before = await page.evaluate(() => (window as unknown as Hooks).__nyanKit!.hitSize());
+      const clicksBefore = await page.evaluate(() =>
+        (window as unknown as Hooks).__nyanKit!.clicks(),
+      );
       await page.mouse.move(target.x + target.w - 1, target.y + target.h / 2);
       await page.mouse.down();
-      await page.waitForFunction(() => document.querySelector('canvas') !== null, undefined, {
-        timeout: 5_000,
-      });
+      // Wait for the press to reach the scene: the visual skin must be squashed
+      // while the registered hit box keeps its original dimensions.
+      await page.waitForFunction(
+        (w: number) =>
+          (window as unknown as Hooks).__nyanKit!.visualSize().displayW < w &&
+          (window as unknown as Hooks).__nyanKit!.hitSize().displayW === w,
+        before.w,
+        { timeout: 5_000 },
+      );
       const pressed = await page.evaluate(() => (window as unknown as Hooks).__nyanKit!.hitSize());
       expect(pressed).toEqual(before);
       await page.mouse.up();
+      await page.waitForFunction(
+        (n: number) => (window as unknown as Hooks).__nyanKit!.clicks() === n + 1,
+        clicksBefore,
+        { timeout: 5_000 },
+      );
       const released = await page.evaluate(() => (window as unknown as Hooks).__nyanKit!.hitSize());
       expect(released).toEqual(before);
       expect(released.displayW).toBe(before.w);
