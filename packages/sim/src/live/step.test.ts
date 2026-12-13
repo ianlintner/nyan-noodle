@@ -72,8 +72,8 @@ describe('live core', () => {
       armed,
       log.map((entry) => entry.cmd),
     );
-    // G2.1 validates commands but deliberately applies no effects (steps 5/6 land later).
-    expect(result.executed.map((c) => c.t)).toEqual(['focus']);
+    // G2.2 applies accepted focus and ladle commands in order.
+    expect(result.executed.map((c) => c.t)).toEqual(['focus', 'ladle']);
   });
 
   it('never mutates the input day during a step', () => {

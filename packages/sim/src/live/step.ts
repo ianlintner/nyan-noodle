@@ -24,9 +24,10 @@ import {
   spawnCat,
   stepCats,
 } from './cats';
+import { applyCounterCommand } from './counter';
 import { hashLiveDay } from './hash';
 import { nextU32, seedStreams } from './rng';
-import { buildStations } from './stations';
+import { buildStations, stepBrothStation } from './stations';
 import type {
   Command,
   LiveDay,
@@ -218,7 +219,7 @@ export function step(state: SimState, day: LiveDay, cmds: readonly Command[]): S
   seatCats(d, events);
   if (d.tick === RUSH_END_TICK) clearQueueAtLastCall(d, events);
 
-  // G2.1: step (5) validates and records commands; cooking effects land in G2.2+.
+  // Step (5): invalid commands are ignored; accepted ones apply in array order.
   for (const cmd of cmds) {
     if (!isAccepted(cmd, d)) continue;
     executed.push(cmd);
@@ -227,8 +228,10 @@ export function step(state: SimState, day: LiveDay, cmds: readonly Command[]): S
       closeDayCats(d, events);
       return { day: sealedFrom(d), events, executed };
     }
+    applyCounterCommand(cmd, d, events);
   }
-  // Step (6) staff automation lands in G2.2.
+  // Step (6): Stall broth station auto-ladle (never resets idleTicks).
+  stepBrothStation(d);
   stepCats(d, events);
   d.tick += 1;
   return { day: sealedFrom(d), events, executed };
