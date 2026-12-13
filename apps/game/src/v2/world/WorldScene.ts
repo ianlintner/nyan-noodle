@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { PALETTE_V2 } from '../../theme/paletteV2';
 import type { V2Flags } from '../boot/flag';
-import { preloadV2Assets } from '../boot/preload';
+import { preloadV2Assets, V2_FONT_KEY } from '../boot/preload';
 import { ROOM_SIZES, type RoomId, type ViewportModel } from '../boot/viewport';
 import { applyWorldCamera, type FollowTarget } from './camera';
 
@@ -25,7 +25,7 @@ export class WorldScene extends Phaser.Scene {
 
   /** Queue shared v2 assets before the scene creates its geometry. */
   preload(): void {
-    preloadV2Assets(this);
+    if (!this.cache.bitmapFont.exists(V2_FONT_KEY)) preloadV2Assets(this);
   }
 
   create(): void {

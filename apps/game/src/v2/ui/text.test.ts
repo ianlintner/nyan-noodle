@@ -7,6 +7,7 @@ import type { UiSnapshot } from './audit';
 import {
   CAP_HEIGHT_UI,
   createPixelText,
+  measurePixelText,
   resolvePixelTextStyle,
   ROLE_SCALE,
   setPixelTextPosition,
@@ -119,5 +120,22 @@ describe('createPixelText', () => {
     );
     setTextVisible('hud.status', false);
     expect(snapshot().texts.some((t) => t.id === 'hud.status')).toBe(false);
+    setPixelTextPosition(
+      label as unknown as Phaser.GameObjects.BitmapText,
+      'hud.status',
+      20,
+      18,
+      parentRect,
+      'Cart',
+      7,
+    );
+    expect(snapshot().texts.some((t) => t.id === 'hud.status')).toBe(false);
+  });
+
+  it('scales audit boxes with the role', () => {
+    expect(measurePixelText('Cart', 7).w).toBe(23);
+    expect(measurePixelText('Cart', 14).w).toBe(46);
+    expect(measurePixelText('Cart', 21).w).toBe(69);
+    expect(measurePixelText('Cart', 14).h).toBe(22);
   });
 });

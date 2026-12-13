@@ -5,9 +5,13 @@
  */
 import type Phaser from 'phaser';
 import { PALETTE_V2, type TEXT_ON_CREAM } from '../../theme/paletteV2';
-import { registerText, unregisterText } from './audit';
+import { registerText, setTextVisible, unregisterText } from './audit';
 import type { Rect } from '../boot/viewport';
 import { V2_FONT_KEY } from '../boot/preload';
+
+/** Sheet metrics from scripts/font-v2/glyphs.mjs (6 px advance, 11 px line). */
+const X_ADVANCE = 6;
+const LINE_HEIGHT = 11;
 
 /** Light tokens that clear WCAG AAA on nightDeep / woodUmber / crimsonDeep. */
 export const TEXT_ON_DARK = ['cream', 'glowPale'] as const;
@@ -45,11 +49,23 @@ export function resolvePixelTextStyle(role: PixelTextRole, color: PixelTextColor
   };
 }
 
-/** Estimated UI-px text box; 5 px ink per 6 px advance, 11 px line height. */
+/**
+ * Estimated UI-px text box. The base cell is 6 px advance and 11 px line
+ * height at capHeightUi 7; title/hero scale both dimensions with the role.
+ */
 export function measurePixelText(text: string, capHeightUi: number): Rect {
+  const scale = capHeightUi / CAP_HEIGHT_UI;
   const lines = text.split('\n');
-  const width = Math.max(0, ...lines.map((line) => line.length * 6 - (line.length ? 1 : 0)));
-  return { x: 0, y: 0, w: Math.max(1, width), h: lines.length * Math.ceil((capHeightUi * 11) / 7) };
+  const width = Math.max(
+    0,
+    ...lines.map((line) => line.length * X_ADVANCE - (line.length ? 1 : 0)),
+  );
+  return {
+    x: 0,
+    y: 0,
+    w: Math.max(1, Math.round(width * scale)),
+    h: lines.length * Math.max(1, Math.round(LINE_HEIGHT * scale)),
+  };
 }
 
 /**
@@ -85,7 +101,13 @@ export function setPixelTextPosition(
   const py = Math.round(y);
   label.setPosition(px, py);
   const box = measurePixelText(text, capHeightUi);
+  // registerText resets visibility; remember the old state before replacing it.
+  const ui = (
+    globalThis as unknown as { __nyanUi?: { snapshot: () => { texts: Array<{ id: string }> } } }
+  ).__nyanUi;
+  const wasHidden = ui ? !ui.snapshot().texts.some((t) => t.id === id) : false;
   registerText(id, text, capHeightUi, { ...box, x: px, y: py }, parentRect);
+  if (wasHidden) setTextVisible(id, false);
 }
 
 /** Remove a text box from the audit registry when its widget is destroyed. */
