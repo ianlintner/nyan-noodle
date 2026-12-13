@@ -54,7 +54,9 @@ async function open(
 }
 
 /** Coverage in CSS px, computed from the actual canvas rect and visual viewport. */
-async function coverage(page: Page): Promise<{ ratio: number; vp: Vp }> {
+async function coverage(
+  page: Page,
+): Promise<{ ratio: number; edges: number[]; cssW: number; cssH: number; dpr: number; vp: Vp }> {
   return page.evaluate(() => {
     const w = window as unknown as WindowHooks;
     const vp = w.__nyanV2!.viewport();
@@ -63,8 +65,29 @@ async function coverage(page: Page): Promise<{ ratio: number; vp: Vp }> {
     const rect = document.querySelector('canvas')!.getBoundingClientRect();
     const ratio = (rect.width * rect.height) / (vvW * vvH);
     const edges = [rect.left, rect.top, vvW - rect.right, vvH - rect.bottom].map(Math.abs);
-    return { ratio: edges.every((e) => e <= 1) ? ratio : 0, vp };
+    return { ratio, edges, cssW: rect.width, cssH: rect.height, dpr: window.devicePixelRatio, vp };
   });
+}
+
+/** Backing store must be round(css * dpr) at full resolution, regardless of the model. */
+async function expectFullResCanvas(page: Page, cssW: number, cssH: number): Promise<void> {
+  const measured = await coverage(page);
+  for (const edge of measured.edges) expect(edge).toBeLessThanOrEqual(1);
+  expect(measured.ratio).toBeGreaterThanOrEqual(0.995);
+  expect([measured.cssW, measured.cssH]).toEqual([cssW, cssH]);
+  const canvas = await page.locator('canvas').evaluate((el) => ({
+    width: (el as HTMLCanvasElement).width,
+    height: (el as HTMLCanvasElement).height,
+  }));
+  const rawW = Math.round(cssW * measured.dpr);
+  const rawH = Math.round(cssH * measured.dpr);
+  // Above the 8.3M device-pixel budget the model halves resolution on purpose.
+  const factor = rawW * rawH > 8_300_000 ? 0.5 : 1;
+  expect([canvas.width, canvas.height]).toEqual([
+    Math.round(cssW * measured.dpr * factor),
+    Math.round(cssH * measured.dpr * factor),
+  ]);
+  expect([canvas.width, canvas.height]).toEqual([measured.vp.devW, measured.vp.devH]);
 }
 
 test.describe('v2 full-bleed shell', () => {
@@ -72,14 +95,7 @@ test.describe('v2 full-bleed shell', () => {
     test(`${ref.label} device-pixel canvas and no classic boot`, async ({ browser }, testInfo) => {
       const { page, context } = await open(browser, testInfo, ref);
       try {
-        const { ratio, vp } = await coverage(page);
-        expect(ratio).toBeGreaterThanOrEqual(0.995);
-        const canvas = await page.locator('canvas').evaluate((el) => ({
-          width: (el as HTMLCanvasElement).width,
-          height: (el as HTMLCanvasElement).height,
-        }));
-        expect(canvas.width).toBe(vp.devW);
-        expect(canvas.height).toBe(vp.devH);
+        await expectFullResCanvas(page, ref.viewport.width, ref.viewport.height);
         const hooks = await page.evaluate(() => {
           const w = window as unknown as WindowHooks;
           return { nyan: w.__nyan, session: w.__nyanSession, starts: w.__nyanV2?.sceneStarts };
@@ -123,18 +139,35 @@ test.describe('v2 full-bleed shell', () => {
           { w: size.width, h: size.height },
           { timeout: 10_000 },
         );
-        const { ratio, vp } = await coverage(page);
-        expect(ratio, JSON.stringify(size)).toBeGreaterThanOrEqual(0.995);
-        const canvas = await page.locator('canvas').evaluate((el) => ({
-          width: (el as HTMLCanvasElement).width,
-          height: (el as HTMLCanvasElement).height,
-        }));
-        expect(canvas.width, JSON.stringify(size)).toBe(vp.devW);
-        expect(canvas.height, JSON.stringify(size)).toBe(vp.devH);
+        await expectFullResCanvas(page, size.width, size.height);
         expect(
           await page.evaluate(() => (window as unknown as WindowHooks).__nyanV2!.sceneStarts),
         ).toBe(1);
       }
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('fractional DPR pins the CSS box exactly (412x915@2.625)', async ({ browser }, testInfo) => {
+    const context = await browser.newContext({
+      baseURL: testInfo.project.use.baseURL,
+      viewport: { width: 412, height: 915 },
+      deviceScaleFactor: 2.625,
+      hasTouch: true,
+    });
+    try {
+      const page = await context.newPage();
+      await page.goto(`${BASE}?v2=1`);
+      await page.waitForFunction(
+        () => (window as unknown as WindowHooks).__nyanV2?.sceneStarts === 1,
+        undefined,
+        { timeout: 40_000 },
+      );
+      await expectFullResCanvas(page, 412, 915);
+      expect(
+        await page.evaluate(() => (window as unknown as WindowHooks).__nyanV2!.viewport().effDpr),
+      ).toBeCloseTo(2.62621, 4);
     } finally {
       await context.close();
     }

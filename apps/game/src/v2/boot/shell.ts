@@ -112,13 +112,19 @@ export function bootV2(): void {
     scene: [WorldScene],
   });
   game.registry.set('v2Viewport', vp);
+  game.registry.set('v2Flags', flags);
 
   const applyCanvasStyle = (): void => {
-    game.canvas.style.width = '100%';
-    game.canvas.style.height = '100%';
+    // Scale.NONE never writes canvas styles: pin the CSS box to the visual
+    // viewport, not to 100% of #game, or fractional-DPR sizes drift and crop.
+    game.canvas.style.width = `${vp.cssW}px`;
+    game.canvas.style.height = `${vp.cssH}px`;
     game.canvas.style.display = 'block';
     game.canvas.style.imageRendering =
       vp.quality === 'low' || vp.effDpr !== vp.dpr ? 'pixelated' : 'auto';
+    // updateBounds() reads getBoundingClientRect(); refresh after CSS changes so
+    // pointer coordinates stay aligned after rotation.
+    game.scale.updateBounds();
   };
   applyCanvasStyle();
 
@@ -148,10 +154,17 @@ export function bootV2(): void {
     // visual viewport; pinch zoom / toolbar shifts must fall back to cssW * dpr.
     const size = viewportSize();
     const dev = entry.devicePixelContentBoxSize?.[0];
+    // Headless/emulated DPR can surface CSS pixels in devicePixelContentBoxSize;
+    // only accept an observed size that agrees with css * dpr, else fall back.
+    const sizeMatchesDpr =
+      dev !== undefined &&
+      Math.abs(dev.inlineSize - size.w * window.devicePixelRatio) <= 1 &&
+      Math.abs(dev.blockSize - size.h * window.devicePixelRatio) <= 1;
     const observed =
       Math.round(entry.contentRect.width) === size.w &&
-      Math.round(entry.contentRect.height) === size.h
-        ? { w: dev?.inlineSize ?? 0, h: dev?.blockSize ?? 0 }
+      Math.round(entry.contentRect.height) === size.h &&
+      sizeMatchesDpr
+        ? { w: dev!.inlineSize, h: dev!.blockSize }
         : undefined;
     schedule(observed);
   });

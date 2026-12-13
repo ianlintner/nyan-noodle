@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { PALETTE_V2 } from '../../theme/paletteV2';
+import type { V2Flags } from '../boot/flag';
 import { roomZoom, type RoomId, type ViewportModel } from '../boot/viewport';
 
 /** Minimal G1.1 room: a night backdrop plus a floor/counter placeholder for the chosen room. */
@@ -17,8 +18,8 @@ export class WorldScene extends Phaser.Scene {
   create(): void {
     const hook = window as unknown as { __nyanV2?: { sceneStarts?: number } };
     hook.__nyanV2 = { ...hook.__nyanV2, sceneStarts: (hook.__nyanV2?.sceneStarts ?? 0) + 1 };
-    const flags = new URLSearchParams(window.location.search);
-    this.room = flags.get('room') === 'grand-hall' ? 'grand-hall' : 'cart';
+    const flags = this.registry.get('v2Flags') as V2Flags | undefined;
+    this.room = flags?.room ?? 'cart';
     this.vp = this.registry.get('v2Viewport') as ViewportModel;
     this.draw();
     this.cameras.main.setZoom(roomZoom(this.vp, this.room));
