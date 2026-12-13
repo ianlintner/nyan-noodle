@@ -3,6 +3,7 @@ import { PALETTE_V2 } from '../../theme/paletteV2';
 import { readV2Flags, type V2Flags } from './flag';
 import { computeViewport, type Insets, type ViewportModel } from './viewport';
 import { WorldScene } from '../world/WorldScene';
+import { UiScene } from '../ui/UiScene';
 
 type V2Hook = {
   sceneStarts: number;
@@ -109,7 +110,7 @@ export function bootV2(): void {
     roundPixels: true,
     antialias: false,
     scale: { mode: Phaser.Scale.NONE, zoom: 1 / vp.effDpr },
-    scene: [WorldScene],
+    scene: [WorldScene, UiScene],
   });
   game.registry.set('v2Viewport', vp);
   game.registry.set('v2Flags', flags);

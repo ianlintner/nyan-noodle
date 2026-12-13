@@ -1,3 +1,4 @@
+import path from 'node:path';
 import {
   expect,
   test,
@@ -9,6 +10,16 @@ import {
 import { REFERENCE_VIEWPORTS } from './viewports';
 
 const BASE = process.env.E2E_BASE_PATH ?? '/';
+/** Cart zoom from the G1.2 reference table, keyed by viewport label. */
+const CART_ZOOM: Record<string, number> = {
+  'phone-portrait': 5,
+  'phone-android': 3,
+  'phone-landscape': 3,
+  'tablet-portrait': 4,
+  'desktop-1366': 2,
+  'desktop-1920': 3,
+  'desktop-2560': 5,
+};
 
 type Vp = {
   devW: number;
@@ -103,6 +114,19 @@ test.describe('v2 full-bleed shell', () => {
         expect(hooks.nyan).toBeUndefined();
         expect(hooks.session).toBeUndefined();
         expect(hooks.starts).toBe(1);
+        const camera = await page.evaluate(() => {
+          const w = window as unknown as WindowHooks;
+          const zoom = w.__nyanV2!.cameraZoom();
+          const scroll = w.__nyanV2!.cameraScroll();
+          return { zoom, scroll };
+        });
+        expect(camera.zoom).toBe(CART_ZOOM[ref.label]);
+        expect(Number.isInteger(camera.zoom)).toBe(true);
+        expect(Number.isInteger(camera.scroll.x * camera.zoom)).toBe(true);
+        expect(Number.isInteger(camera.scroll.y * camera.zoom)).toBe(true);
+        await page.screenshot({
+          path: path.join('test-results', 'v2-shell', `${ref.label}--v2-shell.png`),
+        });
       } finally {
         await context.close();
       }
@@ -140,9 +164,15 @@ test.describe('v2 full-bleed shell', () => {
           { timeout: 10_000 },
         );
         await expectFullResCanvas(page, size.width, size.height);
-        expect(
-          await page.evaluate(() => (window as unknown as WindowHooks).__nyanV2!.sceneStarts),
-        ).toBe(1);
+        const after = await page.evaluate(() => {
+          const h = (window as unknown as WindowHooks).__nyanV2!;
+          const z = h.cameraZoom();
+          const s = h.cameraScroll();
+          return { starts: h.sceneStarts, z, sx: s.x * z, sy: s.y * z };
+        });
+        expect(after.starts).toBe(1);
+        expect(Number.isInteger(after.sx)).toBe(true);
+        expect(Number.isInteger(after.sy)).toBe(true);
       }
     } finally {
       await context.close();
@@ -168,6 +198,36 @@ test.describe('v2 full-bleed shell', () => {
       expect(
         await page.evaluate(() => (window as unknown as WindowHooks).__nyanV2!.viewport().effDpr),
       ).toBeCloseTo(2.62621, 4);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('grand-hall room is honoured by ?room=grand-hall', async ({ browser }, testInfo) => {
+    const ref = REFERENCE_VIEWPORTS[0]!;
+    const context = await browser.newContext({
+      baseURL: testInfo.project.use.baseURL,
+      viewport: ref.viewport,
+      deviceScaleFactor: ref.deviceScaleFactor,
+      hasTouch: ref.hasTouch,
+    });
+    try {
+      const page = await context.newPage();
+      await page.goto(`${BASE}?v2=1&room=grand-hall`);
+      await page.waitForFunction(
+        () => (window as unknown as WindowHooks).__nyanV2?.sceneStarts === 1,
+        undefined,
+        { timeout: 40_000 },
+      );
+      const camera = await page.evaluate(() => {
+        const h = (window as unknown as WindowHooks).__nyanV2!;
+        return { z: h.cameraZoom(), scroll: h.cameraScroll() };
+      });
+      expect(camera.z).toBe(2);
+      expect(camera.scroll.x).toBeCloseTo(-4.5, 5);
+      expect(camera.scroll.y).toBeCloseTo(-110.5, 5);
+      expect(Number.isInteger(camera.scroll.x * camera.z)).toBe(true);
+      expect(Number.isInteger(camera.scroll.y * camera.z)).toBe(true);
     } finally {
       await context.close();
     }
