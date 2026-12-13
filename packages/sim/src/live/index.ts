@@ -2,7 +2,8 @@ export * from './types';
 export * from './constants';
 export * from './specials';
 export { nextU32, seedStreams, jitterOffset } from './rng';
-export { buildStations } from './stations';
+export { buildStations, stepBrothStation } from './stations';
+export * from './counter';
 export {
   seatedUnservedCount,
   closeDayCats,
