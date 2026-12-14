@@ -131,6 +131,7 @@ export function buildHandle(parts: SharedHandleParts): BaseButtonHandle {
       // Rapid taps must not leave competing tweens fighting over the visual.
       scene.tweens.killTweensOf?.(visual);
       if (tokens.reduced) {
+        visual.setDisplaySize(w, h);
         visual.setAlpha(0.6);
         scene.tweens.add({
           targets: visual,
@@ -139,6 +140,7 @@ export function buildHandle(parts: SharedHandleParts): BaseButtonHandle {
           ease: 'Linear',
         });
       } else {
+        visual.setAlpha(1);
         scene.tweens.add({
           targets: visual,
           displayWidth: w - squash,
@@ -155,33 +157,31 @@ export function buildHandle(parts: SharedHandleParts): BaseButtonHandle {
     return tokens.reduced;
   };
   apply();
+  let pressedBy: Phaser.Input.Pointer | null = null;
   const setState = (s: KitButtonState): void => {
+    if (s !== 'pressed') pressedBy = null;
     if (s === state) return;
     state = s;
     apply(true);
   };
-  let pressedHere = false;
-  const release = (): void => {
-    if (!pressedHere || state !== 'pressed') return;
-    pressedHere = false;
-    setState(nextButtonState(state, 'up'));
-    onClick?.();
+  const cancel = (pointer: Phaser.Input.Pointer): void => {
+    if (pressedBy === pointer) setState('default');
   };
-  const cancel = (): void => {
-    if (!pressedHere) return;
-    pressedHere = false;
-    if (state === 'pressed') setState(nextButtonState(state, 'up'));
-  };
-  bg.on('pointerdown', () => {
-    if (state === 'disabled') return;
-    pressedHere = true;
+  bg.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+    if (state === 'disabled' || pressedBy) return;
+    pressedBy = pointer;
     setState(nextButtonState(state, 'down'));
   });
-  bg.on('pointerup', release);
-  // Phaser fires pointerup on the hit area for ANY release there, even if the
-  // down happened elsewhere; leaving the hit area mid-press must not stick.
-  bg.on('pointerupoutside', cancel);
+  bg.on('pointerup', (pointer: Phaser.Input.Pointer) => {
+    if (pressedBy !== pointer || state !== 'pressed') return;
+    // Phaser dispatches pointerup before pointerout on touchcancel.
+    setState(nextButtonState(state, 'up'));
+    if (!pointer.wasCanceled) onClick?.();
+  });
   bg.on('pointerout', cancel);
+  // pointerupoutside belongs to the scene input plugin, not a game object.
+  scene.input?.on('pointerupoutside', cancel);
+  bg.once?.('destroy', () => scene.input?.off('pointerupoutside', cancel));
   return {
     container,
     hitTarget: bg,
@@ -191,6 +191,7 @@ export function buildHandle(parts: SharedHandleParts): BaseButtonHandle {
     visualSize: () => ({ displayW: visual.displayWidth, displayH: visual.displayHeight }),
     setState,
     setVisible: (v: boolean) => {
+      if (!v && pressedBy) cancel(pressedBy);
       container.setVisible(v);
       setTargetVisible(id, v);
     },

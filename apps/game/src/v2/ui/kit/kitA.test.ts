@@ -95,19 +95,23 @@ describe('buildHandle motion wiring (no runtime Phaser)', () => {
       setOrigin() {},
       setTint() {},
       setAlpha() {},
-      setDisplaySize() {},
+      setDisplaySize(width: number, height: number) {
+        this.displayWidth = width;
+        this.displayHeight = height;
+      },
       setSize() {},
       setInteractive() {},
-      on(event: string, cb: () => void) {
+      on(event: string, cb: (p: typeof pointer) => void) {
         const list = handlers.get(event) ?? [];
         list.push(cb);
         handlers.set(event, list);
       },
       destroy() {},
     });
-    const handlers = new Map<string, Array<() => void>>();
-    const fire = (event: string): void => {
-      for (const cb of handlers.get(event) ?? []) cb();
+    const pointer = { wasCanceled: false };
+    const handlers = new Map<string, Array<(p: typeof pointer) => void>>();
+    const fire = (event: string, p = pointer): void => {
+      for (const cb of handlers.get(event) ?? []) cb(p);
     };
     const container = { add() {}, setVisible() {}, setPosition() {}, destroy() {} };
     const bg = makeBg();
@@ -120,6 +124,10 @@ describe('buildHandle motion wiring (no runtime Phaser)', () => {
     let sliceCount = 0;
     const killed: unknown[] = [];
     const scene = {
+      input: {
+        on: (event: string, cb: (p: typeof pointer) => void) => bg.on(`scene:${event}`, cb),
+        off: vi.fn(),
+      },
       registry: { get: (k: string) => registry.get(k) },
       tweens: {
         add: (cfg: Record<string, unknown>) => tweens.push(cfg),
@@ -139,6 +147,7 @@ describe('buildHandle motion wiring (no runtime Phaser)', () => {
       hitTarget: bg,
       visual,
       handlers,
+      pointer,
       fire,
       killed,
       setReduced: (v: boolean) => {
@@ -258,11 +267,43 @@ describe('buildHandle motion wiring (no runtime Phaser)', () => {
     // A later release over the button must not fire a click for the old press.
     s.fire('pointerup');
     expect(onClick).not.toHaveBeenCalled();
-    // pointerupoutside also cancels a press that was not preceded by pointerout.
+  });
+
+  it('cancels interrupted touches and restores size if reduced motion changes mid-press', () => {
+    const s = makeScene(false);
+    const onClick = vi.fn();
+    const button = buildHandle({
+      scene: s.scene,
+      id: 'test.touch-cancel',
+      x: 8,
+      y: 44,
+      w: 32,
+      h: 32,
+      skin: SLICE_SKINS.btn_cream,
+      zone: 'hud',
+      group: 'test',
+      words: 1,
+      onClick,
+    });
     s.fire('pointerdown');
-    s.fire('pointerupoutside');
+    s.visual.setDisplaySize(30, 30); // Simulate completion of the down tween.
+    s.setReduced(true);
+    s.pointer.wasCanceled = true;
+    s.fire('pointerup'); // Phaser emits this before pointerout for touchcancel.
+    expect(onClick).not.toHaveBeenCalled();
+    expect(button.visualSize()).toEqual({ displayW: 32, displayH: 32 });
+    s.pointer.wasCanceled = false;
     s.fire('pointerup');
     expect(onClick).not.toHaveBeenCalled();
+    s.fire('pointerdown');
+    s.fire('pointerup', { wasCanceled: false }); // Another finger cannot release it.
+    expect(onClick).not.toHaveBeenCalled();
+    s.fire('pointerup');
+    expect(onClick).toHaveBeenCalledTimes(1);
+    s.fire('pointerdown');
+    s.fire('scene:pointerupoutside');
+    s.fire('pointerup');
+    expect(onClick).toHaveBeenCalledTimes(1);
   });
 
   it('uses the flag override and the normal bounce timings when neither is set', () => {
