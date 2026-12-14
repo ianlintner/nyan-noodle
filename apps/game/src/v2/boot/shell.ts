@@ -98,7 +98,11 @@ export function bootV2(): void {
   // Debug hooks: in kit mode there is no world/ui scene, so fall back to the
   // camera of whichever scene is actually active.
   const mainCamera = () =>
-    (game.scene.getScene('world') ?? game.scene.getScenes(true)[0])!.cameras.main;
+    (game.scene.getScene('world') ?? game.scene.getScenes(true)[0])?.cameras.main ?? {
+      zoom: 1,
+      scrollX: 0,
+      scrollY: 0,
+    };
   const hook: V2Hook = {
     sceneStarts: 0,
     cameraZoom: () => mainCamera().zoom,

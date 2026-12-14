@@ -128,6 +128,8 @@ export function buildHandle(parts: SharedHandleParts): BaseButtonHandle {
     visual.setTint(STATE_TINT[state]);
     const squash = state === 'pressed' ? PRESS_SQUASH : 0;
     if (animate && scene.tweens?.add) {
+      // Rapid taps must not leave competing tweens fighting over the visual.
+      scene.tweens.killTweensOf?.(visual);
       if (tokens.reduced) {
         visual.setAlpha(0.6);
         scene.tweens.add({
@@ -158,15 +160,28 @@ export function buildHandle(parts: SharedHandleParts): BaseButtonHandle {
     state = s;
     apply(true);
   };
-  bg.on('pointerdown', () => {
-    if (state === 'disabled') return;
-    setState(nextButtonState(state, 'down'));
-  });
-  bg.on('pointerup', () => {
-    if (state === 'disabled') return;
+  let pressedHere = false;
+  const release = (): void => {
+    if (!pressedHere || state !== 'pressed') return;
+    pressedHere = false;
     setState(nextButtonState(state, 'up'));
     onClick?.();
+  };
+  const cancel = (): void => {
+    if (!pressedHere) return;
+    pressedHere = false;
+    if (state === 'pressed') setState(nextButtonState(state, 'up'));
+  };
+  bg.on('pointerdown', () => {
+    if (state === 'disabled') return;
+    pressedHere = true;
+    setState(nextButtonState(state, 'down'));
   });
+  bg.on('pointerup', release);
+  // Phaser fires pointerup on the hit area for ANY release there, even if the
+  // down happened elsewhere; leaving the hit area mid-press must not stick.
+  bg.on('pointerupoutside', cancel);
+  bg.on('pointerout', cancel);
   return {
     container,
     hitTarget: bg,
@@ -184,6 +199,7 @@ export function buildHandle(parts: SharedHandleParts): BaseButtonHandle {
       setTargetBounds(id, { x: nx, y: ny, w, h });
     },
     destroy: () => {
+      scene.tweens?.killTweensOf?.(visual);
       unregisterTarget(id);
       container.destroy();
     },

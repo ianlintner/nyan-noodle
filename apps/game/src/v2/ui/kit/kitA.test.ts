@@ -99,11 +99,16 @@ describe('buildHandle motion wiring (no runtime Phaser)', () => {
       setSize() {},
       setInteractive() {},
       on(event: string, cb: () => void) {
-        if (event === 'pointerdown' || event === 'pointerup') handlers.set(event, cb);
+        const list = handlers.get(event) ?? [];
+        list.push(cb);
+        handlers.set(event, list);
       },
       destroy() {},
     });
-    const handlers = new Map<string, () => void>();
+    const handlers = new Map<string, Array<() => void>>();
+    const fire = (event: string): void => {
+      for (const cb of handlers.get(event) ?? []) cb();
+    };
     const container = { add() {}, setVisible() {}, setPosition() {}, destroy() {} };
     const bg = makeBg();
     const visual = makeBg();
@@ -113,9 +118,13 @@ describe('buildHandle motion wiring (no runtime Phaser)', () => {
     ]);
     let osReducedNow = osReduced;
     let sliceCount = 0;
+    const killed: unknown[] = [];
     const scene = {
       registry: { get: (k: string) => registry.get(k) },
-      tweens: { add: (cfg: Record<string, unknown>) => tweens.push(cfg) },
+      tweens: {
+        add: (cfg: Record<string, unknown>) => tweens.push(cfg),
+        killTweensOf: (target: unknown) => killed.push(target),
+      },
       add: {
         container: () => container,
         nineslice: () => (sliceCount++ === 0 ? bg : visual),
@@ -130,6 +139,8 @@ describe('buildHandle motion wiring (no runtime Phaser)', () => {
       hitTarget: bg,
       visual,
       handlers,
+      fire,
+      killed,
       setReduced: (v: boolean) => {
         osReducedNow = v;
       },
@@ -173,10 +184,10 @@ describe('buildHandle motion wiring (no runtime Phaser)', () => {
     expect(handle.tokens.reduced).toBe(false);
     s.setReduced(true);
     expect(handle.tokens).toMatchObject({ reduced: true, fadeMs: 120 });
-    s.handlers.get('pointerdown')?.();
+    s.fire('pointerdown');
     expect(s.tweens.at(-1)).toMatchObject({ duration: 120, ease: 'Linear', alpha: 1 });
     expect(s.tweens.at(-1)).not.toHaveProperty('displayWidth');
-    s.handlers.get('pointerup')?.();
+    s.fire('pointerup');
     expect(s.tweens.at(-1)).toMatchObject({ duration: 120, ease: 'Linear', alpha: 1 });
   });
 
@@ -194,12 +205,64 @@ describe('buildHandle motion wiring (no runtime Phaser)', () => {
       group: 'test',
       words: 1,
     });
-    s.handlers.get('pointerdown')?.();
+    s.fire('pointerdown');
     expect(s.tweens.at(-1)?.targets).not.toBe(handle.hitTarget);
     expect(s.tweens.at(-1)).toMatchObject({ displayWidth: 30, displayHeight: 30 });
     // The tween targets the visual, not the registered hit box.
     expect(s.visual).toBe((s.tweens.at(-1) as { targets: unknown }).targets);
     expect(handle.visualSize()).toEqual({ displayW: 32, displayH: 32 });
+  });
+
+  it('ignores a release that never started on this button', () => {
+    const s = makeScene(false);
+    const onClick = vi.fn();
+    buildHandle({
+      scene: s.scene,
+      id: 'test.release-elsewhere',
+      x: 8,
+      y: 44,
+      w: 32,
+      h: 32,
+      skin: SLICE_SKINS.btn_cream,
+      zone: 'hud',
+      group: 'test',
+      words: 1,
+      onClick,
+    });
+    s.fire('pointerup');
+    expect(onClick).not.toHaveBeenCalled();
+    expect(s.tweens).toHaveLength(0);
+  });
+
+  it('resets a press when the pointer leaves the hit box, and kills stale tweens', () => {
+    const s = makeScene(false);
+    const onClick = vi.fn();
+    buildHandle({
+      scene: s.scene,
+      id: 'test.drag-off',
+      x: 8,
+      y: 44,
+      w: 32,
+      h: 32,
+      skin: SLICE_SKINS.btn_cream,
+      zone: 'hud',
+      group: 'test',
+      words: 1,
+      onClick,
+    });
+    s.fire('pointerdown');
+    expect(s.tweens.at(-1)).toMatchObject({ duration: 70, displayWidth: 30 });
+    s.fire('pointerout');
+    expect(s.tweens.at(-1)).toMatchObject({ duration: 160, displayWidth: 32 });
+    expect(s.killed).toContain(s.visual);
+    // A later release over the button must not fire a click for the old press.
+    s.fire('pointerup');
+    expect(onClick).not.toHaveBeenCalled();
+    // pointerupoutside also cancels a press that was not preceded by pointerout.
+    s.fire('pointerdown');
+    s.fire('pointerupoutside');
+    s.fire('pointerup');
+    expect(onClick).not.toHaveBeenCalled();
   });
 
   it('uses the flag override and the normal bounce timings when neither is set', () => {

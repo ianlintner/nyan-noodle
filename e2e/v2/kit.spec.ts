@@ -183,6 +183,45 @@ test.describe('v2 Kit A gallery', () => {
     }
   });
 
+  test('drag-off cancels the press and a release from elsewhere is not a click', async ({
+    browser,
+  }, testInfo) => {
+    const { page, context } = await open(browser, testInfo, 'phone-portrait', false);
+    try {
+      const rect = await page.evaluate(
+        () =>
+          (window as unknown as Hooks)
+            .__nyanUi!.snapshot()
+            .targets.find((t) => t.id === 'kit.a.primary')!.cssRect,
+      );
+      const uiW = (await page.evaluate(() => (window as unknown as Hooks).__nyanKit!.hitSize())).w;
+      const clicks = () => page.evaluate(() => (window as unknown as Hooks).__nyanKit!.clicks());
+      const start = await clicks();
+      // Press outside the button and release over it: no click.
+      await page.mouse.move(rect.x + rect.w / 2, rect.y - 20);
+      await page.mouse.down();
+      await page.mouse.move(rect.x + rect.w / 2, rect.y + rect.h / 2);
+      await page.mouse.up();
+      expect(await clicks()).toBe(start);
+      // Down on the button, drag off, then release: no click and no stuck squash.
+      await page.mouse.move(rect.x + rect.w / 2, rect.y + rect.h / 2);
+      await page.mouse.down();
+      await page.waitForFunction(
+        (w: number) => (window as unknown as Hooks).__nyanKit!.visualSize().displayW < w,
+        uiW,
+      );
+      await page.mouse.move(rect.x + rect.w / 2, rect.y + rect.h + 12);
+      await page.mouse.up();
+      await page.waitForFunction(
+        (w: number) => (window as unknown as Hooks).__nyanKit!.visualSize().displayW === w,
+        uiW,
+      );
+      expect(await clicks()).toBe(start);
+    } finally {
+      await context.close();
+    }
+  });
+
   test('a live reduced-motion change reaches the button tokens', async ({ browser }, testInfo) => {
     const { page, context } = await open(browser, testInfo, 'desktop-1920', false);
     try {
