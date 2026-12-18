@@ -22,6 +22,10 @@ import { createBubble } from './bubble';
 import { createProgressArc } from './progressArc';
 
 type Movable = { setPosition(x: number, y: number): void };
+type PillHandle = Movable & {
+  setVisible(v: boolean): void;
+  setLabel(t: string): void;
+};
 
 export class KitGalleryScene extends Phaser.Scene {
   private clicks = 0;
@@ -30,7 +34,7 @@ export class KitGalleryScene extends Phaser.Scene {
   private widgets?: {
     primary: BaseButtonHandle;
     tool: Movable;
-    pill: Movable;
+    pill: PillHandle;
     bubble: Movable;
     arc: Movable;
     card: Movable;
@@ -89,8 +93,9 @@ export class KitGalleryScene extends Phaser.Scene {
           layout: () => KitLayout | undefined;
           motion: () => unknown;
           hitSize: () => { w: number; h: number; displayW: number; displayH: number };
-          visualSize: () => { displayW: number; displayH: number };
           clicks: () => number;
+          pill: () => PillHandle;
+          visualSize: () => { displayW: number; displayH: number };
         };
       }
     ).__nyanKit = {
@@ -104,6 +109,7 @@ export class KitGalleryScene extends Phaser.Scene {
           : { w: 0, h: 0, displayW: 0, displayH: 0 };
       },
       clicks: () => this.clicks,
+      pill: () => this.widgets!.pill,
       visualSize: () => this.widgets?.primary.visualSize() ?? { displayW: 0, displayH: 0 },
     };
   }

@@ -40,6 +40,11 @@ type Hooks = {
     hitSize: () => { w: number; h: number; displayW: number; displayH: number };
     visualSize: () => { displayW: number; displayH: number };
     clicks: () => number;
+    /** Hidden-label and word-count regression probe (G1.5 review). */
+    pill: () => {
+      setVisible(v: boolean): void;
+      setLabel(t: string): void;
+    };
   };
 };
 
@@ -272,6 +277,90 @@ test.describe('v2 Kit A gallery', () => {
       expect(copy.cssRect.y + copy.cssRect.h).toBeLessThanOrEqual(
         snap.cssH - snap.safe.bottom + 0.001,
       );
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('an unrelated mouse-button release is not a click', async ({ browser }, testInfo) => {
+    const { page, context } = await open(browser, testInfo, 'desktop-1920', false);
+    try {
+      const rect = await page.evaluate(
+        () =>
+          (window as unknown as Hooks)
+            .__nyanUi!.snapshot()
+            .targets.find((t) => t.id === 'kit.a.primary')!.cssRect,
+      );
+      const cx = rect.x + rect.w / 2;
+      const cy = rect.y + rect.h / 2;
+      const clicks = () => page.evaluate(() => (window as unknown as Hooks).__nyanKit!.clicks());
+      const start = await clicks();
+      const cdp = await context.newCDPSession(page);
+      // Hold left on the button, then press and release middle without releasing left.
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: cx, y: cy });
+      await cdp.send('Input.dispatchMouseEvent', {
+        type: 'mousePressed',
+        x: cx,
+        y: cy,
+        button: 'left',
+        buttons: 1,
+        clickCount: 1,
+      });
+      await cdp.send('Input.dispatchMouseEvent', {
+        type: 'mousePressed',
+        x: cx,
+        y: cy,
+        button: 'middle',
+        buttons: 5,
+        clickCount: 1,
+      });
+      await cdp.send('Input.dispatchMouseEvent', {
+        type: 'mouseReleased',
+        x: cx,
+        y: cy,
+        button: 'middle',
+        buttons: 1,
+        clickCount: 1,
+      });
+      await page.waitForTimeout(150);
+      expect(await clicks(), 'middle release').toBe(start);
+      // The original left release still completes the press exactly once.
+      await cdp.send('Input.dispatchMouseEvent', {
+        type: 'mouseReleased',
+        x: cx,
+        y: cy,
+        button: 'left',
+        buttons: 0,
+        clickCount: 1,
+      });
+      await page.waitForFunction(
+        (n: number) => (window as unknown as Hooks).__nyanKit!.clicks() === n + 1,
+        start,
+      );
+      expect(await clicks()).toBe(start + 1);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('updating a hidden pill keeps it hidden and refreshes its word count', async ({
+    browser,
+  }, testInfo) => {
+    const { page, context } = await open(browser, testInfo, 'desktop-1920', false);
+    try {
+      const before = await page.evaluate(() => (window as unknown as Hooks).__nyanUi!.snapshot());
+      expect(before.targets.find((t) => t.id === 'kit.a.pill')?.words).toBe(2);
+      await page.evaluate(() => {
+        (window as unknown as Hooks).__nyanKit!.pill().setVisible(false);
+        (window as unknown as Hooks).__nyanKit!.pill().setLabel('one two three four');
+      });
+      const after = await page.evaluate(() => (window as unknown as Hooks).__nyanUi!.snapshot());
+      expect(after.targets.find((t) => t.id === 'kit.a.pill')).toBeUndefined();
+      expect(after.texts.find((t) => t.id === 'kit.a.pill.label')).toBeUndefined();
+      await page.evaluate(() => (window as unknown as Hooks).__nyanKit!.pill().setVisible(true));
+      const shown = await page.evaluate(() => (window as unknown as Hooks).__nyanUi!.snapshot());
+      expect(shown.texts.find((t) => t.id === 'kit.a.pill.label')?.text).toBe('one two three four');
+      expect(shown.targets.find((t) => t.id === 'kit.a.pill')?.words).toBe(4);
     } finally {
       await context.close();
     }

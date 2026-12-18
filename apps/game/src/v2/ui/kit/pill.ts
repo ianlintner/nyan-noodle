@@ -30,6 +30,7 @@ export function createIconPill(
   destroy(): void;
 } {
   const { id = 'kit.a.pill', x, y, label, zone = 'hud', group = 'kit.a' } = options;
+  const wordCount = (value: string): number => value.split(/\s+/).filter(Boolean).length;
   const container = scene.add.container(x, y);
   const bg = makeSlice(scene, SLICE_SKINS.pill_hud, PILL_W, PILL_H);
   container.add(bg);
@@ -39,7 +40,7 @@ export function createIconPill(
     zone,
     uiW: PILL_W,
     uiH: PILL_H,
-    words: label.split(/\s+/).filter(Boolean).length,
+    words: wordCount(label),
     uiX: x,
     uiY: y,
   });
@@ -57,14 +58,31 @@ export function createIconPill(
       parentRect: { x: px, y: py, w: PILL_W, h: PILL_H },
     });
   let text = makeLabel(label);
+  let visible = true;
   return {
     container,
     hitTarget: bg,
     setLabel: (t: string) => {
       destroyPixelText(labelId, text);
       text = makeLabel(t);
+      // registerTarget resets the audit entry to visible; keep both the new
+      // label and the registry in sync with the handle's visibility.
+      registerTarget(scene, bg, {
+        id,
+        group,
+        zone,
+        uiW: PILL_W,
+        uiH: PILL_H,
+        words: wordCount(t),
+        uiX: px,
+        uiY: py,
+      });
+      text.setVisible(visible);
+      setTextVisible(labelId, visible);
+      setTargetVisible(id, visible);
     },
     setVisible: (v: boolean) => {
+      visible = v;
       container.setVisible(v);
       text.setVisible(v);
       setTextVisible(labelId, v);

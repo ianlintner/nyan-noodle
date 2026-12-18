@@ -2,7 +2,14 @@
 import type Phaser from 'phaser';
 import { describe, expect, it, vi } from 'vitest';
 import { computeViewport, NO_INSETS, type ViewportModel } from '../../boot/viewport';
-import { buildHandle, kitLayout, nextButtonState, STATE_TINT, PRESS_SQUASH } from './buttons';
+import {
+  buildHandle,
+  isPrimaryButtonEvent,
+  kitLayout,
+  nextButtonState,
+  STATE_TINT,
+  PRESS_SQUASH,
+} from './buttons';
 import { MOTION, isReducedMotion, resolveMotionTokens } from './motion';
 import { SLICE_SKINS, sliceColor } from './nineSlice';
 import { PILL_W, PILL_H } from './pill';
@@ -40,8 +47,9 @@ describe('Kit A button state rules', () => {
     expect(nextButtonState('pressed', 'up')).toBe('default');
     expect(nextButtonState('disabled', 'down')).toBe('disabled');
     expect(nextButtonState('disabled', 'up')).toBe('disabled');
+    expect(isPrimaryButtonEvent({ wasTouch: true, button: 1 })).toBe(true);
+    expect(isPrimaryButtonEvent({ button: 1 })).toBe(false);
   });
-
   it('maps states to distinct tints and a 2 px press squash', () => {
     expect(new Set(Object.values(STATE_TINT)).size).toBe(3);
     expect(PRESS_SQUASH).toBe(2);
@@ -108,7 +116,7 @@ describe('buildHandle motion wiring (no runtime Phaser)', () => {
       },
       destroy() {},
     });
-    const pointer = { wasCanceled: false };
+    const pointer = { wasCanceled: false, button: 0 };
     const handlers = new Map<string, Array<(p: typeof pointer) => void>>();
     const fire = (event: string, p = pointer): void => {
       for (const cb of handlers.get(event) ?? []) cb(p);
@@ -296,13 +304,17 @@ describe('buildHandle motion wiring (no runtime Phaser)', () => {
     s.fire('pointerup');
     expect(onClick).not.toHaveBeenCalled();
     s.fire('pointerdown');
-    s.fire('pointerup', { wasCanceled: false }); // Another finger cannot release it.
+    s.fire('pointerup', { wasCanceled: false, button: 0 }); // Another finger cannot release it.
     expect(onClick).not.toHaveBeenCalled();
     s.fire('pointerup');
     expect(onClick).toHaveBeenCalledTimes(1);
     s.fire('pointerdown');
     s.fire('scene:pointerupoutside');
     s.fire('pointerup');
+    expect(onClick).toHaveBeenCalledTimes(1);
+    // Mouse buttons share one Pointer: only the initiating button may release.
+    s.fire('pointerdown');
+    s.fire('pointerup', { wasCanceled: false, button: 1 });
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 
@@ -383,7 +395,6 @@ describe('gallery geometry', () => {
   });
 });
 
-// Keep a type-only Phaser reference for the API contract of the factory handles.
+// Type-only Phaser reference for the factory handle API contract.
 type HandleContract = Pick<Phaser.GameObjects.Container, 'setVisible' | 'destroy'>;
-const _contract: HandleContract | undefined = undefined;
-void _contract;
+void (undefined as HandleContract | undefined);

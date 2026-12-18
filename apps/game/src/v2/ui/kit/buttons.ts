@@ -88,6 +88,13 @@ export const STATE_TINT: Record<KitButtonState, number> = {
  *  Both animated and static paths use display size so the hit box is stable. */
 export const PRESS_SQUASH = 2;
 
+/** Only the button that started a press may complete it. Mouse buttons share
+ *  one Phaser Pointer object, so pointer identity alone is not enough; touch
+ *  and pen events report button 0 and stay eligible. */
+export function isPrimaryButtonEvent(pointer: { wasTouch?: boolean; button?: number }): boolean {
+  return pointer.wasTouch === true || (pointer.button ?? 0) === 0;
+}
+
 export function nextButtonState(current: KitButtonState, event: 'down' | 'up'): KitButtonState {
   if (current === 'disabled') return current;
   return event === 'down' ? 'pressed' : 'default';
@@ -158,8 +165,12 @@ export function buildHandle(parts: SharedHandleParts): BaseButtonHandle {
   };
   apply();
   let pressedBy: Phaser.Input.Pointer | null = null;
+  let pressedButton = 0;
   const setState = (s: KitButtonState): void => {
-    if (s !== 'pressed') pressedBy = null;
+    if (s !== 'pressed') {
+      pressedBy = null;
+      pressedButton = 0;
+    }
     if (s === state) return;
     state = s;
     apply(true);
@@ -168,15 +179,21 @@ export function buildHandle(parts: SharedHandleParts): BaseButtonHandle {
     if (pressedBy === pointer) setState('default');
   };
   bg.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-    if (state === 'disabled' || pressedBy) return;
+    if (state === 'disabled' || pressedBy || !isPrimaryButtonEvent(pointer)) return;
     pressedBy = pointer;
+    pressedButton = pointer.button ?? 0;
     setState(nextButtonState(state, 'down'));
   });
   bg.on('pointerup', (pointer: Phaser.Input.Pointer) => {
     if (pressedBy !== pointer || state !== 'pressed') return;
-    // Phaser dispatches pointerup before pointerout on touchcancel.
+    if (pointer.wasCanceled) {
+      // Touchcancel emits pointerup with wasCanceled before pointerout.
+      setState('default');
+      return;
+    }
+    if ((pointer.button ?? 0) !== pressedButton) return;
     setState(nextButtonState(state, 'up'));
-    if (!pointer.wasCanceled) onClick?.();
+    onClick?.();
   });
   bg.on('pointerout', cancel);
   // pointerupoutside belongs to the scene input plugin, not a game object.
