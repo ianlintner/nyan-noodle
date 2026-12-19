@@ -166,11 +166,14 @@ export function makeSlice(
   w: number,
   h: number,
 ): Phaser.GameObjects.NineSlice {
+  // Optional chaining keeps scene mocks without a texture manager working.
+  const atlasBacked =
+    scene.textures?.exists('ui-food-0') && scene.textures.get('ui-food-0').has(skin.key);
   const slice = scene.add.nineslice(
     0,
     0,
-    skin.key,
-    undefined,
+    atlasBacked ? 'ui-food-0' : skin.key,
+    atlasBacked ? skin.key : undefined,
     w,
     h,
     skin.left,

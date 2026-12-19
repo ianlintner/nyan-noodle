@@ -107,6 +107,11 @@ export class KitGalleryScene extends Phaser.Scene {
       clicks: () => this.clicks,
       pill: () => this.kitA?.pill,
       visualSize: () => this.kitA?.primary.visualSize() ?? { displayW: 0, displayH: 0 },
+      textures: () => ({
+        loadedAtlas: this.textures.exists('ui-food-0'),
+        primaryKey: this.kitA?.primary.hitTarget.texture.key ?? '',
+        primaryFrame: this.kitA?.primary.hitTarget.frame.name ?? '',
+      }),
       // G1.6 live state for the gesture/lint e2e.
       tab: () => this.tab,
       sheetOpen: () => this.sheetOpen,

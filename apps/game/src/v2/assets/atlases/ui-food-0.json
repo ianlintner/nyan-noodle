@@ -2,7 +2,7 @@
   "frames": {
     "food/bowl_tonkotsu_counter": {
       "frame": {
-        "x": 133,
+        "x": 391,
         "y": 1,
         "w": 64,
         "h": 64
@@ -22,8 +22,8 @@
     },
     "food/bowl_tonkotsu_table": {
       "frame": {
-        "x": 421,
-        "y": 117,
+        "x": 261,
+        "y": 267,
         "w": 24,
         "h": 20
       },
@@ -42,8 +42,8 @@
     },
     "portrait/bubble_tabby": {
       "frame": {
-        "x": 291,
-        "y": 117,
+        "x": 469,
+        "y": 241,
         "w": 24,
         "h": 24
       },
@@ -62,8 +62,8 @@
     },
     "portrait/bust_tabby": {
       "frame": {
-        "x": 351,
-        "y": 67,
+        "x": 201,
+        "y": 153,
         "w": 48,
         "h": 48
       },
@@ -82,8 +82,8 @@
     },
     "portrait/bubble_grey": {
       "frame": {
-        "x": 265,
-        "y": 117,
+        "x": 443,
+        "y": 241,
         "w": 24,
         "h": 24
       },
@@ -102,8 +102,8 @@
     },
     "portrait/bust_grey": {
       "frame": {
-        "x": 301,
-        "y": 67,
+        "x": 151,
+        "y": 153,
         "w": 48,
         "h": 48
       },
@@ -122,8 +122,8 @@
     },
     "portrait/bubble_black": {
       "frame": {
-        "x": 239,
-        "y": 117,
+        "x": 417,
+        "y": 241,
         "w": 24,
         "h": 24
       },
@@ -142,8 +142,8 @@
     },
     "portrait/bust_black": {
       "frame": {
-        "x": 251,
-        "y": 67,
+        "x": 101,
+        "y": 153,
         "w": 48,
         "h": 48
       },
@@ -162,8 +162,8 @@
     },
     "portrait/bubble_white": {
       "frame": {
-        "x": 317,
-        "y": 117,
+        "x": 1,
+        "y": 267,
         "w": 24,
         "h": 24
       },
@@ -182,8 +182,8 @@
     },
     "portrait/bust_white": {
       "frame": {
-        "x": 401,
-        "y": 67,
+        "x": 251,
+        "y": 153,
         "w": 48,
         "h": 48
       },
@@ -202,8 +202,8 @@
     },
     "food/vessel_pot_0": {
       "frame": {
-        "x": 265,
-        "y": 1,
+        "x": 67,
+        "y": 87,
         "w": 64,
         "h": 64
       },
@@ -222,8 +222,8 @@
     },
     "food/vessel_pot_1": {
       "frame": {
-        "x": 331,
-        "y": 1,
+        "x": 133,
+        "y": 87,
         "w": 64,
         "h": 64
       },
@@ -242,8 +242,8 @@
     },
     "food/vessel_pot_2": {
       "frame": {
-        "x": 397,
-        "y": 1,
+        "x": 199,
+        "y": 87,
         "w": 64,
         "h": 64
       },
@@ -262,8 +262,8 @@
     },
     "food/vessel_basket": {
       "frame": {
-        "x": 199,
-        "y": 1,
+        "x": 1,
+        "y": 87,
         "w": 64,
         "h": 64
       },
@@ -282,7 +282,7 @@
     },
     "food/bowl_shoyu_counter": {
       "frame": {
-        "x": 67,
+        "x": 325,
         "y": 1,
         "w": 64,
         "h": 64
@@ -302,7 +302,7 @@
     },
     "food/bowl_miso_counter": {
       "frame": {
-        "x": 1,
+        "x": 259,
         "y": 1,
         "w": 64,
         "h": 64
@@ -322,8 +322,8 @@
     },
     "food/bowl_empty_table": {
       "frame": {
-        "x": 343,
-        "y": 117,
+        "x": 183,
+        "y": 267,
         "w": 24,
         "h": 20
       },
@@ -342,8 +342,8 @@
     },
     "food/bowl_shoyu_table": {
       "frame": {
-        "x": 395,
-        "y": 117,
+        "x": 235,
+        "y": 267,
         "w": 24,
         "h": 20
       },
@@ -362,8 +362,8 @@
     },
     "food/bowl_miso_table": {
       "frame": {
-        "x": 369,
-        "y": 117,
+        "x": 209,
+        "y": 267,
         "w": 24,
         "h": 20
       },
@@ -382,8 +382,8 @@
     },
     "food/top_chashu": {
       "frame": {
-        "x": 463,
-        "y": 1,
+        "x": 265,
+        "y": 87,
         "w": 48,
         "h": 48
       },
@@ -402,8 +402,8 @@
     },
     "food/top_egg": {
       "frame": {
-        "x": 51,
-        "y": 67,
+        "x": 365,
+        "y": 87,
         "w": 48,
         "h": 48
       },
@@ -422,8 +422,8 @@
     },
     "food/top_nori": {
       "frame": {
-        "x": 151,
-        "y": 67,
+        "x": 1,
+        "y": 153,
         "w": 48,
         "h": 48
       },
@@ -442,8 +442,8 @@
     },
     "food/top_scallion": {
       "frame": {
-        "x": 201,
-        "y": 67,
+        "x": 51,
+        "y": 153,
         "w": 48,
         "h": 48
       },
@@ -462,8 +462,8 @@
     },
     "food/top_menma": {
       "frame": {
-        "x": 101,
-        "y": 67,
+        "x": 415,
+        "y": 87,
         "w": 48,
         "h": 48
       },
@@ -482,8 +482,8 @@
     },
     "food/top_corn": {
       "frame": {
-        "x": 1,
-        "y": 67,
+        "x": 315,
+        "y": 87,
         "w": 48,
         "h": 48
       },
@@ -502,8 +502,8 @@
     },
     "icon/ing_noodles": {
       "frame": {
-        "x": 137,
-        "y": 117,
+        "x": 245,
+        "y": 203,
         "w": 32,
         "h": 32
       },
@@ -522,8 +522,8 @@
     },
     "icon/ing_broth_shoyu": {
       "frame": {
-        "x": 1,
-        "y": 117,
+        "x": 109,
+        "y": 203,
         "w": 32,
         "h": 32
       },
@@ -542,8 +542,8 @@
     },
     "icon/ing_broth_miso": {
       "frame": {
-        "x": 451,
-        "y": 67,
+        "x": 75,
+        "y": 203,
         "w": 32,
         "h": 32
       },
@@ -562,8 +562,8 @@
     },
     "icon/ing_broth_tonkotsu": {
       "frame": {
-        "x": 35,
-        "y": 117,
+        "x": 143,
+        "y": 203,
         "w": 32,
         "h": 32
       },
@@ -582,8 +582,8 @@
     },
     "icon/ing_chashu": {
       "frame": {
-        "x": 69,
-        "y": 117,
+        "x": 177,
+        "y": 203,
         "w": 32,
         "h": 32
       },
@@ -602,8 +602,8 @@
     },
     "icon/ing_egg": {
       "frame": {
-        "x": 103,
-        "y": 117,
+        "x": 211,
+        "y": 203,
         "w": 32,
         "h": 32
       },
@@ -622,8 +622,8 @@
     },
     "icon/ing_nori": {
       "frame": {
-        "x": 171,
-        "y": 117,
+        "x": 279,
+        "y": 203,
         "w": 32,
         "h": 32
       },
@@ -642,8 +642,8 @@
     },
     "icon/ing_scallion": {
       "frame": {
-        "x": 205,
-        "y": 117,
+        "x": 313,
+        "y": 203,
         "w": 32,
         "h": 32
       },
@@ -658,6 +658,646 @@
       "sourceSize": {
         "w": 32,
         "h": 32
+      }
+    },
+    "ui/pill_hud": {
+      "frame": {
+        "x": 287,
+        "y": 267,
+        "w": 24,
+        "h": 16
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 16
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 16
+      }
+    },
+    "ui/btn_hero": {
+      "frame": {
+        "x": 53,
+        "y": 267,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "ui/btn_cream": {
+      "frame": {
+        "x": 27,
+        "y": 267,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "ui/toast_lantern": {
+      "frame": {
+        "x": 131,
+        "y": 267,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "ui/bubble_cream": {
+      "frame": {
+        "x": 79,
+        "y": 267,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "ui/card_parchment": {
+      "frame": {
+        "x": 347,
+        "y": 203,
+        "w": 32,
+        "h": 32
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 32,
+        "h": 32
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 32
+      }
+    },
+    "ui/sheet_oak": {
+      "frame": {
+        "x": 415,
+        "y": 203,
+        "w": 32,
+        "h": 32
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 32,
+        "h": 32
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 32
+      }
+    },
+    "ui/tray_wood": {
+      "frame": {
+        "x": 157,
+        "y": 267,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "ui/modal_frame": {
+      "frame": {
+        "x": 381,
+        "y": 203,
+        "w": 32,
+        "h": 32
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 32,
+        "h": 32
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 32
+      }
+    },
+    "ui/tab_bookmark": {
+      "frame": {
+        "x": 105,
+        "y": 267,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "icon/coin": {
+      "frame": {
+        "x": 53,
+        "y": 241,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "icon/star": {
+      "frame": {
+        "x": 365,
+        "y": 241,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "icon/heart": {
+      "frame": {
+        "x": 235,
+        "y": 241,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "icon/clock": {
+      "frame": {
+        "x": 27,
+        "y": 241,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "icon/flame": {
+      "frame": {
+        "x": 131,
+        "y": 241,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "icon/flow_ember": {
+      "frame": {
+        "x": 157,
+        "y": 241,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "icon/gear": {
+      "frame": {
+        "x": 209,
+        "y": 241,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "icon/fullscreen": {
+      "frame": {
+        "x": 183,
+        "y": 241,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "icon/sound_on": {
+      "frame": {
+        "x": 339,
+        "y": 241,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "icon/sound_off": {
+      "frame": {
+        "x": 313,
+        "y": 241,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "icon/check": {
+      "frame": {
+        "x": 1,
+        "y": 241,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "icon/cross": {
+      "frame": {
+        "x": 79,
+        "y": 241,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "icon/plus": {
+      "frame": {
+        "x": 261,
+        "y": 241,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "icon/book_album": {
+      "frame": {
+        "x": 475,
+        "y": 203,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "icon/blueprint": {
+      "frame": {
+        "x": 449,
+        "y": 203,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "icon/register": {
+      "frame": {
+        "x": 287,
+        "y": 241,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "icon/door_noren": {
+      "frame": {
+        "x": 105,
+        "y": 241,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "icon/sun": {
+      "frame": {
+        "x": 391,
+        "y": 241,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "ui/stamp_purrfect": {
+      "frame": {
+        "x": 375,
+        "y": 153,
+        "w": 72,
+        "h": 36
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 72,
+        "h": 36
+      },
+      "sourceSize": {
+        "w": 72,
+        "h": 36
+      }
+    },
+    "ui/stamp_sold_out": {
+      "frame": {
+        "x": 1,
+        "y": 203,
+        "w": 72,
+        "h": 36
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 72,
+        "h": 36
+      },
+      "sourceSize": {
+        "w": 72,
+        "h": 36
+      }
+    },
+    "ui/stamp_goal_met": {
+      "frame": {
+        "x": 301,
+        "y": 153,
+        "w": 72,
+        "h": 36
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 72,
+        "h": 36
+      },
+      "sourceSize": {
+        "w": 72,
+        "h": 36
+      }
+    },
+    "ui/crest_title": {
+      "frame": {
+        "x": 1,
+        "y": 1,
+        "w": 256,
+        "h": 84
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 256,
+        "h": 84
+      },
+      "sourceSize": {
+        "w": 256,
+        "h": 84
       }
     }
   },
