@@ -19,8 +19,9 @@ import { ATLAS_KEY } from '../shop/CatActor';
 import { ATLAS_JSON, ATLAS_PNG } from '../assets';
 import { emptyBrothHold, requiredToppings, sampleBroth, toMeasurements } from './measure';
 import { serviceRail, drawServiceRail, type ServiceTicket } from './tickets';
-import { buildServiceHud } from './hud';
-import { exposeServiceDebugApi, type ServiceDebugView } from './debugApi';
+import { buildServiceHud, hintCopy } from './hud';
+import { KitchenArt } from './toppingSprites';
+import { exposeServiceDebugApi, readStageArt, type ServiceDebugView } from './debugApi';
 import { serviceLayout, stageBar, type ServiceLayout } from './layout';
 import type { CookStage, ServiceTouchControls } from './touch';
 import {
@@ -57,7 +58,7 @@ export class ServiceScene extends Phaser.Scene {
   layout!: ServiceLayout;
   private touch?: ServiceTouchControls;
   private touchHolding = false;
-  private uiObjects: Phaser.GameObjects.GameObject[] = [];
+  uiObjects: Phaser.GameObjects.GameObject[] = [];
 
   private readonly onViewportOrientation = (portrait: boolean): void => {
     if (portrait !== this.layout.portrait) this.relayout();
@@ -77,9 +78,11 @@ export class ServiceScene extends Phaser.Scene {
   railButtons: Phaser.GameObjects.Container[] = [];
   private railRings: Phaser.GameObjects.Rectangle[] = [];
   private stageG!: Phaser.GameObjects.Graphics;
-  private stageVessels!: { pot: Phaser.GameObjects.Image; basket: Phaser.GameObjects.Image };
-  private stageText!: Phaser.GameObjects.Text;
-  private statusText!: Phaser.GameObjects.Text;
+  stageVessels!: { pot: Phaser.GameObjects.Image; basket: Phaser.GameObjects.Image };
+  stageText!: Phaser.GameObjects.Text;
+  statusText!: Phaser.GameObjects.Text;
+  hintText!: Phaser.GameObjects.Text;
+  private kitchenArt!: KitchenArt;
   private keys!: Record<
     'SPACE' | 'W' | 'ONE' | 'TWO' | 'THREE' | 'FOUR' | 'FIVE' | 'SIX',
     Phaser.Input.Keyboard.Key
@@ -123,7 +126,7 @@ export class ServiceScene extends Phaser.Scene {
     this.buildUi();
     installCoach(this, 'kitchen', session.coach);
     installPause(this, persistAudioSettings);
-    this.exposeDebugApi();
+    exposeServiceDebugApi(this, this);
     this.registry.set('serviceReady', true);
     this.game.events.on('viewport-orientation', this.onViewportOrientation);
     this.events.once('shutdown', () => {
@@ -152,6 +155,7 @@ export class ServiceScene extends Phaser.Scene {
       inSession: this.inSession,
       todayLines: this.todayLines,
       intro,
+      required: this.required,
       onHold: (on) => (this.touchHolding = on),
       onStop: () => this.stopNoodles(),
       onTopping: (i) => this.addToppingByIndex(i),
@@ -162,8 +166,10 @@ export class ServiceScene extends Phaser.Scene {
     this.stageVessels = hud.vessels;
     this.stageText = hud.stageText;
     this.statusText = hud.statusText;
+    this.hintText = hud.hintText;
     this.touch = hud.touch;
     this.uiObjects = hud.objects;
+    this.kitchenArt = new KitchenArt(this);
     this.drawRail();
     this.drawStage();
   }
@@ -174,8 +180,10 @@ export class ServiceScene extends Phaser.Scene {
     const status = this.statusText.text;
     const statusColor = this.statusText.style.color;
     this.touch?.destroy();
+    this.kitchenArt.destroy();
     this.uiObjects.forEach((o) => o.destroy());
     this.buildUi();
+    this.hintText.setText(hintCopy(this.layout.portrait, this.required.length));
     this.stageText.setText(hint);
     this.statusText.setText(status).setColor(statusColor);
     this.drawStage();
@@ -190,6 +198,16 @@ export class ServiceScene extends Phaser.Scene {
     else if (this.stage === 'noodles')
       drawNoodles(this.stageG, this.tickets[this.activeIdx]!.doneness, this.noodleSweep, bar);
     else drawToppings(this.stageG, this.required.length, this.toppingSequence.length, bar);
+    const ticket = this.tickets[this.activeIdx];
+    this.kitchenArt.sync(
+      this.layout.cooking,
+      this.stage,
+      ticket?.order.recipeId ?? 'shoyu',
+      this.required,
+      this.toppingSequence,
+      this.layout.touch,
+      !this.completed.has(this.activeIdx),
+    );
   }
 
   private drawRail(): void {
@@ -220,6 +238,7 @@ export class ServiceScene extends Phaser.Scene {
     this.toppingSequence = [];
     const ticket = this.tickets[i]!;
     this.required = requiredToppings(ticket.order.recipeId, ticket.order.extraToppings);
+    this.hintText.setText(hintCopy(this.layout.portrait, this.required.length));
     this.beats = 0;
     this.stageText.setText('Broth: hold SPACE to heat.\nKeep the needle in the green band.');
     this.statusText.setText('');
@@ -292,6 +311,7 @@ export class ServiceScene extends Phaser.Scene {
     this.drawStage();
     if (this.toppingSequence.length >= this.required.length) {
       this.stage = 'serve';
+      this.drawStage();
       this.stageText.setText('Bowl ready.\nPress SPACE to serve to the seat.');
     }
   }
@@ -349,7 +369,9 @@ export class ServiceScene extends Phaser.Scene {
         .setColor(PALETTE[PANEL_TEXT.gold]);
     }
     this.completed.add(this.activeIdx);
+    this.kitchenArt.servePop(this.layout.cooking, !payout.failed);
     this.stage = 'serve';
+    this.drawStage();
     const next = this.inSession ? 'Next ticket,\nor Open doors!' : 'Pick another ticket.';
     this.stageText.setText(`Quality ${payout.quality}/100. ${next}`);
     this.drawRail();
@@ -365,36 +387,12 @@ export class ServiceScene extends Phaser.Scene {
     );
   }
 
-  private exposeDebugApi(): void {
-    exposeServiceDebugApi(this, this);
+  /** Native-space text/sprite bounds used by the kitchen-stage art e2e gate. */
+  get kitchenArtView(): { bowlFrame: string; toppingLabels: string[]; popCount: number } {
+    return this.kitchenArt.view();
   }
 
-  /** Native-space text/sprite bounds used by the kitchen-stage art e2e gate. */
   stageArt(): ReturnType<ServiceDebugView['stageArt']> {
-    const box = (o: Phaser.GameObjects.Text | Phaser.GameObjects.Image) => {
-      const b = o.getBounds();
-      return { x: b.x, y: b.y, width: b.width, height: b.height };
-    };
-    const textBox = (o: Phaser.GameObjects.Text) => ({ ...box(o), text: o.text });
-    const headerText = this.uiObjects.find(
-      (o): o is Phaser.GameObjects.Text =>
-        o instanceof Phaser.GameObjects.Text && o.text === 'Cooking',
-    );
-    const ticketNames: ReturnType<typeof textBox>[] = [];
-    for (const button of this.railButtons) {
-      for (const child of button.list) {
-        if (child.name === 'ticketName' && child instanceof Phaser.GameObjects.Text) {
-          ticketNames.push(textBox(child));
-        }
-      }
-    }
-    return {
-      stage: textBox(this.stageText),
-      status: textBox(this.statusText),
-      pot: box(this.stageVessels.pot),
-      basket: box(this.stageVessels.basket),
-      header: headerText ? textBox(headerText) : null,
-      ticketNames,
-    };
+    return readStageArt(this);
   }
 }

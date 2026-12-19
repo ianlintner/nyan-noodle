@@ -10,6 +10,7 @@ interface Snapshot {
   open: 'callout' | 'help' | null;
   id: string | null;
   text: string | null;
+  calloutBounds: { id: string; x: number; y: number; w: number; h: number } | null;
 }
 interface W {
   __nyan?: { registry: { get(key: string): unknown } };
@@ -154,4 +155,54 @@ test('? opens help on Prep, Kitchen, Shop, Report, Upgrades and Build', async ({
   await build.close();
 
   expect(errors).toEqual([]);
+});
+
+test('callout banners clear scene headers, order strips and HUD bars', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto('/');
+  await flag(page, 'titleReady');
+  await page.evaluate(async () => {
+    await (window as unknown as W).__nyanCoach!.reset();
+  });
+  await page.evaluate(() => (window as unknown as W).__nyanTitle!.newGame());
+  await flag(page, 'prepReady');
+  await expect.poll(() => snapshot(page)).toMatchObject({ open: 'callout', id: 'prep' });
+  const bounds = async (id: string, minY: number, maxBottom: number, minX: number) => {
+    const snap = await snapshot(page);
+    expect(snap.open).toBe('callout');
+    expect(snap.calloutBounds, `${id} callout bounds`).not.toBeNull();
+    const r = snap.calloutBounds!;
+    expect(r.id).toBe(id);
+    expect(r.y, `${id} callout overlaps the header`).toBeGreaterThanOrEqual(minY);
+    expect(r.y + r.h, `${id} callout overlaps the bottom controls`).toBeLessThanOrEqual(maxBottom);
+    expect(r.x, `${id} callout overlaps the "?" button`).toBeGreaterThanOrEqual(minX);
+  };
+  // Prep goals panel ends at y226 and the footer buttons start at y244.
+  await bounds('prep', 222, 244, 100);
+  await clickNative(page, 240, 180);
+
+  await page.evaluate(() => (window as unknown as W).__nyanPrep!.openShop());
+  await flag(page, 'serviceReady');
+  await expect.poll(() => snapshot(page)).toMatchObject({ open: 'callout', id: 'kitchen' });
+  // Kitchen order strip ends at y30 (portrait: y54) and Open doors starts at x354.
+  await bounds('kitchen', 215, 252, 160);
+  await clickNative(page, 240, 180);
+
+  await page.evaluate(() => (window as unknown as W).__nyanService!.openDoors());
+  await flag(page, 'shopInSession');
+  await expect.poll(() => snapshot(page)).toMatchObject({ open: 'callout', id: 'shop' });
+  // Shop's top-left status HUD ends at y70.
+  await bounds('shop', 74, 250, 4);
+  await clickNative(page, 240, 180);
+
+  await page.evaluate(() => (window as unknown as W).__nyanShop!.setSpeed(24));
+  await page.waitForFunction(
+    () => (window as unknown as W).__nyanSession!.state.lastReport?.day === 1,
+    undefined,
+    { timeout: 60_000 },
+  );
+  await flag(page, 'reportReady');
+  await expect.poll(() => snapshot(page)).toMatchObject({ open: 'callout', id: 'report' });
+  // Report panels end at y196 and the footer buttons start at y244.
+  await bounds('report', 199, 244, 4);
 });

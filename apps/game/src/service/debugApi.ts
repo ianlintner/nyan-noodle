@@ -45,6 +45,10 @@ export interface ServiceDebugView {
     readonly basket: NativeBox;
     readonly header: TextBox | null;
     readonly ticketNames: readonly TextBox[];
+    readonly hint: TextBox;
+    readonly bowlFrame: string;
+    readonly toppingLabels: readonly string[];
+    readonly popCount: number;
   };
   select(i: number): void;
   addTopping(t: ToppingId): void;
@@ -53,6 +57,56 @@ export interface ServiceDebugView {
   serve(): void;
   openDoors(): void;
   sampleBroth(): void;
+}
+
+/** Native-space text/sprite bounds used by the kitchen-stage art e2e gate. */
+export interface StageArtView {
+  readonly uiObjects: readonly Phaser.GameObjects.GameObject[];
+  readonly railButtons: readonly Phaser.GameObjects.Container[];
+  readonly stageText: Phaser.GameObjects.Text;
+  readonly statusText: Phaser.GameObjects.Text;
+  readonly hintText: Phaser.GameObjects.Text;
+  readonly kitchenArtView: KitchenArtView;
+  readonly stageVessels: { pot: Phaser.GameObjects.Image; basket: Phaser.GameObjects.Image };
+}
+
+export interface KitchenArtView {
+  readonly bowlFrame: string;
+  readonly toppingLabels: readonly string[];
+  readonly popCount: number;
+}
+
+/** Read-only native bounds for the art e2e gate, kept out of ServiceScene. */
+export function readStageArt(s: StageArtView): ReturnType<ServiceDebugView['stageArt']> {
+  const box = (o: Phaser.GameObjects.Text | Phaser.GameObjects.Image) => {
+    const b = o.getBounds();
+    return { x: b.x, y: b.y, width: b.width, height: b.height };
+  };
+  const textBox = (o: Phaser.GameObjects.Text) => ({ ...box(o), text: o.text });
+  const headerText = s.uiObjects.find(
+    (o): o is Phaser.GameObjects.Text =>
+      o instanceof Phaser.GameObjects.Text && o.text === 'Cooking',
+  );
+  const ticketNames: ReturnType<typeof textBox>[] = [];
+  for (const button of s.railButtons) {
+    for (const child of button.list) {
+      if (child.name === 'ticketName' && child instanceof Phaser.GameObjects.Text) {
+        ticketNames.push(textBox(child));
+      }
+    }
+  }
+  return {
+    stage: textBox(s.stageText),
+    status: textBox(s.statusText),
+    pot: box(s.stageVessels.pot),
+    basket: box(s.stageVessels.basket),
+    header: headerText ? textBox(headerText) : null,
+    ticketNames,
+    hint: textBox(s.hintText),
+    bowlFrame: s.kitchenArtView.bowlFrame,
+    toppingLabels: [...s.kitchenArtView.toppingLabels],
+    popCount: s.kitchenArtView.popCount,
+  };
 }
 
 /** Publish the same `window.__nyanService` API the e2e specs already use. */

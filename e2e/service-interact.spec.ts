@@ -237,3 +237,69 @@ test.describe('classic pause / resume (real keyboard and mouse)', () => {
     expect(errors).toEqual([]);
   });
 });
+
+test('Kitchen: bowl art, topping labels and hints follow the active order', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const errors = watchErrors(page);
+  await openKitchen(page);
+  await page.evaluate(() =>
+    (
+      window as unknown as W & {
+        __nyanService: {
+          select(i: number): void;
+          setBrothHeat(h: number): void;
+          stopNoodles(): void;
+          stageArt(): {
+            hint: { text: string };
+            bowlFrame: string;
+            toppingLabels: readonly string[];
+            popCount: number;
+          };
+          required(): readonly string[];
+        };
+      }
+    ).__nyanService!.select(0),
+  );
+  const art = () =>
+    page.evaluate(() =>
+      (
+        window as unknown as W & {
+          __nyanService: {
+            stageArt(): {
+              hint: { text: string };
+              bowlFrame: string;
+              toppingLabels: readonly string[];
+              popCount: number;
+            };
+          };
+        }
+      ).__nyanService!.stageArt(),
+    );
+  const required = await page.evaluate(() =>
+    (
+      window as unknown as W & { __nyanService: { required(): readonly string[] } }
+    ).__nyanService!.required(),
+  );
+  expect(required.length).toBeGreaterThan(0);
+  expect((await art()).hint.text).toContain(`1-${required.length} toppings`);
+  await page.evaluate(() => {
+    const s = (window as unknown as W & { __nyanService: { setBrothHeat(h: number): void } })
+      .__nyanService!;
+    for (let i = 0; i < 60; i++) s.setBrothHeat(0.6);
+  });
+  await page.evaluate(() =>
+    (
+      window as unknown as W & { __nyanService: { stopNoodles(): void } }
+    ).__nyanService!.stopNoodles(),
+  );
+  const assembly = await art();
+  expect(assembly.bowlFrame).toMatch(/^food\/bowl_(shoyu|miso|tonkotsu|spicy|empty)$/);
+  expect(assembly.toppingLabels.length).toBe(required.length);
+  for (const label of assembly.toppingLabels) expect(label).toMatch(/^[A-Z][a-z]+$/);
+  await page.evaluate(() =>
+    (window as unknown as W & { __nyanService: { serve(): void } }).__nyanService!.serve(),
+  );
+  expect((await art()).popCount).toBeGreaterThan(0);
+  expect(errors).toEqual([]);
+});

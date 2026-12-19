@@ -1,9 +1,11 @@
 import type Phaser from 'phaser';
-import { NATIVE_HEIGHT } from '../config';
+import { isPortrait, NATIVE_HEIGHT } from '../config';
 import { createButton, drawPanel, pixelText } from '../theme/hud';
 
 /** `token` identifies the owning overlay so a late hide never clears a newer one. */
 let activeOverlay: { kind: 'callout' | 'help'; id: CoachScene; token: object } | null = null;
+/** Native-space bounds of the visible callout, for the e2e de-overlap gate. */
+let activeCallout: { id: CoachScene; rect: CalloutRect } | null = null;
 
 /** Exposed for e2e: Phaser text lives on the canvas, not in the DOM. */
 export interface CoachSnapshot {
@@ -11,6 +13,8 @@ export interface CoachSnapshot {
   open: 'callout' | 'help' | null;
   id: CoachScene | null;
   text: string | null;
+  /** Native-space rect of the open callout; null when help is open or nothing is shown. */
+  calloutBounds: (CalloutRect & { id: CoachScene }) | null;
 }
 
 /** Game-side settings key; deliberately outside the sim save slot. */
@@ -147,7 +151,7 @@ const CONTENT: Record<CoachScene, CoachContent> = {
     ],
   },
   kitchen: {
-    callout: 'Tap a ticket - heat, stop noodles, add toppings',
+    callout: 'Tap a ticket to start cooking',
     help: [
       'TOUCH: tap tickets, hold HEAT, tap topping pads',
       'KEYS: SPACE advance/stop, W heat, 1-6 toppings',
@@ -200,6 +204,32 @@ const BUTTON: Record<CoachScene, { x: number; y: number; w: number; h: number; c
   };
 
 /**
+ * Per-scene safe callout rectangles in native 480x270 space. The old banner at
+ * y=22 sat on top of Prep/Shop/Report headers and the Kitchen order strip.
+ * These sit in each scene's unused band, clear of headers, rail, HUD and buttons.
+ * The "?" hit rectangles in BUTTON are deliberately unchanged.
+ */
+export interface CalloutRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+const CALLOUT: Record<CoachScene, CalloutRect> = {
+  prep: { x: 150, y: 226, w: 320, h: 16 },
+  // Narrow so it fits between the cooking panel and the Open doors button.
+  kitchen: { x: 166, y: 222, w: 184, h: 20 },
+  shop: { x: 20, y: 78, w: 320, h: 22 },
+  report: { x: 100, y: 208, w: 320, h: 22 },
+  upgrades: { x: 100, y: 208, w: 320, h: 22 },
+  build: { x: 100, y: 208, w: 320, h: 22 },
+};
+
+/** Portrait kitchen has a taller touch pad and a lower Open doors button. */
+const PORTRAIT_KITCHEN_CALLOUT: CalloutRect = { x: 166, y: 232, w: 170, h: 20 };
+
+/**
  * One call per scene. Adds a "?" help button and, on a fresh settings slot, a one-line
  * callout. Overlays are non-interactive so the existing controls keep receiving taps;
  * any tap away from "?" or any key dismisses them.
@@ -236,13 +266,18 @@ export function installCoach(
   let overlay: Phaser.GameObjects.GameObject[] = [];
   let open: 'callout' | 'help' | null = null;
   let token: object | null = null;
+  let calloutRect: CalloutRect | null = null;
 
   const hide = (): void => {
     for (const object of overlay) object.destroy();
     overlay = [];
     open = null;
     if (token && activeOverlay?.token === token) activeOverlay = null;
+    if (calloutRect && activeCallout?.id === id && activeCallout.rect === calloutRect) {
+      activeCallout = null;
+    }
     token = null;
+    calloutRect = null;
   };
 
   /** Run a draw routine and adopt every object it adds (panel titles included). */
@@ -262,9 +297,13 @@ export function installCoach(
 
   const showCallout = (shown: CoachScene): void =>
     adopt('callout', shown, () => {
-      const x = BUTTON[shown].calloutX;
-      drawPanel(scene, x, 22, 320, 22);
-      pixelText(scene, x + 6, 29, CONTENT[shown].callout, { token: 'ink' });
+      const rect = shown === 'kitchen' && isPortrait() ? PORTRAIT_KITCHEN_CALLOUT : CALLOUT[shown];
+      calloutRect = rect;
+      activeCallout = { id: shown, rect };
+      drawPanel(scene, rect.x, rect.y, rect.w, rect.h);
+      pixelText(scene, rect.x + 6, rect.y + Math.max(3, (rect.h - 8) / 2), CONTENT[shown].callout, {
+        token: 'ink',
+      });
     });
 
   const showHelp = (): void =>
@@ -332,6 +371,7 @@ export function exposeCoachApi(store: CoachStore): void {
           ? CONTENT[activeOverlay.id].callout
           : CONTENT[activeOverlay.id].help.join(' | ')
         : null,
+      calloutBounds: activeCallout ? { id: activeCallout.id, ...activeCallout.rect } : null,
     }),
   };
   (window as unknown as { __nyanCoach: typeof api }).__nyanCoach = api;
