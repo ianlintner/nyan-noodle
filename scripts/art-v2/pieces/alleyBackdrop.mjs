@@ -8,16 +8,21 @@ const wrapRect = (c, x, y, w, h, token) => {
   for (let i = 0; i < w; i++) c.set((x + i) % W, y, token);
   if (h > 1) wrapRect(c, x, y + 1, w, h - 1, token);
 };
+/** Shortest signed horizontal distance on a 256px periodic axis. */
+const wrapDX = (x, cx) => ((((x - cx + W / 2) % W) + W) % W) - W / 2;
 const wrapEllipse = (c, cx, cy, rx, ry, token) => {
   for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++) {
     if (y < 0 || y >= H) continue;
     for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) {
-      const dx = ((x - cx + W * 2) % W) / (rx + 0.5);
+      const dx = wrapDX(x, cx) / (rx + 0.5);
       const dy = (y - cy) / (ry + 0.5);
-      if (dx * dx + dy * dy <= 1) c.set((x + W) % W, y, token);
+      if (dx * dx + dy * dy <= 1) c.set(((x % W) + W) % W, y, token);
     }
   }
 };
+
+// Exported for regression tests of the periodic shape helpers.
+export const __testShapes = { wrapDX, wrapEllipse, wrapRect };
 
 /** Force an exact horizontal seam: the last column repeats the first. */
 function sealSeam(c) {
