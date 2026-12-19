@@ -16,28 +16,57 @@ function outline(c) {
 
 function floor(i) {
   const c = new CanvasV2(32, 32);
+  // Warm cedar deck with staggered plank joints and a lit top-left bevel.
   c.rect(0, 0, 32, 32, 'woodMid');
   c.rect(0, 0, 32, 2, 'woodLight');
+  c.rect(0, 0, 1, 30, 'tatami');
   c.rect(0, 30, 32, 2, 'woodDark');
+  c.rect(31, 2, 1, 28, 'woodUmber');
   const seam = [3, 9, 16, 23][i];
-  c.rect(seam, 2, 1, 28, 'woodDark');
+  c.rect(seam, 2, 1, 28, 'woodUmber');
   c.rect(seam + 1, 2, 1, 28, 'woodLight');
-  c.rect(2, 2, 28, 1, 'woodUmber');
+  c.rect(2, 2, 28, 1, 'shoyuDark');
+  // Wood grain: short staggered lines, knots and a warm shadow wear patch.
+  for (const [x, y, w] of [
+    [5, 7, 7],
+    [17, 11, 5],
+    [8, 19, 6],
+    [22, 25, 5],
+  ]) {
+    c.rect(x, y, w, 1, 'woodDark');
+    c.rect(x + 1, y + 1, Math.max(1, w - 2), 1, 'woodLight');
+  }
   if (i % 2 === 0) {
-    c.rect(6, 12, 5, 1, 'woodUmber');
-    c.rect(20, 22, 6, 1, 'woodUmber');
+    c.ellipse(16, 15, 3, 2, 'woodUmber');
+    c.rect(15, 14, 2, 1, 'shoyuDark');
+    c.rect(21, 4, 3, 1, 'tatami');
+  } else {
+    c.rect(4, 27, 8, 2, 'shoyuDark'); // damp shadow wear
+    c.rect(23, 17, 4, 1, 'parchment');
   }
   return c.toImage();
 }
 
 function wall(i) {
   const c = new CanvasV2(32, 32);
+  // Cedar wainscot below a deep eave, with a stone plinth at the base.
   c.rect(0, 0, 32, 32, i === 0 ? 'woodUmber' : 'woodDark');
   c.rect(0, 0, 32, 3, 'nightDeep');
+  c.rect(0, 3, 32, 1, 'woodMid'); // under-eave lit lip
   c.rect(0, 29, 32, 3, 'shoyuDark');
-  for (let x = 3; x < 32; x += 8) c.rect(x, 3, 1, 26, 'shoyuDark');
-  c.rect(0, 16, 32, 1, 'woodMid');
-  if (i === 1) c.rect(12, 4, 8, 11, 'norenIndigo');
+  c.rect(0, 29, 32, 1, 'stone'); // plinth cap
+  for (let x = 3; x < 32; x += 8) {
+    c.rect(x, 4, 1, 25, 'shoyuDark'); // posts
+    c.rect(x + 1, 4, 1, 25, 'woodMid');
+  }
+  c.rect(0, 16, 32, 1, 'woodMid'); // rail
+  c.rect(0, 17, 32, 1, 'woodLight');
+  for (const y of [8, 22]) c.rect(1, y, 2, 1, 'parchment'); // grain highlights
+  if (i === 1) {
+    c.rect(12, 4, 8, 11, 'norenIndigo'); // small shop curtain
+    c.rect(13, 5, 6, 1, 'duskPeriwinkle');
+    c.rect(15, 8, 2, 3, 'cream');
+  }
   return c.toImage();
 }
 

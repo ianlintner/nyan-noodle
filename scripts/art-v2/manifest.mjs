@@ -91,5 +91,36 @@ for (const coat of ['tabby', 'grey', 'black', 'white']) {
   frames.push({ key: `portrait/bust_${coat}`, category: 'portrait', w: 48, h: 48, pivot: null });
 }
 
+// NN-A1.2 appended rows: 4 trims, 11 props, 4 alley backdrops, 2 weather FX.
+for (const i of [0, 1])
+  frames.push({ key: `tile/cart_curb_${i}`, category: 'tile', w: 32, h: 32, pivot: null });
+for (const i of [0, 1])
+  frames.push({ key: `tile/cart_awning_${i}`, category: 'tile', w: 32, h: 32, pivot: null });
+const props = [
+  ['counter', 32, 32],
+  ['stove', 32, 48],
+  ['stool', 32, 32],
+  ['table', 32, 32],
+  ['noren', 32, 48],
+  ['sign', 32, 48],
+  ['wall_menu', 32, 32],
+  ['plant', 32, 32],
+  ['register', 32, 32],
+  ['chalkboard_easel', 32, 48],
+  ['album_stand', 32, 32],
+];
+for (const [name, w, h] of props)
+  frames.push({
+    key: `prop/${name}`,
+    category: 'prop',
+    w,
+    h,
+    pivot: { x: 0.5, y: 1 },
+  });
+for (let i = 0; i < 4; i++)
+  frames.push({ key: `backdrop/alley_${i}`, category: 'backdrop', w: 256, h: 128, pivot: null });
+frames.push({ key: 'fx/rain_drop', category: 'fx', w: 8, h: 16, pivot: null });
+frames.push({ key: 'fx/petal_0', category: 'fx', w: 8, h: 8, pivot: null });
+
 /** @type {{ key: string, category: string, w: number, h: number, pivot: {x:number,y:number}|null }[]} */
 export const FRAMES = frames;
