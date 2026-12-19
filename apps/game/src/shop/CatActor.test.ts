@@ -4,8 +4,12 @@ import type { Cell } from './layout';
 
 /** Minimal stand-in for a Phaser sprite: records render position and depth. */
 class ShapeMock {
-  x = 0;
-  y = 0;
+  width = 0;
+  height = 0;
+  constructor(
+    public x = 0,
+    public y = 0,
+  ) {}
   depth = 0;
   destroyed = false;
   anims = { timeScale: 1 };
@@ -29,19 +33,27 @@ class ShapeMock {
   }
 }
 
-class SpriteMock extends ShapeMock {}
+class SpriteMock extends ShapeMock {
+  constructor(x?: number, y?: number) {
+    super(x, y);
+  }
+}
 
-const shadow = new ShapeMock();
-const scene = {
-  add: {
-    sprite: () => new SpriteMock(),
-    ellipse: () => shadow,
-  },
-} as never;
 const noRegister = (): void => {};
 
 function actorAt(cell: Cell): CatActor {
-  return new CatActor(scene, 'tabby', null, cell, noRegister);
+  const localShadow = new ShapeMock();
+  const localScene = {
+    add: {
+      sprite: (x?: number, y?: number) => new SpriteMock(x, y),
+      ellipse: (x: number, y: number, w: number, h: number) => {
+        localShadow.width = w;
+        localShadow.height = h;
+        return localShadow.setPosition(x, y);
+      },
+    },
+  } as never;
+  return new CatActor(localScene, 'tabby', null, cell, noRegister);
 }
 
 describe('CatActor.cell', () => {
@@ -65,14 +77,22 @@ describe('CatActor contact shadow', () => {
     const localShadow = new ShapeMock();
     const localScene = {
       add: {
-        sprite: () => new SpriteMock(),
-        ellipse: () => localShadow,
+        sprite: (x?: number, y?: number) => new SpriteMock(x, y),
+        ellipse: (x: number, y: number, w: number, h: number) => {
+          localShadow.width = w;
+          localShadow.height = h;
+          return localShadow.setPosition(x, y);
+        },
       },
     } as never;
     const actor = new CatActor(localScene, 'tabby', null, { tx: 1, ty: 2 }, (o) =>
       registered.push(o),
     );
     expect(registered).toContain(localShadow);
+    // Constructor args position/size the ellipse like Phaser's add.ellipse.
+    expect(localShadow.x).toBe(24);
+    expect(localShadow.y).toBe(48);
+    expect([localShadow.width, localShadow.height]).toEqual([14, 5]);
     expect(localShadow.x).toBe(actor.sprite.x);
     expect(localShadow.y).toBe(actor.sprite.y + 2);
     expect(localShadow.depth).toBe(actor.sprite.depth - 0.05);
