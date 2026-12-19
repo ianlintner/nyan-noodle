@@ -69,9 +69,7 @@ function coatMarks(c, coat, P, anim, frame) {
     // Gold iris ring, charcoal chin rim: face features stay readable on dark fur.
     c.rect(13, 26, 3, 1, P.gold);
     c.rect(19, 26, 3, 1, P.gold);
-    // Ear interiors: a thin gold wedge keeps black ears legible on dark ground.
-    c.rect(10, anim === 'walk' ? 9 : 6, 2, 1, P.gold);
-    c.rect(21, anim === 'walk' ? 9 : 6, 2, 1, P.gold);
+    // Ear interior wedges are stamped by drawEars() on the drawn ear pixels.
     c.rect(13, 27, 6, 1, P.secondary);
     c.set(16, 27, P.gold);
     c.rect(12, 24 + (frame % 2), 2, 1, P.highlight);
@@ -141,8 +139,6 @@ function poseFrame(coat, anim, frame) {
     c.rect(19, 26, 3, 1, 'brothGold');
     c.set(16, 27, 'brothGold');
     c.rect(12, 24, 2, 1, 'brothGold');
-    c.rect(10, 8 + (frame % 2), 2, 1, 'brothGold');
-    c.rect(21, 8 + (frame % 2), 2, 1, 'brothGold');
     c.rect(14, 30, 5, 1, 'brothGold');
     c.rect(12, 28, 2, 1, 'brothGold');
     c.rect(19, 28, 2, 1, 'brothGold');

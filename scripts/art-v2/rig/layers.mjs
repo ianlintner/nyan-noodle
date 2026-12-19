@@ -43,6 +43,7 @@ export const PALETTE_MAP = {
     eye: 'brothGold',
     nose: 'plumRose',
     gold: 'lanternYellow',
+    innerWedge: 'lanternYellow',
     blush: 'plumRose',
     highlight: 'brothGold',
     dark: 'catBlack',
@@ -168,6 +169,12 @@ export function drawEars(c, anim, frame, P, shape = 0) {
       p: P.accent,
     });
     c.rect(x - 5, y + 3, 10, 1, P.accent);
+    if (P.innerWedge) {
+      // Stamp the contrast wedge on the drawn ear pixels, never at a fixed
+      // head coordinate: both ears move with walk bobs and slurp head bob.
+      c.set(x - 6, y + 1, P.innerWedge);
+      c.set(x - 2, y + 1, P.innerWedge);
+    }
     return;
   }
   c.bitmap(x - 8, y, ['oo.....oo', 'oep...peo', '.pp...pp.'], {
@@ -176,6 +183,10 @@ export function drawEars(c, anim, frame, P, shape = 0) {
     p: P.accent,
   });
   c.rect(x - 7, y + 3, 14, 1, P.accent);
+  if (P.innerWedge) {
+    c.set(x - 7, y + 1, P.innerWedge);
+    c.set(x - 1, y + 1, P.innerWedge);
+  }
 }
 
 /** 1px ink perimeter around every opaque pixel of the canvas. */
