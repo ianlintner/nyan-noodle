@@ -34,20 +34,28 @@ function outline(c) {
 
 function contents(c, scale) {
   const u = (n) => Math.round(n * scale);
-  // Broth, noodles, chashu, egg, scallion, nori. Flat shapes, no AA.
+  // Appetizing stacked layers: glossy broth, noodle nest, two chashu slices,
+  // soft-boiled egg, a nori sheet and scattered scallion. Flat, no AA.
   c.ellipse(u(32), u(23), u(19), u(6), 'brothGold');
   c.ellipse(u(32), u(22), u(16), u(4), 'parchment');
+  c.ellipse(u(31), u(21), u(12), u(3), 'warmIvory');
   for (let i = 0; i < 5; i++) {
     const x = u(20 + i * 6);
     c.rect(x, u(20) + (i % 2), u(3), u(1), 'cream');
+    c.rect(x + u(1), u(21) + (i % 2), u(1), u(1), 'brothGold');
   }
   c.ellipse(u(24), u(21), u(4), u(2), 'chashuCrust');
   c.ellipse(u(24), u(20), u(3), u(1), 'caramelFur');
+  c.rect(u(21), u(19), u(2), u(1), 'cream');
+  c.ellipse(u(28), u(25), u(3), u(1), 'chashuCrust');
   c.ellipse(u(41), u(22), u(3), u(2), 'cream');
   c.set(u(41), u(22), 'brothGold');
   c.rect(u(30), u(17), u(3), u(2), 'noriGreen');
+  c.rect(u(31), u(18), u(1), u(1), 'mossDeep');
   c.rect(u(17), u(20), u(2), u(2), 'scallion');
   c.rect(u(47), u(24), u(2), u(2), 'scallion');
+  c.set(u(18), u(20), 'sproutLight');
+  c.set(u(35), u(24), 'scallion');
 }
 
 function bowl64() {

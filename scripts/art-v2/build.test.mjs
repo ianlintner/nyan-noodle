@@ -25,8 +25,8 @@ const atlases = buildAtlases();
 describe('v2 atlas manifest', () => {
   it('lists exactly the shared table with animation counts', () => {
     expect(ANIMATIONS).toEqual({ idle: 4, walk: 6, sit: 3, slurp: 6, happy: 4, sleepy: 4 });
-    expect(FRAMES).toHaveLength(134 + 4 + 11 + 4 + 2);
-    expect(FRAMES).toHaveLength(155);
+    expect(FRAMES).toHaveLength(155 + 4 + 11 + 8);
+    expect(FRAMES).toHaveLength(178);
     expect(FRAMES.slice(0, 26).map((f) => f.key)).toEqual([
       ...[
         'cat/tabby/idle_0',
@@ -78,6 +78,19 @@ describe('v2 atlas manifest', () => {
 });
 
 describe('v2 atlas build', () => {
+  it('declares the six topping overlays without importing sim TypeScript types', () => {
+    const toppings = ['chashu', 'egg', 'nori', 'scallion', 'menma', 'corn'];
+    for (const id of toppings)
+      expect(
+        FRAMES.some((f) => f.key === `food/top_${id}` && f.w === 48 && f.h === 48),
+        `food/top_${id}`,
+      ).toBe(true);
+    for (const f of FRAMES.filter((d) => d.key.startsWith('food/top_'))) {
+      expect(toppings, f.key).toContain(f.key.slice('food/top_'.length));
+      expect(f.pivot, f.key).toBeNull();
+    }
+  });
+
   it('is deterministic', () => {
     expect([...buildAtlases().keys()]).toEqual([...atlases.keys()]);
     for (const [path, buf] of atlases) expect(sha(buildAtlases().get(path))).toBe(sha(buf));
