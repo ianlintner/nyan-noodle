@@ -144,5 +144,51 @@ for (const id of [
 ])
   frames.push({ key: `icon/ing_${id}`, category: 'icon', w: 32, h: 32, pivot: null });
 
+// NN-A1.4 appended rows: 10 nine-slices, 18 UI icons, 3 stamps, 1 crest.
+const SLICE_SIZES = [
+  ['pill_hud', 24, 16],
+  ['btn_hero', 24, 24],
+  ['btn_cream', 24, 24],
+  ['toast_lantern', 24, 24],
+  ['bubble_cream', 24, 24],
+  ['card_parchment', 32, 32],
+  ['sheet_oak', 32, 32],
+  ['tray_wood', 24, 24],
+  ['modal_frame', 32, 32],
+  ['tab_bookmark', 24, 24],
+];
+for (const [id, w, h] of SLICE_SIZES)
+  frames.push({ key: `ui/${id}`, category: 'ui', w, h, pivot: null });
+// NN-A1.4 UI icons. These `icon/*` frame names intentionally re-use the G2
+// meta icon spellings (`icon/coin`, `icon/heart`, `icon/star`, `icon/flame`,
+// `icon/cross`). They live in a DIFFERENT atlas (`ui-food-0` here vs the
+// classic shared atlas in apps/game/src/meta/ui.ts), never in the same
+// TextureManager, so the overlap is a naming convention, not a collision. The
+// v2 food icons live under the `icon/ing_*` prefix and never intersect this set.
+for (const id of [
+  'coin',
+  'star',
+  'heart',
+  'clock',
+  'flame',
+  'flow_ember',
+  'gear',
+  'fullscreen',
+  'sound_on',
+  'sound_off',
+  'check',
+  'cross',
+  'plus',
+  'book_album',
+  'blueprint',
+  'register',
+  'door_noren',
+  'sun',
+])
+  frames.push({ key: `icon/${id}`, category: 'icon', w: 24, h: 24, pivot: null });
+for (const id of ['purrfect', 'sold_out', 'goal_met'])
+  frames.push({ key: `ui/stamp_${id}`, category: 'ui', w: 72, h: 36, pivot: null });
+frames.push({ key: 'ui/crest_title', category: 'ui', w: 256, h: 84, pivot: null });
+
 /** @type {{ key: string, category: string, w: number, h: number, pivot: {x:number,y:number}|null }[]} */
 export const FRAMES = frames;

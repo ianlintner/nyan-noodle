@@ -15,6 +15,10 @@ import { weatherFrames } from './pieces/weather.mjs';
 import { vesselFrames } from './pieces/vessels.mjs';
 import { counterFoodFrames } from './pieces/counterFood.mjs';
 import { ingredientIconFrames } from './pieces/ingredients.mjs';
+import { nineSliceFrames } from './pieces/nineSlices.mjs';
+import { uiIconFrames } from './pieces/uiIcons.mjs';
+import { stampFrames } from './pieces/stamps.mjs';
+import { crestFrames } from './pieces/crest.mjs';
 
 /** @returns {{key:string,image:{w:number,h:number,rgba:Uint8Array}}[]} in manifest order. */
 export function buildAllManifestFrames(defs = FRAMES) {
@@ -34,6 +38,10 @@ export function buildAllManifestFrames(defs = FRAMES) {
       ...vesselFrames(),
       ...counterFoodFrames(),
       ...ingredientIconFrames(),
+      ...nineSliceFrames(),
+      ...uiIconFrames(),
+      ...stampFrames(),
+      ...crestFrames(),
     ].map((f) => [f.key, f.image]),
   );
   return defs.map((def) => {

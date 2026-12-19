@@ -4,7 +4,7 @@ import { hexToNumber } from '../../theme/palette';
 import type { Rect, ViewportModel } from '../boot/viewport';
 import { layout, type SlotId } from './layout/table';
 import { registerTarget, setTargetBounds } from './hit';
-import { preloadV2Assets, V2_FONT_KEY } from '../boot/preload';
+import { preloadV2Assets } from '../boot/preload';
 import { CAP_HEIGHT_UI, createPixelText, setPixelTextPosition } from './text';
 
 /**
@@ -19,9 +19,9 @@ export class UiScene extends Phaser.Scene {
     super('ui');
   }
 
-  /** The font may already be cached if this scene is relaunched on rotation. */
+  /** The font is guarded internally; the atlas always queues on every launch. */
   preload(): void {
-    if (!this.cache.bitmapFont.exists(V2_FONT_KEY)) preloadV2Assets(this);
+    preloadV2Assets(this);
   }
 
   create(): void {
