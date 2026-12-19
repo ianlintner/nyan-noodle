@@ -1,8 +1,10 @@
+import type { ToppingId } from '@nyan-noodle/sim';
 import type Phaser from 'phaser';
 import { NATIVE_WIDTH } from '../config';
 import { color, PANEL_TEXT } from '../theme/palette';
 import { createButton, drawPanel, pixelText } from '../theme/hud';
 import { ATLAS_KEY } from '../shop/CatActor';
+import { hintCopy } from './hint';
 import type { ServiceLayout } from './layout';
 import { stageBar, stageVessels } from './layout';
 import { drawTodayPanel } from './stageView';
@@ -14,6 +16,8 @@ export interface ServiceHudState {
   inSession: boolean;
   todayLines: readonly string[];
   intro: string;
+  /** Active order's required toppings, for the dynamic footer hint. */
+  required: readonly ToppingId[];
   onHold(on: boolean): void;
   onStop(): void;
   onTopping(index: number): void;
@@ -28,8 +32,11 @@ export interface ServiceHud {
   vessels: { pot: Phaser.GameObjects.Image; basket: Phaser.GameObjects.Image };
   stageText: Phaser.GameObjects.Text;
   statusText: Phaser.GameObjects.Text;
+  hintText: Phaser.GameObjects.Text;
   touch: ServiceTouchControls;
 }
+
+export { hintCopy } from './hint';
 
 /** Build the HUD for one orientation; the scene owns state and the ticket rail. */
 export function buildServiceHud(s: ServiceHudState): ServiceHud {
@@ -78,15 +85,14 @@ export function buildServiceHud(s: ServiceHudState): ServiceHud {
   const footerBg = s.scene.add.graphics();
   footerBg.fillStyle(color('nightBlue'), 1);
   footerBg.fillRect(2, hintY - 2, NATIVE_WIDTH - 4, 12);
-  pixelText(
+  const hintText = pixelText(
     s.scene,
     4,
     hintY,
-    s.layout.railRows > 1
-      ? 'tap tickets   HOLD  STOP  1-6 toppings'
-      : 'click tickets   SPACE advance   W heat   1-6 toppings',
+    hintCopy(s.layout.portrait, s.required.length || 3),
     { token: 'cream' },
   );
+  hintText.setName('serviceHint');
   const touch = new ServiceTouchControls(s.scene, pad, s.layout.railRows > 1, {
     hold: s.onHold,
     stop: s.onStop,
@@ -100,6 +106,7 @@ export function buildServiceHud(s: ServiceHudState): ServiceHud {
     vessels: { pot, basket },
     stageText,
     statusText,
+    hintText,
     touch,
   };
 }

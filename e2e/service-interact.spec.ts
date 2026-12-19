@@ -237,3 +237,115 @@ test.describe('classic pause / resume (real keyboard and mouse)', () => {
     expect(errors).toEqual([]);
   });
 });
+
+test('Kitchen: bowl art, topping labels and hints follow the active order', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const errors = watchErrors(page);
+  await openKitchen(page);
+  await page.evaluate(() =>
+    (
+      window as unknown as W & {
+        __nyanService: {
+          select(i: number): void;
+          setBrothHeat(h: number): void;
+          stopNoodles(): void;
+          stageArt(): {
+            hint: { text: string };
+            bowlFrame: string;
+            toppingLabels: readonly string[];
+            popCount: number;
+          };
+          required(): readonly string[];
+        };
+      }
+    ).__nyanService!.select(0),
+  );
+  const art = () =>
+    page.evaluate(() =>
+      (
+        window as unknown as W & {
+          __nyanService: {
+            stageArt(): {
+              hint: { text: string };
+              bowlFrame: string;
+              toppingLabels: readonly string[];
+              popCount: number;
+            };
+          };
+        }
+      ).__nyanService!.stageArt(),
+    );
+  const required = await page.evaluate(() =>
+    (
+      window as unknown as W & { __nyanService: { required(): readonly string[] } }
+    ).__nyanService!.required(),
+  );
+  expect(required.length).toBeGreaterThan(0);
+  expect((await art()).hint.text).toContain(`1-${required.length} toppings`);
+  await page.evaluate(() => {
+    const s = (window as unknown as W & { __nyanService: { setBrothHeat(h: number): void } })
+      .__nyanService!;
+    for (let i = 0; i < 60; i++) s.setBrothHeat(0.6);
+  });
+  await page.evaluate(() =>
+    (
+      window as unknown as W & { __nyanService: { stopNoodles(): void } }
+    ).__nyanService!.stopNoodles(),
+  );
+  const assembly = await art();
+  expect(assembly.bowlFrame).toMatch(/^food\/bowl_(shoyu|miso|tonkotsu|spicy|empty)$/);
+  expect(assembly.toppingLabels.length).toBe(required.length);
+  for (const label of assembly.toppingLabels) expect(label).toMatch(/^[A-Z][a-z]+$/);
+  for (let i = 0; i < required.length; i++) {
+    await page.evaluate(
+      (n) =>
+        (
+          window as unknown as W & {
+            __nyanService: { addToppingByIndex(i: number): void };
+          }
+        ).__nyanService!.addToppingByIndex(n),
+      i,
+    );
+  }
+  await page.evaluate(() =>
+    (window as unknown as W & { __nyanService: { serve(): void } }).__nyanService!.serve(),
+  );
+  expect((await art()).popCount).toBeGreaterThan(0);
+  expect(errors).toEqual([]);
+});
+
+test('Kitchen: portrait hints are touch-first and follow the active order', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const errors = watchErrors(page);
+  await openKitchen(page);
+  type Art = {
+    portrait: boolean;
+    stageArt: () => { hint: { text: string }; bowlFrame: string; toppingLabels: string[] };
+    required: () => string[];
+  };
+  const portrait = () =>
+    page.evaluate(
+      () =>
+        (
+          window as unknown as { __nyanService: { layout(): { portrait: boolean } } }
+        ).__nyanService!.layout().portrait,
+    );
+  expect(await portrait()).toBe(true);
+  await page.evaluate(() =>
+    (window as unknown as { __nyanService: { select(i: number): void } }).__nyanService!.select(0),
+  );
+  const required = await page.evaluate(() =>
+    (window as unknown as { __nyanService: Art }).__nyanService!.required(),
+  );
+  const hint = await page.evaluate(
+    () => (window as unknown as { __nyanService: Art }).__nyanService!.stageArt().hint.text,
+  );
+  expect(hint).toContain(`1-${required.length} toppings`);
+  expect(hint).toContain('Tap pot');
+  expect(hint).toContain('Tap basket');
+  expect(hint).toContain('Tap Serve');
+  expect(hint).not.toContain('SPACE');
+  expect(errors).toEqual([]);
+});
