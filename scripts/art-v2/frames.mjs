@@ -1,0 +1,32 @@
+// The one aggregation point between frame builders and the atlas/contact-sheet
+// pipelines. Enforces manifest sizes exactly as build.mjs did historically.
+import { FRAMES } from './manifest.mjs';
+import { tabbyFrames } from './rig/tabby.mjs';
+import { coatFrames } from './rig/coats.mjs';
+import { expressionFrames } from './rig/expressions.mjs';
+import { accessoryFrames } from './rig/accessories.mjs';
+import { portraitFrames } from './rig/portraits.mjs';
+import { bowlFrames } from './pieces/bowl.mjs';
+import { cartFrames } from './pieces/cartCorner.mjs';
+
+/** @returns {{key:string,image:{w:number,h:number,rgba:Uint8Array}}[]} in manifest order. */
+export function buildAllManifestFrames(defs = FRAMES) {
+  const byKey = new Map(
+    [
+      ...tabbyFrames(),
+      ...bowlFrames(),
+      ...cartFrames(),
+      ...coatFrames(),
+      ...expressionFrames(),
+      ...accessoryFrames(),
+      ...portraitFrames(),
+    ].map((f) => [f.key, f.image]),
+  );
+  return defs.map((def) => {
+    const image = byKey.get(def.key);
+    if (!image) throw new Error(`No built frame for ${def.key}`);
+    if (image.w !== def.w || image.h !== def.h)
+      throw new Error(`Frame ${def.key} is ${image.w}x${image.h}, expected ${def.w}x${def.h}`);
+    return { key: def.key, image };
+  });
+}

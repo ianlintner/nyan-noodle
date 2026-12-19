@@ -3,25 +3,14 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { encodePng } from '../art/core.mjs';
 import { FRAMES, CATEGORIES, ANIMATIONS } from './manifest.mjs';
 import { packPage } from './pack-atlas.mjs';
-import { tabbyFrames } from './rig/tabby.mjs';
-import { bowlFrames } from './pieces/bowl.mjs';
-import { cartFrames } from './pieces/cartCorner.mjs';
+import { buildAllManifestFrames } from './frames.mjs';
 
 export const MANIFEST = { FRAMES, CATEGORIES, ANIMATIONS };
 export const OUT_DIR = 'apps/game/src/v2/assets/atlases';
 
-/** Freshly built frames, in shared-table order. The rig and pieces are unchanged. */
+/** Freshly built frames, in shared-table order. */
 export function buildFrames() {
-  const byKey = new Map(
-    [...tabbyFrames(), ...bowlFrames(), ...cartFrames()].map((f) => [f.key, f.image]),
-  );
-  return FRAMES.map((def) => {
-    const image = byKey.get(def.key);
-    if (!image) throw new Error(`No built frame for ${def.key}`);
-    if (image.w !== def.w || image.h !== def.h)
-      throw new Error(`Frame ${def.key} is ${image.w}x${image.h}, expected ${def.w}x${def.h}`);
-    return { key: def.key, image };
-  });
+  return buildAllManifestFrames();
 }
 
 /** @returns {{name:string,image:object,json:object}[]} the three packed pages. */
