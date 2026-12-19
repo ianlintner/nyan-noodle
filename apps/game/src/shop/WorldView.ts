@@ -139,9 +139,25 @@ export class WorldView {
       }
     }
     for (const x of [-TILE_SIZE * 3, -TILE_SIZE, worldW + TILE_SIZE, worldW + TILE_SIZE * 3]) {
-      add('furniture/noren', x, 4, 1.5, 0.95);
-      add('furniture/lantern', x + 4, 40, 1.5, 0.95);
-      add('furniture/lantern', x + 4, 82, 1.5, 0.95);
+      // Frame the entrance at native scale: 1.5x made the noren and lanterns bulbous.
+      add('furniture/noren', x, 4, 1, 0.95);
+      for (const y of [40, 82]) {
+        // A low-alpha warm halo behind each lantern adds depth without blurring pixels.
+        const src = this.scene.textures.getFrame(ATLAS_KEY, 'furniture/lantern');
+        const glow = this.scene.add
+          .ellipse(
+            x + 4 + src.width / 2,
+            y + src.height / 2,
+            src.width + 8,
+            src.height + 8,
+            0xd9a441,
+            0.1,
+          )
+          .setDepth(-1901);
+        this.register(glow);
+        this.backdrop.push(glow);
+        add('furniture/lantern', x + 4, y, 1, 0.95);
+      }
     }
   }
 

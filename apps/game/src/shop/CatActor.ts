@@ -9,6 +9,8 @@ const WALK_SPEED = 48;
 const FEET_OFFSET = 2;
 /** Lowers a seated cat so its legs tuck behind the stool top. */
 const SIT_DROP = 3;
+/** Feet-contact shadow sits this far below the feet line so its lower half shows. */
+const SHADOW_DROP = 2;
 
 export const COAT_FRAMES = ['tabby', 'grey', 'black', 'white'] as const;
 export type CoatFrame = (typeof COAT_FRAMES)[number];
@@ -58,6 +60,8 @@ export function cellFeetY(ty: number): number {
 export class CatActor {
   readonly sprite: Phaser.GameObjects.Sprite;
   private readonly overlay: Phaser.GameObjects.Sprite | null;
+  /** Soft feet-contact shadow; always rendered just under the cat sprite. */
+  private readonly shadow: Phaser.GameObjects.Ellipse;
   private waypoints: Cell[] = [];
   private dir: Dir = 'down';
   private seated = false;
@@ -78,6 +82,9 @@ export class CatActor {
     const y = cellFeetY(cell.ty);
     this.fx = x;
     this.fy = y;
+    // 14x5px stays tight to the cat's paws; +2 puts the lower half below the sprite.
+    this.shadow = scene.add.ellipse(x, y + SHADOW_DROP, 14, 5, 0x1c120d, 0.32);
+    register(this.shadow);
     this.sprite = scene.add.sprite(x, y, ATLAS_KEY).setOrigin(0.5, 1);
     register(this.sprite);
     this.overlay = accessory ? scene.add.sprite(x, y, ATLAS_KEY).setOrigin(0.5, 1) : null;
@@ -114,6 +121,7 @@ export class CatActor {
     this.onArrive = done ?? null;
     // Drop the seated render offset immediately so the sprite is back on its feet line.
     this.sprite.setPosition(this.fx, this.fy);
+    this.shadow.setPosition(this.fx, this.fy + SHADOW_DROP);
     if (this.waypoints.length === 0) this.finish();
     this.refresh();
   }
@@ -131,6 +139,7 @@ export class CatActor {
     this.fx = cellCenterX(cell.tx);
     this.fy = cellFeetY(cell.ty);
     this.sprite.setPosition(this.fx, this.fy + SIT_DROP);
+    this.shadow.setPosition(this.fx, this.fy + SHADOW_DROP);
     this.refresh();
     this.syncDepth(1);
   }
@@ -169,6 +178,7 @@ export class CatActor {
     // Whole-pixel render positions keep the pixel grid crisp; the true position stays in
     // fx/fy so sub-pixel movement accumulates instead of being rounded away each frame.
     this.sprite.setPosition(Math.round(this.fx), Math.round(this.fy));
+    this.shadow.setPosition(Math.round(this.fx), Math.round(this.fy) + SHADOW_DROP);
     this.syncDepth();
     if (this.waypoints.length === 0) this.finish();
   }
@@ -176,6 +186,7 @@ export class CatActor {
   destroy(): void {
     this.sprite.destroy();
     this.overlay?.destroy();
+    this.shadow.destroy();
   }
 
   private finish(): void {
@@ -201,6 +212,7 @@ export class CatActor {
     const ty = Math.floor((this.fy + FEET_OFFSET - 1) / TILE_SIZE);
     const depth = (ty + 1) * TILE_SIZE + 0.5 + bias;
     this.sprite.setDepth(depth);
+    this.shadow.setDepth(depth - 0.05);
     this.overlay?.setPosition(this.sprite.x, this.sprite.y).setDepth(depth + 0.05);
   }
 }

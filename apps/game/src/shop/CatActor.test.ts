@@ -3,10 +3,11 @@ import { CatActor } from './CatActor';
 import type { Cell } from './layout';
 
 /** Minimal stand-in for a Phaser sprite: records render position and depth. */
-class SpriteMock {
+class ShapeMock {
   x = 0;
   y = 0;
   depth = 0;
+  destroyed = false;
   anims = { timeScale: 1 };
   setPosition(x: number, y: number): this {
     this.x = x;
@@ -23,10 +24,20 @@ class SpriteMock {
   play(): this {
     return this;
   }
-  destroy(): void {}
+  destroy(): void {
+    this.destroyed = true;
+  }
 }
 
-const scene = { add: { sprite: () => new SpriteMock() } } as never;
+class SpriteMock extends ShapeMock {}
+
+const shadow = new ShapeMock();
+const scene = {
+  add: {
+    sprite: () => new SpriteMock(),
+    ellipse: () => shadow,
+  },
+} as never;
 const noRegister = (): void => {};
 
 function actorAt(cell: Cell): CatActor {
@@ -45,6 +56,43 @@ describe('CatActor.cell', () => {
   it('reports the feet cell while walking', () => {
     const actor = actorAt({ tx: 0, ty: 0 });
     expect(actor.cell).toEqual({ tx: 0, ty: 0 });
+  });
+});
+
+describe('CatActor contact shadow', () => {
+  it('is registered, follows the feet while walking or sitting, and sits below the sprite', () => {
+    const registered: unknown[] = [];
+    const localShadow = new ShapeMock();
+    const localScene = {
+      add: {
+        sprite: () => new SpriteMock(),
+        ellipse: () => localShadow,
+      },
+    } as never;
+    const actor = new CatActor(localScene, 'tabby', null, { tx: 1, ty: 2 }, (o) =>
+      registered.push(o),
+    );
+    expect(registered).toContain(localShadow);
+    expect(localShadow.x).toBe(actor.sprite.x);
+    expect(localShadow.y).toBe(actor.sprite.y + 2);
+    expect(localShadow.depth).toBe(actor.sprite.depth - 0.05);
+
+    actor.walkTo([
+      { tx: 1, ty: 2 },
+      { tx: 2, ty: 2 },
+    ]);
+    actor.update(100);
+    expect(localShadow.x).toBe(actor.sprite.x);
+    expect(localShadow.y).toBe(actor.sprite.y + 2);
+    expect(localShadow.depth).toBe(actor.sprite.depth - 0.05);
+
+    actor.sit({ tx: 2, ty: 2 }, 'down');
+    expect(localShadow.x).toBe(actor.sprite.x);
+    expect(localShadow.y).toBe((actor.cell.ty + 1) * 16 - 2 + 2);
+    expect(localShadow.depth).toBe(actor.sprite.depth - 0.05);
+
+    actor.destroy();
+    expect(localShadow.destroyed).toBe(true);
   });
 });
 
