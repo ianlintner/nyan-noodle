@@ -297,6 +297,17 @@ test('Kitchen: bowl art, topping labels and hints follow the active order', asyn
   expect(assembly.bowlFrame).toMatch(/^food\/bowl_(shoyu|miso|tonkotsu|spicy|empty)$/);
   expect(assembly.toppingLabels.length).toBe(required.length);
   for (const label of assembly.toppingLabels) expect(label).toMatch(/^[A-Z][a-z]+$/);
+  for (let i = 0; i < required.length; i++) {
+    await page.evaluate(
+      (n) =>
+        (
+          window as unknown as W & {
+            __nyanService: { addToppingByIndex(i: number): void };
+          }
+        ).__nyanService!.addToppingByIndex(n),
+      i,
+    );
+  }
   await page.evaluate(() =>
     (window as unknown as W & { __nyanService: { serve(): void } }).__nyanService!.serve(),
   );
