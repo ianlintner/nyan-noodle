@@ -25,7 +25,8 @@ const atlases = buildAtlases();
 describe('v2 atlas manifest', () => {
   it('lists exactly the shared table with animation counts', () => {
     expect(ANIMATIONS).toEqual({ idle: 4, walk: 6, sit: 3, slurp: 6, happy: 4, sleepy: 4 });
-    expect(FRAMES).toHaveLength(134);
+    expect(FRAMES).toHaveLength(134 + 4 + 11 + 4 + 2);
+    expect(FRAMES).toHaveLength(155);
     expect(FRAMES.slice(0, 26).map((f) => f.key)).toEqual([
       ...[
         'cat/tabby/idle_0',
@@ -121,6 +122,51 @@ describe('v2 atlas build', () => {
       expect(alpha(f.x - 2, y), `left ${y}`).toBe(255);
     for (const y of [f.y - 2, f.y - 1, f.y, f.y + 31, f.y + 32, f.y + 33])
       expect(alpha(f.x + 33, y), `right ${y}`).toBe(255);
+  });
+
+  it('extrudes every tile and backdrop frame by 2 px on every edge', () => {
+    const world = pages.find((p) => p.name === 'world-0');
+    const sources = new Map(buildFrames().map((f) => [f.key, f.image]));
+    const defs = FRAMES.filter((d) => d.category === 'tile' || d.category === 'backdrop');
+    expect(defs.length).toBeGreaterThan(10);
+    for (const def of defs) {
+      const { x, y, w, h } = world.json.frames[def.key].frame;
+      const image = sources.get(def.key);
+      const pixel = (px, py) => [
+        ...world.image.rgba.slice((py * world.image.w + px) * 4, (py * world.image.w + px) * 4 + 4),
+      ];
+      const at = (sx, sy) => {
+        const i =
+          (Math.max(0, Math.min(image.h - 1, sy)) * image.w +
+            Math.max(0, Math.min(image.w - 1, sx))) *
+          4;
+        return [...image.rgba.slice(i, i + 4)];
+      };
+      for (let dx = 0; dx < w; dx++) {
+        expect(pixel(x + dx, y - 2), `${def.key}: top ${dx}`).toEqual(at(dx, 0));
+        expect(pixel(x + dx, y - 1), `${def.key}: top ${dx}`).toEqual(at(dx, 0));
+        expect(pixel(x + dx, y + h), `${def.key}: bottom ${dx}`).toEqual(at(dx, image.h - 1));
+        expect(pixel(x + dx, y + h + 1), `${def.key}: bottom ${dx}`).toEqual(at(dx, image.h - 1));
+      }
+      for (let dy = 0; dy < h; dy++) {
+        expect(pixel(x - 2, y + dy), `${def.key}: left ${dy}`).toEqual(at(0, dy));
+        expect(pixel(x - 1, y + dy), `${def.key}: left ${dy}`).toEqual(at(0, dy));
+        expect(pixel(x + w, y + dy), `${def.key}: right ${dy}`).toEqual(at(image.w - 1, dy));
+        expect(pixel(x + w + 1, y + dy), `${def.key}: right ${dy}`).toEqual(at(image.w - 1, dy));
+      }
+    }
+  });
+
+  it('repeats every alley backdrop seamlessly across the horizontal seam', () => {
+    const sources = new Map(buildFrames().map((f) => [f.key, f.image]));
+    for (const def of FRAMES.filter((d) => d.category === 'backdrop')) {
+      const { w, h, rgba } = sources.get(def.key);
+      for (let y = 0; y < h; y++) {
+        const left = [...rgba.slice(y * w * 4, y * w * 4 + 4)];
+        const right = [...rgba.slice((y * w + w - 1) * 4, (y * w + w - 1) * 4 + 4)];
+        expect(left, `${def.key}: row ${y}`).toEqual(right);
+      }
+    }
   });
 
   it('keeps untrimmed JSON frame rects at source size', () => {

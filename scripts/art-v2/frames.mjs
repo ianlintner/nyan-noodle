@@ -8,6 +8,10 @@ import { accessoryFrames } from './rig/accessories.mjs';
 import { portraitFrames } from './rig/portraits.mjs';
 import { bowlFrames } from './pieces/bowl.mjs';
 import { cartFrames } from './pieces/cartCorner.mjs';
+import { cartTrimFrames } from './pieces/cartTiles.mjs';
+import { cartPropFrames } from './pieces/cartProps.mjs';
+import { alleyBackdropFrames } from './pieces/alleyBackdrop.mjs';
+import { weatherFrames } from './pieces/weather.mjs';
 
 /** @returns {{key:string,image:{w:number,h:number,rgba:Uint8Array}}[]} in manifest order. */
 export function buildAllManifestFrames(defs = FRAMES) {
@@ -16,6 +20,10 @@ export function buildAllManifestFrames(defs = FRAMES) {
       ...tabbyFrames(),
       ...bowlFrames(),
       ...cartFrames(),
+      ...cartTrimFrames(),
+      ...cartPropFrames(),
+      ...alleyBackdropFrames(),
+      ...weatherFrames(),
       ...coatFrames(),
       ...expressionFrames(),
       ...accessoryFrames(),
