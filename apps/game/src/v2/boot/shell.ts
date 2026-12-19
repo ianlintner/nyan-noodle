@@ -5,6 +5,8 @@ import { computeViewport, type Insets, type ViewportModel } from './viewport';
 import { WorldScene } from '../world/WorldScene';
 import { UiScene } from '../ui/UiScene';
 import { installAuditHook, syncAuditViewport } from '../ui/audit';
+import { KitGalleryScene } from '../ui/kit/KitGalleryScene';
+import { isReducedMotion } from '../ui/kit/motion';
 
 type V2Hook = {
   sceneStarts: number;
@@ -91,20 +93,25 @@ export function bootV2(): void {
   const probe = makeProbe();
   const safe = readSafeInsets(probe);
   let vp = makeViewport(flags, safe);
-  installAuditHook(
-    () =>
-      readV2Flags().reducedMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-  );
+  installAuditHook(() => isReducedMotion((q) => window.matchMedia(q), flags));
   syncAuditViewport(vp);
+  // Debug hooks: in kit mode there is no world/ui scene, so fall back to the
+  // camera of whichever scene is actually active.
+  const mainCamera = () =>
+    (game.scene.getScene('world') ?? game.scene.getScenes(true)[0])?.cameras.main ?? {
+      zoom: 1,
+      scrollX: 0,
+      scrollY: 0,
+    };
   const hook: V2Hook = {
     sceneStarts: 0,
-    cameraZoom: () => game.scene.getScene('world').cameras.main.zoom,
+    cameraZoom: () => mainCamera().zoom,
     cameraScroll: () => {
-      const cam = game.scene.getScene('world').cameras.main;
+      const cam = mainCamera();
       return { x: cam.scrollX, y: cam.scrollY };
     },
     uiCamera: () => {
-      const cam = game.scene.getScene('ui').cameras.main;
+      const cam = game.scene.getScene('ui')?.cameras.main ?? mainCamera();
       return {
         zoom: cam.zoom,
         scrollX: cam.scrollX,
@@ -116,6 +123,7 @@ export function bootV2(): void {
   };
   (window as unknown as { __nyanV2: V2Hook }).__nyanV2 = hook;
 
+  const scenes = flags.scene === 'kit' ? [KitGalleryScene] : [WorldScene, UiScene];
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: 'game',
@@ -126,7 +134,7 @@ export function bootV2(): void {
     roundPixels: true,
     antialias: false,
     scale: { mode: Phaser.Scale.NONE, zoom: 1 / vp.effDpr },
-    scene: [WorldScene, UiScene],
+    scene: scenes,
   });
   game.registry.set('v2Viewport', vp);
   game.registry.set('v2Flags', flags);
