@@ -56,6 +56,9 @@ export class PauseOverlayScene extends Phaser.Scene {
     this.canClose = !this.escKey?.isDown;
     keyboard?.on('keyup-ESC', this.armEscape, this);
     keyboard?.on('keydown-ESC', this.onEscape, this);
+    // If the opening keyup landed before this scene's listeners existed, `isDown` can be
+    // stale. Never leave ESC permanently disarmed: after a short grace period it works.
+    this.time.delayedCall(250, this.armEscape, [], this);
     this.events.once('shutdown', () => {
       keyboard?.off('keyup-ESC', this.armEscape, this);
       keyboard?.off('keydown-ESC', this.onEscape, this);
@@ -78,16 +81,18 @@ export class PauseOverlayScene extends Phaser.Scene {
     this.canClose = true;
   }
 
-  private onEscape(): void {
+  private onEscape(event?: KeyboardEvent): void {
+    // Key auto-repeat must not dismiss the overlay on the opening press.
+    if (event?.repeat) return;
     if (this.canClose) this.close();
   }
 
   /** Resume the target and stop this overlay; safe to call more than once. */
-  close(): void {
+  close(resumeTarget = true): void {
     if (this.closing) return;
     this.closing = true;
     const target = this.targetKey ? this.scene.get(this.targetKey) : null;
-    if (target && this.scene.isPaused(this.targetKey)) {
+    if (resumeTarget && target && this.scene.isPaused(this.targetKey)) {
       this.scene.resume(this.targetKey);
     }
     this.onResume?.();
@@ -142,18 +147,23 @@ export function createPauseOverlay(
     opening = false;
   }
 
-  function close(): void {
+  function close(resumeTarget = true): void {
     if (!active) return;
     active = false;
     const shown = overlay();
     if (shown) {
-      shown.close();
-    } else if (scene.scene.isPaused()) {
+      shown.close(resumeTarget);
+    } else if (resumeTarget && scene.scene.isPaused()) {
       scene.scene.resume();
     }
   }
 
-  const onShutdown = (): void => destroy();
+  const onShutdown = (): void => {
+    // The target is already shutting down: stop the overlay without resuming it.
+    if (active) close(false);
+    key?.off('down', onKey);
+    scene.events.off('shutdown', onShutdown);
+  };
   scene.events.once('shutdown', onShutdown);
 
   function destroy(): void {

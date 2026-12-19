@@ -64,9 +64,6 @@ test('clicking a waiting cat on the canvas greets it and raises its patience', a
     const i = (window as unknown as W).__nyanShop!.interact();
     return !!i && i.cats.length > 0;
   });
-  const before = await look(page);
-  const cat = before.cats[0]!;
-  const budget = before.greetsLeft;
   const patienceOf = (id: number): Promise<number> =>
     page.evaluate(
       (cid) =>
@@ -74,11 +71,26 @@ test('clicking a waiting cat on the canvas greets it and raises its patience', a
           .patienceBeats,
       id,
     );
-  const start = await patienceOf(cat.id);
-  // The cat keeps walking up the queue, so re-read its spot right before the click.
-  const now = (await look(page)).cats.find((c) => c.id === cat.id)!;
-  await page.mouse.click(now.x, now.y);
-  await expect.poll(() => patienceOf(cat.id)).toBeGreaterThan(start);
+  const budget = (await look(page)).greetsLeft;
+  // Cats keep moving up the queue and may leave between reads; retry on a fresh cat.
+  let greeted: { id: number; start: number } | null = null;
+  for (let attempt = 0; attempt < 6 && !greeted; attempt++) {
+    const current = await look(page);
+    const cat = current.cats[0];
+    if (!cat) {
+      await page.waitForTimeout(150);
+      continue;
+    }
+    const start = await patienceOf(cat.id);
+    const now = (await look(page)).cats.find((c) => c.id === cat.id);
+    if (!now) continue;
+    // debug() already returns page-space coordinates (worldScreenPoint).
+    await page.mouse.click(now.x, now.y);
+    if ((await look(page)).greetsLeft < budget) greeted = { id: cat.id, start };
+    else await page.waitForTimeout(150);
+  }
+  expect(greeted).not.toBeNull();
+  await expect.poll(() => patienceOf(greeted!.id)).toBeGreaterThan(greeted!.start);
   expect((await look(page)).greetsLeft).toBe(budget - 1);
   await page.screenshot({ path: 'docs/playable/service-greet.png' });
   expect(errors).toEqual([]);

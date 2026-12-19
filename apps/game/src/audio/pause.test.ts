@@ -143,6 +143,7 @@ function openOverlay(data: Record<string, unknown>): void {
     input: { keyboard },
     events: new Emitter(),
     add: { rectangle: () => ({ setOrigin: () => ({ setInteractive: () => ({}) }) }) },
+    time: { delayedCall: vi.fn() },
     scene: {
       get: (key: string) => (key === 'ShopScene' ? target.scene : null),
       isPaused: () => (target!.scene as { paused: boolean }).paused,
@@ -156,6 +157,14 @@ function openOverlay(data: Record<string, unknown>): void {
 }
 
 const onChange = vi.fn((_s: AudioSettings) => undefined);
+
+/** Real key press: down then up, so a fresh overlay has no held ESC to ignore. */
+function keyUpAndDown(): void {
+  keyboard.isDown = true;
+  keyboard.events.emit('down');
+  keyboard.isDown = false;
+  keyboard.events.emit('keyup-ESC');
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -199,6 +208,22 @@ describe('classic pause overlay', () => {
     ).toHaveBeenCalledOnce();
   });
 
+  it('key repeat and delayed fallback never leave ESC disarmed', () => {
+    const pause = createPauseOverlay(target as unknown as Phaser.Scene, onChange);
+    pause.toggle();
+    keyboard.isDown = true;
+    openOverlay(launchData!);
+    keyboard.events.emit('keydown-ESC', { repeat: true });
+    expect((target.scene as { paused: boolean }).paused).toBe(true);
+    // A delayed fallback covers an opening keyup that arrived before the overlay listener.
+    const delayed = (overlay.time as unknown as { delayedCall: ReturnType<typeof vi.fn> })
+      .delayedCall.mock.calls[0] as unknown as [number, () => void, unknown[], unknown] | undefined;
+    expect(delayed?.[0]).toBe(250);
+    delayed?.[1].call(overlay);
+    keyboard.events.emit('keydown-ESC', { repeat: false });
+    expect((target.scene as { paused: boolean }).paused).toBe(false);
+  });
+
   it('Resume button and overlay.toggle() both resume a paused target', () => {
     const pause = createPauseOverlay(target as unknown as Phaser.Scene, onChange);
     pause.toggle();
@@ -230,12 +255,16 @@ describe('classic pause overlay', () => {
     expect((target.scene as { paused: boolean }).paused).toBe(false);
   });
 
-  it('shutdown while paused tears the overlay down', () => {
+  it('shutdown while paused stops the overlay without resuming the dying target', () => {
     const pause = createPauseOverlay(target as unknown as Phaser.Scene, onChange);
     pause.toggle();
     openOverlay(launchData!);
     (target.events as Emitter).emit('shutdown');
-    expect((target.scene as { paused: boolean }).paused).toBe(false);
     expect(pause.active).toBe(false);
+    expect(
+      (overlay.scene as unknown as { stop: ReturnType<typeof vi.fn> }).stop,
+    ).toHaveBeenCalled();
+    keyUpAndDown();
+    expect((target.scene as { launch: ReturnType<typeof vi.fn> }).launch).toHaveBeenCalledOnce();
   });
 });
