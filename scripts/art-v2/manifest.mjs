@@ -122,5 +122,27 @@ for (let i = 0; i < 4; i++)
 frames.push({ key: 'fx/rain_drop', category: 'fx', w: 8, h: 16, pivot: null });
 frames.push({ key: 'fx/petal_0', category: 'fx', w: 8, h: 8, pivot: null });
 
+// NN-A1.3 appended rows: 4 vessels, 11 counter/table bowls & toppings, 8 icons.
+for (const i of [0, 1, 2])
+  frames.push({ key: `food/vessel_pot_${i}`, category: 'food', w: 64, h: 64, pivot: null });
+frames.push({ key: 'food/vessel_basket', category: 'food', w: 64, h: 64, pivot: null });
+for (const id of ['shoyu_counter', 'miso_counter'])
+  frames.push({ key: `food/bowl_${id}`, category: 'food', w: 64, h: 64, pivot: null });
+for (const id of ['empty_table', 'shoyu_table', 'miso_table'])
+  frames.push({ key: `food/bowl_${id}`, category: 'food', w: 24, h: 20, pivot: null });
+for (const id of ['chashu', 'egg', 'nori', 'scallion', 'menma', 'corn'])
+  frames.push({ key: `food/top_${id}`, category: 'food', w: 48, h: 48, pivot: null });
+for (const id of [
+  'noodles',
+  'broth_shoyu',
+  'broth_miso',
+  'broth_tonkotsu',
+  'chashu',
+  'egg',
+  'nori',
+  'scallion',
+])
+  frames.push({ key: `icon/ing_${id}`, category: 'icon', w: 32, h: 32, pivot: null });
+
 /** @type {{ key: string, category: string, w: number, h: number, pivot: {x:number,y:number}|null }[]} */
 export const FRAMES = frames;
