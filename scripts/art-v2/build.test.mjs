@@ -24,20 +24,55 @@ const atlases = buildAtlases();
 
 describe('v2 atlas manifest', () => {
   it('lists exactly the shared table with animation counts', () => {
-    expect(ANIMATIONS).toEqual({ idle: 4, walk: 6, slurp: 6 });
-    expect(FRAMES).toHaveLength(26);
+    expect(ANIMATIONS).toEqual({ idle: 4, walk: 6, sit: 3, slurp: 6, happy: 4, sleepy: 4 });
+    expect(FRAMES).toHaveLength(134);
+    expect(FRAMES.slice(0, 26).map((f) => f.key)).toEqual([
+      ...[
+        'cat/tabby/idle_0',
+        'cat/tabby/idle_1',
+        'cat/tabby/idle_2',
+        'cat/tabby/idle_3',
+        'cat/tabby/walk_0',
+        'cat/tabby/walk_1',
+        'cat/tabby/walk_2',
+        'cat/tabby/walk_3',
+        'cat/tabby/walk_4',
+        'cat/tabby/walk_5',
+        'cat/tabby/slurp_0',
+        'cat/tabby/slurp_1',
+        'cat/tabby/slurp_2',
+        'cat/tabby/slurp_3',
+        'cat/tabby/slurp_4',
+        'cat/tabby/slurp_5',
+      ],
+      'tile/cart_floor_0',
+      'tile/cart_floor_1',
+      'tile/cart_floor_2',
+      'tile/cart_floor_3',
+      'tile/cart_wall_0',
+      'tile/cart_wall_1',
+      'prop/lantern_bracket',
+      'fx/shadow_small',
+      'food/bowl_tonkotsu_counter',
+      'food/bowl_tonkotsu_table',
+    ]);
     expect(Object.keys(CATEGORIES)).toEqual([
       'cat',
+      'catOverlay',
+      'catAccessory',
+      'portrait',
       'tile',
       'prop',
       'fx',
       'backdrop',
       'food',
       'icon',
+      'ui',
     ]);
     expect(CATEGORIES.cat.trimmed).toBe(true);
+    expect(CATEGORIES.catAccessory.trimmed).toBe(true);
     for (const [key, c] of Object.entries(CATEGORIES))
-      if (key !== 'cat') expect(c.trimmed).toBe(false);
+      if (key !== 'cat' && key !== 'catAccessory') expect(c.trimmed).toBe(false);
   });
 });
 
