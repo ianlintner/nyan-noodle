@@ -159,6 +159,12 @@ const SLICE_SIZES = [
 ];
 for (const [id, w, h] of SLICE_SIZES)
   frames.push({ key: `ui/${id}`, category: 'ui', w, h, pivot: null });
+// NN-A1.4 UI icons. These `icon/*` frame names intentionally re-use the G2
+// meta icon spellings (`icon/coin`, `icon/heart`, `icon/star`, `icon/flame`,
+// `icon/cross`). They live in a DIFFERENT atlas (`ui-food-0` here vs the
+// classic shared atlas in apps/game/src/meta/ui.ts), never in the same
+// TextureManager, so the overlap is a naming convention, not a collision. The
+// v2 food icons live under the `icon/ing_*` prefix and never intersect this set.
 for (const id of [
   'coin',
   'star',

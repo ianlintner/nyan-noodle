@@ -107,11 +107,52 @@ export class KitGalleryScene extends Phaser.Scene {
       clicks: () => this.clicks,
       pill: () => this.kitA?.pill,
       visualSize: () => this.kitA?.primary.visualSize() ?? { displayW: 0, displayH: 0 },
-      textures: () => ({
-        loadedAtlas: this.textures.exists('ui-food-0'),
-        primaryKey: this.kitA?.primary.hitTarget.texture.key ?? '',
-        primaryFrame: this.kitA?.primary.hitTarget.frame.name ?? '',
-      }),
+      textures: () => {
+        type Slice = { texture?: { key: string }; frame?: { name: string } } | undefined;
+        type Box = { list?: readonly unknown[]; container?: Box };
+        const slice = (o: unknown) => {
+          const s = o as Slice | undefined;
+          return s && s.texture && s.frame ? { key: s.texture.key, frame: s.frame.name } : null;
+        };
+        const child = (c: Box | undefined) => slice(c?.list?.[0]);
+        const has = (frame: string) => this.textures.get('ui-food-0')?.has(frame) ?? false;
+        return {
+          loadedAtlas: this.textures.exists('ui-food-0'),
+          primary: slice(this.kitA?.primary.hitTarget),
+          tool: slice(this.kitA?.tool.hitTarget),
+          pill: slice((this.kitA?.pill as unknown as { hitTarget?: unknown }).hitTarget),
+          card: child((this.kitA?.card as unknown as Box)?.container),
+          toast: child((this.kitA?.toast as unknown as Box)?.container),
+          bubble: child((this.kitA?.bubble as unknown as Box)?.container),
+          sheet: slice(this.sheet?.bg),
+          modal: child(this.modal?.container),
+          tray: child(this.kitB?.tray.container),
+          tabs: slice(this.kitB?.tabs.tabs[0]?.hitTarget),
+          stamp: child((this.kitB?.stamp as unknown as Box)?.container),
+          iconFrames: [
+            'icon/coin',
+            'icon/star',
+            'icon/heart',
+            'icon/clock',
+            'icon/flame',
+            'icon/flow_ember',
+            'icon/gear',
+            'icon/fullscreen',
+            'icon/sound_on',
+            'icon/sound_off',
+            'icon/check',
+            'icon/cross',
+            'icon/plus',
+            'icon/book_album',
+            'icon/blueprint',
+            'icon/register',
+            'icon/door_noren',
+            'icon/sun',
+          ].filter(has),
+          stampFrames: ['ui/stamp_purrfect', 'ui/stamp_sold_out', 'ui/stamp_goal_met'].filter(has),
+          crest: has('ui/crest_title'),
+        };
+      },
       // G1.6 live state for the gesture/lint e2e.
       tab: () => this.tab,
       sheetOpen: () => this.sheetOpen,
