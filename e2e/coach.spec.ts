@@ -13,7 +13,10 @@ interface Snapshot {
   calloutBounds: { id: string; x: number; y: number; w: number; h: number } | null;
 }
 interface W {
-  __nyan?: { registry: { get(key: string): unknown } };
+  __nyan?: {
+    registry: { get(key: string): unknown };
+    scene: { getScenes(activeOnly: boolean): PhaserScene[] };
+  };
   __nyanTitle?: { newGame(): void; continueGame(): Promise<void> };
   __nyanPrep?: { openShop(): void };
   __nyanService?: { openDoors(): void };
@@ -21,6 +24,33 @@ interface W {
   __nyanReport?: { upgrades(): void };
   __nyanSession?: { state: { lastReport?: { day: number } | null } };
   __nyanCoach?: { snapshot(): Snapshot; flush(): Promise<void>; reset(): Promise<void> };
+}
+
+/** Live Phaser display-list boxes read from the browser, not from a debug constant. */
+interface PhaserScene {
+  scene: { key: string };
+  children: {
+    list: {
+      type: string;
+      name: string;
+      depth: number;
+      text?: string;
+      x?: number;
+      y?: number;
+      width?: number;
+      height?: number;
+      list?: { text?: string }[];
+      getBounds?(): { x: number; y: number; width: number; height: number };
+    }[];
+  };
+}
+interface UiBox {
+  type: string;
+  label: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 test.use({ viewport: { width: 1280, height: 720 } });
@@ -157,8 +187,64 @@ test('? opens help on Prep, Kitchen, Shop, Report, Upgrades and Build', async ({
   expect(errors).toEqual([]);
 });
 
-test('callout banners clear scene headers, order strips and HUD bars', async ({ page }) => {
-  test.setTimeout(120_000);
+/**
+ * Read the actual boxes of the scene's live UI objects from Phaser's display list.
+ * Overlay objects (depth >= 900, where the coach banner lives) are excluded, so the
+ * result is independent of CALLOUT's constants. Text and button containers cover
+ * every header, order strip, panel line and footer control that must stay clear.
+ */
+const siblingBoxes = (page: Page): Promise<UiBox[]> =>
+  page.evaluate(() => {
+    const scenes = (window as unknown as W).__nyan!.scene.getScenes(true);
+    const boxes: UiBox[] = [];
+    for (const s of scenes) {
+      for (const o of s.children.list) {
+        if ((o.depth ?? 0) >= 900) continue;
+        if (o.type !== 'Text' && o.type !== 'Container') continue;
+        let b: { x: number; y: number; width: number; height: number } | null = null;
+        // Container.getBounds() in Phaser 4 can return only the first child's
+        // text, not the button face. Prefer the explicit face size when present.
+        if (o.type === 'Container' && o.width && o.height) {
+          b = {
+            x: o.x ?? 0,
+            y: o.y ?? 0,
+            width: o.width,
+            height: o.height,
+          };
+        } else if (typeof o.getBounds === 'function') {
+          try {
+            b = o.getBounds();
+          } catch {
+            /* a graphics-backed container may have no bounds */
+          }
+        }
+        if (!b || b.width <= 0 || b.height <= 0) continue;
+        boxes.push({
+          type: o.type,
+          label: o.text || o.list?.[1]?.text || o.name || '',
+          x: b.x,
+          y: b.y,
+          w: b.width,
+          h: b.height,
+        });
+      }
+    }
+    return boxes;
+  });
+
+/** Intersection area in native coordinates; zero means the two boxes are clear. */
+const overlap = (
+  a: { id: string; x: number; y: number; w: number; h: number } | null,
+  b: UiBox,
+): number => {
+  if (!a) return 0;
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  return w > 0 && h > 0 ? w * h : 0;
+};
+
+test('callout banners clear real scene UI boxes in landscape and portrait', async ({ page }) => {
+  test.setTimeout(180_000);
   await page.goto('/');
   await flag(page, 'titleReady');
   await page.evaluate(async () => {
@@ -166,33 +252,37 @@ test('callout banners clear scene headers, order strips and HUD bars', async ({ 
   });
   await page.evaluate(() => (window as unknown as W).__nyanTitle!.newGame());
   await flag(page, 'prepReady');
-  await expect.poll(() => snapshot(page)).toMatchObject({ open: 'callout', id: 'prep' });
-  const bounds = async (id: string, minY: number, maxBottom: number, minX: number) => {
+
+  /** Assert against live sibling boxes, and that the banner is actually visible. */
+  const clear = async (id: string) => {
+    await expect.poll(() => snapshot(page)).toMatchObject({ open: 'callout', id });
     const snap = await snapshot(page);
-    expect(snap.open).toBe('callout');
-    expect(snap.calloutBounds, `${id} callout bounds`).not.toBeNull();
-    const r = snap.calloutBounds!;
-    expect(r.id).toBe(id);
-    expect(r.y, `${id} callout overlaps the header`).toBeGreaterThanOrEqual(minY);
-    expect(r.y + r.h, `${id} callout overlaps the bottom controls`).toBeLessThanOrEqual(maxBottom);
-    expect(r.x, `${id} callout overlaps the "?" button`).toBeGreaterThanOrEqual(minX);
+    const r = snap.calloutBounds;
+    expect(r, `${id} callout bounds`).not.toBeNull();
+    expect(r!.id).toBe(id);
+    expect(r!.w).toBeGreaterThan(0);
+    expect(r!.h).toBeGreaterThan(0);
+    const boxes = await siblingBoxes(page);
+    // Empty text objects (message lines, measurement anchors) are not UI panels.
+    const collisions = boxes.filter((b) => b.label.trim() !== '' && overlap(r, b) > 0);
+    expect(
+      collisions,
+      `${id} callout ${JSON.stringify(r)} overlaps: ${JSON.stringify(collisions)}`,
+    ).toEqual([]);
+    return r!;
   };
-  // Prep goals panel ends at y226 and the footer buttons start at y244.
-  await bounds('prep', 222, 244, 100);
+
+  await clear('prep');
   await clickNative(page, 240, 180);
 
   await page.evaluate(() => (window as unknown as W).__nyanPrep!.openShop());
   await flag(page, 'serviceReady');
-  await expect.poll(() => snapshot(page)).toMatchObject({ open: 'callout', id: 'kitchen' });
-  // Kitchen order strip ends at y30 (portrait: y54) and Open doors starts at x354.
-  await bounds('kitchen', 215, 252, 160);
+  await clear('kitchen');
   await clickNative(page, 240, 180);
 
   await page.evaluate(() => (window as unknown as W).__nyanService!.openDoors());
   await flag(page, 'shopInSession');
-  await expect.poll(() => snapshot(page)).toMatchObject({ open: 'callout', id: 'shop' });
-  // Shop's top-left status HUD ends at y70.
-  await bounds('shop', 74, 250, 4);
+  await clear('shop');
   await clickNative(page, 240, 180);
 
   await page.evaluate(() => (window as unknown as W).__nyanShop!.setSpeed(24));
@@ -202,7 +292,73 @@ test('callout banners clear scene headers, order strips and HUD bars', async ({ 
     { timeout: 60_000 },
   );
   await flag(page, 'reportReady');
-  await expect.poll(() => snapshot(page)).toMatchObject({ open: 'callout', id: 'report' });
-  // Report panels end at y196 and the footer buttons start at y244.
-  await bounds('report', 199, 244, 4);
+  await clear('report');
+
+  // Scene-switch consistency: dismissing the callout clears its bounds, and the
+  // report "?" at (4,4) still opens help at (10,10) rather than dismissing.
+  await clickNative(page, 240, 180);
+  await expect.poll(() => snapshot(page)).toMatchObject({ open: null, id: null });
+  expect((await snapshot(page)).calloutBounds).toBeNull();
+  await clickNative(page, 10, 10);
+  await expect.poll(() => snapshot(page)).toMatchObject({ open: 'help', id: 'report' });
+  expect((await snapshot(page)).calloutBounds).toBeNull();
+  await clickNative(page, 240, 180);
+  await expect.poll(() => snapshot(page)).toMatchObject({ open: null, id: null });
+  await page.evaluate(() => (window as unknown as W).__nyanReport!.upgrades());
+  await flag(page, 'upgradesReady');
+  // The upgrade callout was never covered by the old scalar gate; assert it too.
+  await clear('upgrades');
+});
+
+test('build callout clears real UI boxes in build mode', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto('/');
+  await flag(page, 'titleReady');
+  await page.evaluate(async () => {
+    await (window as unknown as W).__nyanCoach!.reset();
+  });
+  const build = await page.context().newPage();
+  await build.goto('/?scene=shop&mode=build');
+  await build.waitForFunction(
+    () => (window as unknown as W).__nyan?.registry.get('shopReady') === true,
+    undefined,
+    { timeout: 40_000 },
+  );
+  await expect
+    .poll(() => build.evaluate(() => (window as unknown as W).__nyanCoach!.snapshot()))
+    .toMatchObject({ open: 'callout', id: 'build' });
+  const snap = await build.evaluate(() => (window as unknown as W).__nyanCoach!.snapshot());
+  const boxes = await siblingBoxes(build);
+  const collisions = boxes.filter(
+    (b) => b.label.trim() !== '' && overlap(snap.calloutBounds, b) > 0,
+  );
+  expect(
+    collisions,
+    `build callout ${JSON.stringify(snap.calloutBounds)} overlaps: ${JSON.stringify(collisions)}`,
+  ).toEqual([]);
+  await build.close();
+});
+
+test('portrait kitchen callout clears real UI boxes at 390x844', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await flag(page, 'titleReady');
+  await page.evaluate(async () => {
+    await (window as unknown as W).__nyanCoach!.reset();
+  });
+  await page.evaluate(() => (window as unknown as W).__nyanTitle!.newGame());
+  await flag(page, 'prepReady');
+  await page.evaluate(() => (window as unknown as W).__nyanPrep!.openShop());
+  await flag(page, 'serviceReady');
+  await expect.poll(() => snapshot(page)).toMatchObject({ open: 'callout', id: 'kitchen' });
+  const r = (await snapshot(page)).calloutBounds!;
+  expect(r).not.toBeNull();
+  const collisions = (await siblingBoxes(page)).filter(
+    (b) => b.label.trim() !== '' && overlap(r, b) > 0,
+  );
+  expect(
+    collisions,
+    `portrait kitchen callout ${JSON.stringify(r)} overlaps: ${JSON.stringify(collisions)}`,
+  ).toEqual([]);
 });

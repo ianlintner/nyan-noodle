@@ -4,8 +4,12 @@ import { createButton, drawPanel, pixelText } from '../theme/hud';
 
 /** `token` identifies the owning overlay so a late hide never clears a newer one. */
 let activeOverlay: { kind: 'callout' | 'help'; id: CoachScene; token: object } | null = null;
-/** Native-space bounds of the visible callout, for the e2e de-overlap gate. */
-let activeCallout: { id: CoachScene; rect: CalloutRect } | null = null;
+/**
+ * Native-space bounds of the visible callout, for the e2e de-overlap gate.
+ * `token` ties the rect to the exact overlay instance: a stale scene's `hide()`
+ * must never clear (or leak) the bounds of a newer scene's banner.
+ */
+let activeCallout: { id: CoachScene; rect: CalloutRect; token: object } | null = null;
 
 /** Exposed for e2e: Phaser text lives on the canvas, not in the DOM. */
 export interface CoachSnapshot {
@@ -223,7 +227,7 @@ const CALLOUT: Record<CoachScene, CalloutRect> = {
   shop: { x: 20, y: 78, w: 320, h: 22 },
   report: { x: 100, y: 208, w: 320, h: 22 },
   upgrades: { x: 100, y: 208, w: 320, h: 22 },
-  build: { x: 100, y: 208, w: 320, h: 22 },
+  build: { x: 20, y: 208, w: 320, h: 22 },
 };
 
 /** Portrait kitchen has a taller touch pad and a lower Open doors button. */
@@ -266,40 +270,40 @@ export function installCoach(
   let overlay: Phaser.GameObjects.GameObject[] = [];
   let open: 'callout' | 'help' | null = null;
   let token: object | null = null;
-  let calloutRect: CalloutRect | null = null;
 
   const hide = (): void => {
     for (const object of overlay) object.destroy();
     overlay = [];
     open = null;
     if (token && activeOverlay?.token === token) activeOverlay = null;
-    if (calloutRect && activeCallout?.id === id && activeCallout.rect === calloutRect) {
-      activeCallout = null;
-    }
+    if (token && activeCallout?.token === token) activeCallout = null;
     token = null;
-    calloutRect = null;
   };
 
   /** Run a draw routine and adopt every object it adds (panel titles included). */
-  const adopt = (kind: 'callout' | 'help', shown: CoachScene, draw: () => void): void => {
+  const adopt = (
+    kind: 'callout' | 'help',
+    shown: CoachScene,
+    draw: (token: object) => void,
+  ): void => {
     hide();
     const before = new Set(scene.children.list);
-    draw();
+    const next = { kind, shown };
+    draw(next);
     overlay = scene.children.list.filter((o) => !before.has(o));
     for (const object of overlay) {
       (object as Layered).setDepth(object.type === 'Graphics' ? 950 : 951);
       options.registerUi?.(object);
     }
     open = kind;
-    token = { kind, shown };
-    activeOverlay = { kind, id: shown, token };
+    token = next;
+    activeOverlay = { kind, id: shown, token: next };
   };
 
   const showCallout = (shown: CoachScene): void =>
-    adopt('callout', shown, () => {
+    adopt('callout', shown, (owner) => {
       const rect = shown === 'kitchen' && isPortrait() ? PORTRAIT_KITCHEN_CALLOUT : CALLOUT[shown];
-      calloutRect = rect;
-      activeCallout = { id: shown, rect };
+      activeCallout = { id: shown, rect, token: owner };
       drawPanel(scene, rect.x, rect.y, rect.w, rect.h);
       pixelText(scene, rect.x + 6, rect.y + Math.max(3, (rect.h - 8) / 2), CONTENT[shown].callout, {
         token: 'ink',
@@ -371,7 +375,14 @@ export function exposeCoachApi(store: CoachStore): void {
           ? CONTENT[activeOverlay.id].callout
           : CONTENT[activeOverlay.id].help.join(' | ')
         : null,
-      calloutBounds: activeCallout ? { id: activeCallout.id, ...activeCallout.rect } : null,
+      // A rect is only meaningful while its own callout overlay is still open; a
+      // later scene's help or a stale shutdown must not advertise an old banner.
+      calloutBounds:
+        activeOverlay?.kind === 'callout' &&
+        activeCallout &&
+        activeOverlay.token === activeCallout.token
+          ? { id: activeCallout.id, ...activeCallout.rect }
+          : null,
     }),
   };
   (window as unknown as { __nyanCoach: typeof api }).__nyanCoach = api;
