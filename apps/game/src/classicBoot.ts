@@ -13,6 +13,7 @@ import { MilestoneScene } from './meta/MilestoneScene';
 import { session } from './meta/session';
 import { audio } from './audio/manager';
 import { loadAudioSettings } from './audio/controller';
+import { PauseOverlayScene } from './audio/pause';
 import { exposeCoachApi } from './meta/coach';
 
 export function bootClassic(): void {
@@ -63,7 +64,12 @@ export function bootClassic(): void {
         milestone: MilestoneScene,
       };
       const start = (firstScene && all[firstScene]) || TitleScene;
-      return [start, ...[BootScene, ShopScene, ServiceScene, ...meta].filter((s) => s !== start)];
+      // The pause overlay is registered but never the start scene; it is launched on demand.
+      return [
+        start,
+        ...[BootScene, ShopScene, ServiceScene, ...meta].filter((s) => s !== start),
+        PauseOverlayScene,
+      ];
     }
 
     const game = new Phaser.Game({

@@ -9,7 +9,10 @@ interface Interact {
   greetsLeft: number;
 }
 interface W {
-  __nyan?: { registry: { get(k: string): unknown } };
+  __nyan?: {
+    registry: { get(k: string): unknown };
+    scene: { isPaused(key: string): boolean };
+  };
   __nyanShop?: {
     interact(): Interact | null;
     plan(): { visits: { customerId: number; patienceBeats: number }[] };
@@ -61,9 +64,6 @@ test('clicking a waiting cat on the canvas greets it and raises its patience', a
     const i = (window as unknown as W).__nyanShop!.interact();
     return !!i && i.cats.length > 0;
   });
-  const before = await look(page);
-  const cat = before.cats[0]!;
-  const budget = before.greetsLeft;
   const patienceOf = (id: number): Promise<number> =>
     page.evaluate(
       (cid) =>
@@ -71,11 +71,26 @@ test('clicking a waiting cat on the canvas greets it and raises its patience', a
           .patienceBeats,
       id,
     );
-  const start = await patienceOf(cat.id);
-  // The cat keeps walking up the queue, so re-read its spot right before the click.
-  const now = (await look(page)).cats.find((c) => c.id === cat.id)!;
-  await page.mouse.click(now.x, now.y);
-  await expect.poll(() => patienceOf(cat.id)).toBeGreaterThan(start);
+  const budget = (await look(page)).greetsLeft;
+  // Cats keep moving up the queue and may leave between reads; retry on a fresh cat.
+  let greeted: { id: number; start: number } | null = null;
+  for (let attempt = 0; attempt < 6 && !greeted; attempt++) {
+    const current = await look(page);
+    const cat = current.cats[0];
+    if (!cat) {
+      await page.waitForTimeout(150);
+      continue;
+    }
+    const start = await patienceOf(cat.id);
+    const now = (await look(page)).cats.find((c) => c.id === cat.id);
+    if (!now) continue;
+    // debug() already returns page-space coordinates (worldScreenPoint).
+    await page.mouse.click(now.x, now.y);
+    if ((await look(page)).greetsLeft < budget) greeted = { id: cat.id, start };
+    else await page.waitForTimeout(150);
+  }
+  expect(greeted).not.toBeNull();
+  await expect.poll(() => patienceOf(greeted!.id)).toBeGreaterThan(greeted!.start);
   expect((await look(page)).greetsLeft).toBe(budget - 1);
   await page.screenshot({ path: 'docs/playable/service-greet.png' });
   expect(errors).toEqual([]);
@@ -108,8 +123,117 @@ test('clicks on the pause overlay do not greet the cat underneath', async ({ pag
   const before = await look(page);
   const budget = before.greetsLeft;
   await page.keyboard.press('Escape');
-  // The overlay pauses the scene but Phaser input still delivers pointer events.
+  // The overlay is an active scene above the paused shop; its backdrop swallows clicks.
   await page.mouse.click(before.cats[0]!.x, before.cats[0]!.y);
   await page.keyboard.press('Escape');
   expect((await look(page)).greetsLeft).toBe(budget);
+});
+
+/** Map a native 480x270 coordinate to the scaled canvas and click it with a real mouse. */
+async function clickNative(page: Page, x: number, y: number): Promise<void> {
+  const box = (await page.locator('canvas').boundingBox())!;
+  const k = box.width / 480;
+  await page.mouse.click(box.x + x * k, box.y + y * k);
+}
+
+const isPaused = (page: Page, key: string): Promise<boolean> =>
+  page.evaluate((sceneKey) => (window as unknown as W).__nyan!.scene.isPaused(sceneKey), key);
+
+function watchErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(msg.text());
+  });
+  return errors;
+}
+
+async function openKitchen(page: Page): Promise<void> {
+  await bypassCoach(page);
+  await page.goto('/?scene=service&seed=2026');
+  await page.waitForFunction(
+    () => (window as unknown as W).__nyan?.registry.get('serviceReady') === true,
+  );
+}
+
+test.describe('classic pause / resume (real keyboard and mouse)', () => {
+  test.use({ viewport: { width: 960, height: 540 } });
+
+  test('Shop: ESC pauses, blocks greet clicks, ESC resumes; Resume button resumes again', async ({
+    page,
+  }) => {
+    const errors = watchErrors(page);
+    await openShop(page, 1);
+    await page.waitForFunction(() => {
+      const i = (window as unknown as W).__nyanShop!.interact();
+      return !!i && i.cats.length > 0;
+    });
+    const budget = (await look(page)).greetsLeft;
+
+    await page.keyboard.press('Escape');
+    await expect.poll(() => isPaused(page, 'ShopScene')).toBe(true);
+    const cat = (await look(page)).cats[0]!;
+    await page.mouse.click(cat.x, cat.y);
+    expect((await look(page)).greetsLeft).toBe(budget);
+
+    await page.keyboard.press('Escape');
+    await expect.poll(() => isPaused(page, 'ShopScene')).toBe(false);
+    // The game clock advances again after resume.
+    const before = await look(page);
+    await expect
+      .poll(async () => (await look(page)).cats.some((c) => c.x !== before.cats[0]!.x))
+      .toBe(true);
+
+    await page.keyboard.press('Escape');
+    await expect.poll(() => isPaused(page, 'ShopScene')).toBe(true);
+    await clickNative(page, 240, 204); // Resume button center
+    await expect.poll(() => isPaused(page, 'ShopScene')).toBe(false);
+    expect(errors).toEqual([]);
+  });
+
+  test('Shop: Mute toggle inside the pause overlay updates the audio snapshot', async ({
+    page,
+  }) => {
+    const errors = watchErrors(page);
+    await openShop(page, 1);
+    const muted = () =>
+      page.evaluate(
+        () =>
+          (
+            window as unknown as W & {
+              __nyanAudio: { snapshot(): { settings: { muted: boolean } } };
+            }
+          ).__nyanAudio!.snapshot().settings.muted,
+      );
+    const wasMuted = await muted();
+    await page.keyboard.press('Escape');
+    await expect.poll(() => isPaused(page, 'ShopScene')).toBe(true);
+    await clickNative(page, 240, 165); // Mute row center in the pause settings panel
+    await expect.poll(muted).toBe(!wasMuted);
+    expect(await isPaused(page, 'ShopScene')).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect.poll(() => isPaused(page, 'ShopScene')).toBe(false);
+    expect(errors).toEqual([]);
+  });
+
+  test('Kitchen: ESC pauses/resumes, then the Resume button resumes again', async ({ page }) => {
+    const errors = watchErrors(page);
+    await openKitchen(page);
+    await page.evaluate(() =>
+      (
+        window as unknown as W & { __nyanService: { select(i: number): void } }
+      ).__nyanService!.select(0),
+    );
+
+    await page.keyboard.press('Escape');
+    await expect.poll(() => isPaused(page, 'ServiceScene')).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect.poll(() => isPaused(page, 'ServiceScene')).toBe(false);
+
+    await page.keyboard.press('Escape');
+    await expect.poll(() => isPaused(page, 'ServiceScene')).toBe(true);
+    await clickNative(page, 240, 204); // Resume button center
+    await expect.poll(() => isPaused(page, 'ServiceScene')).toBe(false);
+    expect(errors).toEqual([]);
+  });
 });
