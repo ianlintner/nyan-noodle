@@ -1,16 +1,19 @@
 import Phaser from 'phaser';
 import { PALETTE_V2 } from '../../theme/paletteV2';
 import type { V2Flags } from '../boot/flag';
+import { preloadV2Atlases } from '../boot/atlasFrame';
 import { preloadV2Assets } from '../boot/preload';
 import { ROOM_SIZES, type RoomId, type ViewportModel } from '../boot/viewport';
 import { applyWorldCamera, type FollowTarget } from './camera';
+import { createCartStage, type CartStageHandle } from './cartStage';
 
-/** Minimal G1.1 room: a night backdrop plus a floor/counter placeholder for the chosen room. */
+/** Thin v2 world orchestrator: camera fitting plus the room's stage layer. */
 export class WorldScene extends Phaser.Scene {
   private vp!: ViewportModel;
   private room: RoomId = 'cart';
   private backdrop?: Phaser.GameObjects.Rectangle;
   private floor?: Phaser.GameObjects.Rectangle;
+  private cart?: CartStageHandle;
   private followTarget?: FollowTarget;
 
   constructor() {
@@ -20,14 +23,16 @@ export class WorldScene extends Phaser.Scene {
   /** Sets the world-space point the camera centres on whenever Z exceeds fit. */
   setFollowTarget(target: FollowTarget | undefined): void {
     this.followTarget = target;
-    if (this.backdrop) this.updateCamera();
+    if (this.backdrop || this.cart) this.updateCamera();
   }
 
   /** Queue shared v2 assets before the scene creates its geometry. */
   preload(): void {
-    // Always queue the atlas; the font and atlas are each guarded internally
-    // so this is safe to call on every launch (including rotation relaunches).
+    // Always queue the atlases; each loader is guarded internally so this is
+    // safe on every launch (including rotation relaunches). The atlas bridge
+    // must come strictly after the font/UI preload.
     preloadV2Assets(this);
+    preloadV2Atlases(this);
   }
 
   create(): void {
@@ -44,9 +49,18 @@ export class WorldScene extends Phaser.Scene {
 
   onViewportChange(vp: ViewportModel): void {
     this.vp = vp;
-    if (!this.backdrop) return;
+    if (!this.backdrop && !this.cart) return;
     this.draw();
     this.updateCamera();
+  }
+
+  override update(): void {
+    this.cart?.updateLayout(this.cameras.main);
+  }
+
+  shutdown(): void {
+    this.cart?.destroy();
+    this.cart = undefined;
   }
 
   private updateCamera(): void {
@@ -57,6 +71,7 @@ export class WorldScene extends Phaser.Scene {
       this.vp.effDpr,
       this.followTarget,
     );
+    this.cart?.updateLayout(this.cameras.main);
   }
 
   private draw(): void {
@@ -64,14 +79,23 @@ export class WorldScene extends Phaser.Scene {
     const col = (hex: string): number => Number.parseInt(hex.slice(1), 16);
     this.backdrop?.destroy();
     this.floor?.destroy();
+    this.cart?.destroy();
+    this.cart = undefined;
     // The camera is clipped to vp.stage and works in room texel space: geometry
     // must be expressed in texels, not device pixels.
     this.backdrop = this.add
       .rectangle(0, 0, room.w, room.h, col(PALETTE_V2.nightDeep))
-      .setOrigin(0);
+      .setOrigin(0)
+      .setDepth(-3000);
+    if (this.room === 'cart') {
+      this.cart = createCartStage(this);
+      this.floor = undefined;
+      return;
+    }
     this.floor = this.add
       .rectangle(0, 0, room.w, room.h, col(PALETTE_V2.shadowSlate))
       .setOrigin(0)
+      .setDepth(-2000)
       .setStrokeStyle(2, col(PALETTE_V2.woodUmber));
   }
 }
