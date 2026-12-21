@@ -100,7 +100,7 @@ const goalOk = (v: unknown): boolean =>
   ['id', 'title'].every((k) => typeof v[k] === 'string') &&
   ['coins', 'stars'].every((k) => Number.isFinite(v[k]));
 // Reports are validated after migration, which fills legacy defaults.
-function checkReport(raw: unknown): void {
+const checkReport = (raw: unknown): void => {
   if (raw === null || raw === undefined) return;
   if (!isRecord(raw)) throw new Error('invalid v2 save: lastReport');
   for (const field of REPORT_NUMBERS)
@@ -113,7 +113,7 @@ function checkReport(raw: unknown): void {
     throw new Error('invalid v2 save: lastReport.unlocks');
   if (!Array.isArray(raw.goalsCompleted) || !raw.goalsCompleted.every(goalOk))
     throw new Error('invalid v2 save: lastReport.goalsCompleted');
-}
+};
 /**
  * Single validation gate for every v2 save entry point (store read, bridge
  * attach/replace, JSON/NYAN1 import). Normalises older sim versions with
@@ -158,9 +158,7 @@ export function validateSaveV2(raw: unknown): SaveV2File {
 }
 /** Backwards-compatible re-export: the implementation lives in saveV2.ts. */
 export { createLocalSaveV2Store } from './saveV2';
-
 export const DEFAULT_CHOICE: MorningChoice = { specialId: 'extra-chashu', weather: 'clear' };
-
 export class LiveBridge {
   private readonly listeners = new Set<(notice: BridgeNotice) => void>();
   private readonly state: State;
@@ -234,7 +232,6 @@ export class LiveBridge {
       sceneFlags: { seed: save.state.seed, pace: this.flags.pace ?? null },
     };
   }
-
   /** Test/UI escape hatch: swap in a persisted save before boot completes. */
   async attachStore(store: SaveV2Store): Promise<void> {
     this.store = store;
@@ -242,8 +239,10 @@ export class LiveBridge {
     if (!saved) return;
     this.applySave(validateSaveV2(saved), store.lastWarning);
   }
-  private persist(): void {
-    void this.store?.write(this.state.save).catch(() => undefined);
+  private persist(): Promise<void> {
+    return this.store
+      ? this.store.write(this.state.save).catch(() => undefined)
+      : Promise.resolve();
   }
   private applySave(save: SaveV2File, warning: string | null): void {
     this.state.save = save;
@@ -260,7 +259,9 @@ export class LiveBridge {
       warning: this.store?.lastWarning ?? null,
     });
   }
-  updateSettings(patch: Partial<Pick<SaveV2File, 'pace' | 'manualServe' | 'ftueDone'>>): void {
+  updateSettings(
+    patch: Partial<Pick<SaveV2File, 'pace' | 'manualServe' | 'ftueDone'>>,
+  ): Promise<void> {
     const save = this.state.save;
     if (patch.pace !== undefined) this.paceOverride = undefined;
     this.state.save = {
@@ -270,12 +271,12 @@ export class LiveBridge {
       ftueDone: patch.ftueDone ?? save.ftueDone,
       savedAt: new Date().toISOString(),
     };
-    this.persist();
     this.emit({
       kind: 'settings',
       pace: this.state.save.pace,
       manualServe: this.state.save.manualServe,
     });
+    return this.persist();
   }
   openMorning(): void {
     if (this.state.phase !== 'title') return;
@@ -310,7 +311,6 @@ export class LiveBridge {
     if (this.state.phase !== 'service') return;
     this.queuedCmds.push(cmd);
   }
-
   /** Execute one 100 ms sim tick, stamping commands with the PRE-step tick. */
   private tick(): void {
     const { day, preDayState } = this.state;

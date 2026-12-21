@@ -23,6 +23,7 @@ import { createTitleOverlay, type TitleOverlayHandle } from './TitleOverlay';
 import { createMorningTray, type MorningTrayHandle } from './MorningTray';
 import { createCoasterModal, type CoasterModalHandle } from './CoasterModal';
 import { createSettingsModal, type SettingsModalHandle } from './SettingsModal';
+import { createFtueGuide, type FtueGuideHandle } from './FtueGuide';
 import { createLiveAudio, musicModeForPhase, type LiveAudioHandle } from '../audio/liveAudio';
 
 type WorldCamera = { readonly zoom: number; readonly scrollX: number; readonly scrollY: number };
@@ -90,6 +91,7 @@ export class UiScene extends Phaser.Scene {
   private morning?: MorningTrayHandle;
   private coaster?: CoasterModalHandle;
   private settings?: SettingsModalHandle;
+  private ftue?: FtueGuideHandle;
   private liveAudio?: LiveAudioHandle;
   private unsubscribe?: () => void;
   private lastPhase = '';
@@ -124,6 +126,7 @@ export class UiScene extends Phaser.Scene {
     });
     this.title = createTitleOverlay(this, V2_UI_ATLAS_KEY, () => bridge.openMorning());
     this.morning = createMorningTray(this, bridge);
+    if (!bridge.getState().save.ftueDone) this.ftue = this.makeFtue(bridge);
     this.coaster = createCoasterModal(this, bridge, () => this.settings?.toggle());
     this.settings = createSettingsModal(this, bridge, this.liveAudio);
     this.unsubscribe = bridge.subscribe((notice) => {
@@ -131,8 +134,11 @@ export class UiScene extends Phaser.Scene {
         this.liveAudio?.setMusicMode(musicModeForPhase(notice.phase));
       } else if (notice.kind === 'events') {
         for (const event of notice.events) this.liveAudio?.play(event);
+        this.ftue?.onEvents(notice.events);
       } else if (notice.kind === 'save') {
         this.title?.setContinue(!!notice.savedAt);
+      } else if (notice.kind === 'settings') {
+        if (bridge.getState().save.ftueDone) this.ftue?.destroy();
       }
     });
     this.title.setContinue(this.hasContinue(bridge));
@@ -147,6 +153,32 @@ export class UiScene extends Phaser.Scene {
     this.onViewportChange(vp);
   }
 
+  private makeFtue(bridge: LiveBridge): FtueGuideHandle {
+    return createFtueGuide(this, {
+      getTargetRect: (id) => {
+        const vp = this.vp;
+        const t = (
+          window as unknown as {
+            __nyanUi?: { snapshot: () => { targets: Array<{ id: string; cssRect: Rect }> } };
+          }
+        ).__nyanUi
+          ?.snapshot()
+          .targets.find((candidate) => candidate.id === id);
+        if (!vp || !t) return null;
+        const k = vp.effDpr / vp.uiZoom;
+        return {
+          x: t.cssRect.x * k,
+          y: t.cssRect.y * k,
+          w: t.cssRect.w * k,
+          h: t.cssRect.h * k,
+        };
+      },
+      updateSettings: async (patch) => {
+        await bridge.updateSettings(patch);
+      },
+    });
+  }
+
   private hasContinue(bridge: LiveBridge): boolean {
     // Day 1 has never been played: unless a settled day exists, Play is correct.
     const { save, lastReport } = bridge.getState();
@@ -155,6 +187,7 @@ export class UiScene extends Phaser.Scene {
 
   shutdown(): void {
     this.unsubscribe?.();
+    this.ftue?.destroy();
     this.title?.destroy();
     this.morning?.destroy();
     this.coaster?.destroy();
@@ -252,6 +285,7 @@ export class UiScene extends Phaser.Scene {
     };
     this.counter?.sync(opts, day);
     this.counter?.setVisible(service);
+    this.ftue?.sync(service);
   }
 
   onViewportChange(vp: ViewportModel): void {
