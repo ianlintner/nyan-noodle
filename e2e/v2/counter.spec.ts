@@ -228,10 +228,10 @@ test.describe('v2 counter dock', () => {
   test('short hold under 220ms emits no ladle command but shows feedback', async ({
     browser,
   }, info) => {
-    const { page, context, cdp } = await open(browser, info, REFERENCE_VIEWPORTS[0]!);
+    const { page, context } = await open(browser, info, REFERENCE_VIEWPORTS[0]!);
     try {
       let outcome: { ladles: number; feedback: number; holdMs: number } | null = null;
-      for (let attempt = 0; attempt < 4 && !outcome; attempt++) {
+      for (let attempt = 0; attempt < 3 && !outcome; attempt++) {
         await enterService(page, true);
         await page.waitForFunction(
           () => (window as unknown as Hooks).__nyanV2!.bridgeState!().waitingCats > 0,
@@ -246,10 +246,11 @@ test.describe('v2 counter dock', () => {
         }));
         const pot = (await rectOf(page, 'counter.pot'))!;
         expect(pot).not.toBeNull();
-        await touch(cdp, pot, 'touchStart');
-        await page.waitForTimeout(30);
-        await touch(cdp, pot, 'touchEnd');
-        await page.waitForTimeout(160);
+        // An immediate real touch release is strictly below the 220 ms ladle
+        // threshold even on a loaded CI runner; a fixed wait is not (it can be
+        // delayed past the threshold by browser scheduling under load).
+        await page.touchscreen.tap(pot.x + pot.w / 2, pot.y + pot.h / 2);
+        await page.waitForTimeout(120);
         const after = await page.evaluate(() => ({
           ladles: (window as unknown as Hooks).__nyanV2!.bridgeCommands!().filter(
             (s) => s.cmd.t === 'ladle',

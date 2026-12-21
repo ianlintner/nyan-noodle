@@ -122,9 +122,11 @@ describe('counterLayout', () => {
     expect(Math.max(...serviceCounts)).toBeLessThanOrEqual(settingsCount);
   });
 
-  it('pot pointerout cancels; only pointerup commits a ladle', () => {
-    expect(ladleCommitEvent('up')).toBe(true);
-    expect(ladleCommitEvent('out')).toBe(false);
+  it('pot pointerout cancels a live drag; release out is ignored, only pointerup commits a ladle', () => {
+    expect(ladleCommitEvent('up')).toBe('commit');
+    expect(ladleCommitEvent('out')).toBe('cancel');
+    expect(ladleCommitEvent('out', { isDown: true, wasTouch: true })).toBe('cancel');
+    expect(ladleCommitEvent('out', { isDown: false, wasTouch: true })).toBe('ignore');
   });
 
   it('every counter verb has a sound cue', () => {

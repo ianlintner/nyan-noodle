@@ -42,8 +42,18 @@ const TOP_LABELS: Readonly<Record<string, string>> = {
 /** Pure gesture thresholds: hold >= 220 ms, basket sweep over 2400 ms. */
 export const BASKET_SWEEP_MS = 2400;
 export const isLadleHold = (elapsedMs: number): boolean => elapsedMs >= HOLD_TRIGGER_MS;
-/** pointerout must cancel a pot hold; only pointerup commits the ladle. */
-export const ladleCommitEvent = (event: 'up' | 'out'): boolean => event === 'up';
+/** pointerout cancels a live drag-out; the release out that follows pointerup
+ * is not a cancellation (touch release emits pointerout after pointerup). */
+export const ladleCommitEvent = (
+  event: 'up' | 'out',
+  pointer?: { readonly isDown?: boolean; readonly wasTouch?: boolean },
+): 'commit' | 'cancel' | 'ignore' => {
+  if (event === 'up') return 'commit';
+  // A genuine drag-out happens while the pointer is still down. On touch/mouse
+  // release Phaser emits pointerout with isDown=false after pointerup; the
+  // gesture has already been handled by then, so it must be ignored.
+  return pointer && pointer.isDown === false ? 'ignore' : 'cancel';
+};
 export const verbSfx = (id: CounterSlotId): 'boil' | 'sizzle' | 'topping' | 'serveOk' | 'click' =>
   id === 'counter.pot'
     ? 'boil'
@@ -140,8 +150,15 @@ export function createCounterDock(
         };
         w.__nyanCounter = { ...w.__nyanCounter, firstGestureAtMs: downAt };
       };
-      const finish = (event: 'up' | 'out'): void => {
-        if (!ladleCommitEvent(event)) {
+      const finish = (event: 'up' | 'out', pointer: Phaser.Input.Pointer): void => {
+        if (event === 'up' && pointer.wasCanceled) {
+          downAt = 0;
+          fired = true;
+          return;
+        }
+        const decision = ladleCommitEvent(event, pointer);
+        if (decision === 'ignore') return;
+        if (decision === 'cancel') {
           downAt = 0;
           fired = true;
           return;
@@ -153,8 +170,8 @@ export function createCounterDock(
         if (isLadleHold(elapsed)) enqueueHold(widget, elapsed);
         else feedback(widget, elapsed);
       };
-      const up = (): void => finish('up');
-      const out = (): void => finish('out');
+      const up = (pointer: Phaser.Input.Pointer): void => finish('up', pointer);
+      const out = (pointer: Phaser.Input.Pointer): void => finish('out', pointer);
       widget.handle.hitTarget.on('pointerdown', down);
       widget.handle.hitTarget.on('pointerup', up);
       widget.handle.hitTarget.on('pointerout', out);
