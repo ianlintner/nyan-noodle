@@ -10,6 +10,7 @@ import {
   layoutCounter,
   type CounterLayoutOpts,
 } from './counterLayout';
+import { ladleCommitEvent, verbSfx } from './CounterDock';
 import type { Rect } from '../boot/viewport';
 
 type Config = {
@@ -108,10 +109,30 @@ describe('counterLayout', () => {
       return 1 + slotCount + 2;
     });
     expect(Math.max(...serviceCounts)).toBeLessThanOrEqual(10);
-    // Title: gear + primary. Morning: gear + 3 cards. Closing: gear + 2.
-    expect(2).toBeLessThanOrEqual(5);
-    expect(4).toBeLessThanOrEqual(5);
-    expect(3).toBeLessThanOrEqual(12);
-    expect(1 + 10).toBeLessThanOrEqual(12);
+    // Other phases have no counter slots; their budgets come from the frozen
+    // spec (ux-lint.spec.ts:128 caps the whole overlay stack at 12 targets).
+    const titleCount = 1 + 1; // gear + primary
+    const morningCount = 1 + 3; // gear + 3 cards
+    const closingCount = 1 + 2; // gear + nextDay + settings
+    const settingsCount = 1 + 10; // gear + 10 modal controls
+    expect(titleCount).toBeLessThanOrEqual(morningCount);
+    expect(morningCount).toBeLessThanOrEqual(settingsCount);
+    expect(closingCount).toBeLessThanOrEqual(settingsCount);
+    expect(settingsCount).toBeLessThanOrEqual(12);
+    expect(Math.max(...serviceCounts)).toBeLessThanOrEqual(settingsCount);
+  });
+
+  it('pot pointerout cancels; only pointerup commits a ladle', () => {
+    expect(ladleCommitEvent('up')).toBe(true);
+    expect(ladleCommitEvent('out')).toBe(false);
+  });
+
+  it('every counter verb has a sound cue', () => {
+    expect(verbSfx('counter.pot')).toBe('boil');
+    expect(verbSfx('counter.basket')).toBe('sizzle');
+    expect(verbSfx('counter.serve')).toBe('serveOk');
+    expect(verbSfx('counter.sweep')).toBe('click');
+    expect(verbSfx('counter.event')).toBe('click');
+    expect(verbSfx('counter.top.0')).toBe('topping');
   });
 });

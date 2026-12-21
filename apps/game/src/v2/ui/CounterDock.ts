@@ -42,6 +42,18 @@ const TOP_LABELS: Readonly<Record<string, string>> = {
 /** Pure gesture thresholds: hold >= 220 ms, basket sweep over 2400 ms. */
 export const BASKET_SWEEP_MS = 2400;
 export const isLadleHold = (elapsedMs: number): boolean => elapsedMs >= HOLD_TRIGGER_MS;
+/** pointerout must cancel a pot hold; only pointerup commits the ladle. */
+export const ladleCommitEvent = (event: 'up' | 'out'): boolean => event === 'up';
+export const verbSfx = (id: CounterSlotId): 'boil' | 'sizzle' | 'topping' | 'serveOk' | 'click' =>
+  id === 'counter.pot'
+    ? 'boil'
+    : id === 'counter.serve'
+      ? 'serveOk'
+      : id === 'counter.basket'
+        ? 'sizzle'
+        : id === 'counter.sweep' || id === 'counter.event'
+          ? 'click'
+          : 'topping';
 export const basketCursor = (elapsedMs: number): number => {
   const t = ((elapsedMs % BASKET_SWEEP_MS) + BASKET_SWEEP_MS) % BASKET_SWEEP_MS;
   const half = BASKET_SWEEP_MS / 2;
@@ -76,7 +88,7 @@ export function createCounterDock(
   const focused = (day: LiveDay | null) =>
     day?.cats.find((c) => c.id === day.counter.focusCatId) ?? null;
 
-  const enqueueHold = (elapsedMs: number): void => {
+  const enqueueHold = (widget: Widget, elapsedMs: number): void => {
     const day = bridge.getState().day;
     const cat = focused(day);
     if (!cat || !day || day.counter.broth !== null) return;
@@ -85,6 +97,22 @@ export function createCounterDock(
       broth: cat.recipeId,
       hold: Math.min(1000, Math.round(elapsedMs)),
     });
+    pulse(widget, verbSfx('counter.pot'));
+  };
+
+  /** Every committed verb gets motion (squash-tint), sound and haptics (F2/F3). */
+  const pulse = (widget: Widget, sfx: Parameters<typeof audio.play>[0], tint = 0xc7b9a8): void => {
+    const visual = widget.handle.container.list[1] as Phaser.GameObjects.NineSlice | undefined;
+    visual?.setTint(tint);
+    scene.tweens?.add?.({
+      targets: visual,
+      alpha: 0.6,
+      duration: 90,
+      yoyo: true,
+      onComplete: () => visual?.setTint(0xffffff),
+    });
+    audio.play(sfx);
+    navigator.vibrate?.(10);
   };
 
   const feedback = (widget: Widget, elapsedMs: number): void => {
@@ -96,16 +124,7 @@ export function createCounterDock(
       shortHoldFeedback: (w.__nyanCounter?.shortHoldFeedback ?? 0) + 1,
       shortHoldMs: Math.round(elapsedMs),
     };
-    const visual = widget.handle.container.list[1] as Phaser.GameObjects.NineSlice | undefined;
-    visual?.setTint(0xc7b9a8);
-    scene.tweens?.add?.({
-      targets: visual,
-      alpha: 0.6,
-      duration: 90,
-      yoyo: true,
-      onComplete: () => visual?.setTint(0xffffff),
-    });
-    audio.play('boil');
+    pulse(widget, 'boil', 0xd8cbbb);
   };
 
   const bind = (widget: Widget): void => {
@@ -121,21 +140,28 @@ export function createCounterDock(
         };
         w.__nyanCounter = { ...w.__nyanCounter, firstGestureAtMs: downAt };
       };
-      const finish = (): void => {
+      const finish = (event: 'up' | 'out'): void => {
+        if (!ladleCommitEvent(event)) {
+          downAt = 0;
+          fired = true;
+          return;
+        }
         if (fired || !downAt) return;
         const elapsed = performance.now() - downAt;
         downAt = 0;
         fired = true;
-        if (isLadleHold(elapsed)) enqueueHold(elapsed);
+        if (isLadleHold(elapsed)) enqueueHold(widget, elapsed);
         else feedback(widget, elapsed);
       };
+      const up = (): void => finish('up');
+      const out = (): void => finish('out');
       widget.handle.hitTarget.on('pointerdown', down);
-      widget.handle.hitTarget.on('pointerup', finish);
-      widget.handle.hitTarget.on('pointerout', finish);
+      widget.handle.hitTarget.on('pointerup', up);
+      widget.handle.hitTarget.on('pointerout', out);
       widget.detach = () => {
         widget.handle.hitTarget.off('pointerdown', down);
-        widget.handle.hitTarget.off('pointerup', finish);
-        widget.handle.hitTarget.off('pointerout', finish);
+        widget.handle.hitTarget.off('pointerup', up);
+        widget.handle.hitTarget.off('pointerout', out);
       };
       return;
     }
@@ -149,6 +175,7 @@ export function createCounterDock(
           stop: Math.round(basketCursor(performance.now() - basketDownAt)),
         });
         basketDownAt = 0;
+        pulse(widget, 'sizzle');
       });
       widget.detach = () => {
         hold();
@@ -169,8 +196,11 @@ export function createCounterDock(
         const topping = focused(day)?.requiredToppings[index];
         if (topping) cmd = { t: 'topping', id: topping };
       }
-      if (cmd) bridge.enqueue(cmd);
-      navigator.vibrate?.(10);
+      const sfx = verbSfx(id);
+      if (cmd) {
+        bridge.enqueue(cmd);
+        pulse(widget, sfx);
+      }
     });
   };
 

@@ -55,12 +55,11 @@ async function open(
   return { page, context, cdp };
 }
 
-/** CDP touch, retried until the bridge logs the intended command. */
-async function touchUntil(
+/** Dispatch one real pointer gesture at an audited target rect. */
+async function touchVerb(
   page: Page,
   cdp: CDPSession,
   id: string,
-  kind: 'ladle' | 'noodles' | 'topping' | 'serve',
   holdMs = 0,
   hasTouch = true,
 ): Promise<void> {
@@ -84,7 +83,6 @@ async function touchUntil(
   } else {
     await page.mouse.click(x, y);
   }
-  void kind;
 }
 
 const rectOf = (page: Page, id: string) =>
@@ -177,9 +175,9 @@ test.describe('v2 counter dock', () => {
         expect(await rectOf(page, 'counter.primary')).toBeNull();
         await expectNoUxViolations(page); // service: counter + world + gear
         // Ladle: hold >= 220ms (target the perfect broth band).
-        await touchUntil(page, cdp, 'counter.pot', 'ladle', 580, ref.hasTouch);
+        await touchVerb(page, cdp, 'counter.pot', 580, ref.hasTouch);
         // Basket: tap to stop the oscillating noodle meter.
-        await touchUntil(page, cdp, 'counter.basket', 'noodles', 0, ref.hasTouch);
+        await touchVerb(page, cdp, 'counter.basket', 0, ref.hasTouch);
         // Toppings: required-only slots, tap each once.
         const tops = await page.evaluate(() =>
           (window as unknown as Hooks)
@@ -188,7 +186,7 @@ test.describe('v2 counter dock', () => {
             .map((t) => t.id),
         );
         for (const id of tops) {
-          await touchUntil(page, cdp, id, 'topping', 0, ref.hasTouch);
+          await touchVerb(page, cdp, id, 0, ref.hasTouch);
         }
         // Flush queued commands through the sim with the G3.2 test hook so a
         // busy CI runner cannot inflate the gesture-to-serve measurement.
@@ -210,6 +208,16 @@ test.describe('v2 counter dock', () => {
         );
         expect(commands).toContain('ladle');
         expect(commands).toContain('noodles');
+        const firstLadle = commands.indexOf('ladle');
+        const firstNoodles = commands.indexOf('noodles');
+        expect(firstLadle).toBeGreaterThanOrEqual(0);
+        expect(firstNoodles).toBeGreaterThan(firstLadle);
+        expect(commands.filter((t) => t === 'ladle')).toHaveLength(1);
+        expect(commands.filter((t) => t === 'noodles')).toHaveLength(1);
+        if (tops.length) {
+          expect(commands.filter((t) => t === 'topping').length).toBeGreaterThanOrEqual(1);
+          expect(commands.indexOf('topping')).toBeGreaterThan(firstNoodles);
+        }
         await expectNoUxViolations(page);
       } finally {
         await context.close();

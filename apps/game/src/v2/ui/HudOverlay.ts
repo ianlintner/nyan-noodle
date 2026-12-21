@@ -8,7 +8,12 @@ import { hexToNumber } from '../../theme/palette';
 import { createToolButton, type BaseButtonHandle } from './kit/buttons';
 import { SLICE_SKINS, makeSlice } from './kit/nineSlice';
 import { createProgressArc } from './kit/progressArc';
-import { createPixelText, setPixelTextPosition, type PixelTextColor } from './text';
+import {
+  createPixelText,
+  setPixelTextPosition,
+  destroyPixelText,
+  type PixelTextColor,
+} from './text';
 import { setTextVisible } from './audit';
 import { layout } from './layout/table';
 import { live, MAX_REPUTATION } from '@nyan-noodle/sim';
@@ -179,8 +184,16 @@ export function createHudOverlay(scene: Phaser.Scene, onGear: () => void): HudOv
       }
       arc.setVisible(v);
       heat.setVisible(v);
+      gear.setVisible(v);
     },
     destroy() {
+      for (const s of [statusSlice, coinsSlice, starsSlice, daySlice, heatSlice]) s.destroy();
+      destroyPixelText('hud.status', status);
+      destroyPixelText('hud.day', dayText);
+      destroyPixelText('hud.coins', coins);
+      destroyPixelText('hud.stars', stars);
+      arc.destroy();
+      heat.destroy();
       gear.destroy();
     },
   };
