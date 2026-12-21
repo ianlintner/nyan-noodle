@@ -149,8 +149,14 @@ test.describe('v2 first-time ghost paw', () => {
       expect(first).not.toBeNull();
       expect(first!).toBeLessThanOrEqual(35_000);
 
+      // Sweeping time alone (and any reward/heart events it produces) must
+      // never complete the pet stage: only an accepted user pet does.
+      await flush(page, 120);
+      expect((await state(page)).ftueDone).toBe(false);
+      await expect.poll(() => prompt(page)).toBe('Pet the waiting cat');
+
       // A cat tap collects a pending tip, focuses an unfocused cat, then pets.
-      // Repeat across seats until the bare-heart latch persists ftueDone.
+      // Repeat across seats until an accepted user pet persists ftueDone.
       for (let attempt = 0; attempt < 24 && !(await state(page)).ftueDone; attempt++) {
         const seats = await page.evaluate(() =>
           (window as unknown as Hooks)
@@ -169,7 +175,7 @@ test.describe('v2 first-time ghost paw', () => {
             .__nyanUi!.snapshot()
             .copy.find((c) => c.id === 'ftue.copy') ?? null,
       );
-      if (copy) expect(copy.words).toBeLessThanOrEqual(12);
+      expect(copy?.words ?? 0).toBeLessThanOrEqual(12);
 
       // The settings notice is synchronous; let the IndexedDB write land.
       await page.waitForTimeout(400);

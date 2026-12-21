@@ -18,6 +18,8 @@ type GuideEvent = {
 export type FtueDeps = {
   /** UI-px rect of a live tap target, or null when it is not on screen. */
   getTargetRect(id: string): Rect | null;
+  /** UI-px frame width (vp.uiW), read on each placement across resizes. */
+  getUiWidth(): number;
   updateSettings(patch: { ftueDone: true }): Promise<void>;
 };
 
@@ -39,8 +41,16 @@ export const FTUE_STAGES: readonly Stage[] = [
 
 export const FTUE_DONE: FtueStep = 5;
 
-/** Pure one-way latch: a stage never regresses, and order is strict. */
-export function nextFtueStep(step: FtueStep, events: readonly GuideEvent[]): FtueStep {
+/**
+ * Pure one-way latch: a stage never regresses, and order is strict. The pet
+ * latch only accepts an explicit accepted user-pet marker from the bridge:
+ * `heart` alone is ambiguous (serve rewards and sim/autopilot pets share it).
+ */
+export function nextFtueStep(
+  step: FtueStep,
+  events: readonly GuideEvent[],
+  userPets: readonly number[] = [],
+): FtueStep {
   let next = step;
   for (const event of events) {
     if (next >= FTUE_DONE) break;
@@ -49,16 +59,22 @@ export function nextFtueStep(step: FtueStep, events: readonly GuideEvent[]): Ftu
       event.type === 'step' && event.value === 'noodles',
       event.type === 'step' && event.value === 'topping',
       event.type === 'tip',
-      // A served bowl emits heart in the same tick: only a real pet counts.
-      event.type === 'heart' && !events.some((e) => e.type === 'served' && e.tick === event.tick),
+      false, // pet stage is advanced once, after scanning all user-pet markers
     ][next];
     if (wanted) next = (next + 1) as FtueStep;
   }
+  if (next === 4 && userPets.length > 0) next = FTUE_DONE;
   return next;
 }
 
+/** Keep a prompt box inside the viewport-derived frame, never a magic 216. */
+export function ftuePromptX(rect: Rect, boxWidth: number, uiWidth: number): number {
+  const max = Math.max(4, uiWidth - 4 - boxWidth);
+  return Math.round(Math.max(4, Math.min(rect.x + rect.w / 2 - boxWidth / 2, max)));
+}
+
 export type FtueGuideHandle = {
-  onEvents(events: readonly GuideEvent[]): void;
+  onEvents(events: readonly GuideEvent[], userPets?: readonly number[]): void;
   sync(active: boolean): void;
   destroy(): void;
 };
@@ -106,7 +122,7 @@ export function createFtueGuide(scene: Phaser.Scene, deps: FtueDeps): FtueGuideH
     paw.fillCircle(15, 12, 4);
     paw.fillCircle(21, 14, 3);
     const box = measurePixelText(text, 7);
-    const px = Math.round(Math.max(4, Math.min(rect.x + rect.w / 2 - box.w / 2, 216 - box.w)));
+    const px = ftuePromptX(rect, box.w, deps.getUiWidth());
     const py = Math.round(Math.max(4, rect.y - 18));
     const parent: Rect = { x: px, y: py, w: Math.max(1, box.w), h: Math.max(1, box.h) };
     // Re-register the audit text when the stage (and therefore copy) changes.
@@ -118,9 +134,9 @@ export function createFtueGuide(scene: Phaser.Scene, deps: FtueDeps): FtueGuideH
   };
 
   return {
-    onEvents(events) {
+    onEvents(events, userPets = []) {
       if (destroyed) return;
-      const advanced = nextFtueStep(step, events);
+      const advanced = nextFtueStep(step, events, userPets);
       if (advanced === step) return;
       step = advanced;
       if (step === FTUE_DONE) {

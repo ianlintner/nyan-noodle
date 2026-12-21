@@ -134,7 +134,7 @@ export class UiScene extends Phaser.Scene {
         this.liveAudio?.setMusicMode(musicModeForPhase(notice.phase));
       } else if (notice.kind === 'events') {
         for (const event of notice.events) this.liveAudio?.play(event);
-        this.ftue?.onEvents(notice.events);
+        this.ftue?.onEvents(notice.events, notice.userPets);
       } else if (notice.kind === 'save') {
         this.title?.setContinue(!!notice.savedAt);
       } else if (notice.kind === 'settings') {
@@ -176,6 +176,7 @@ export class UiScene extends Phaser.Scene {
       updateSettings: async (patch) => {
         await bridge.updateSettings(patch);
       },
+      getUiWidth: () => this.vp?.uiW ?? 216,
     });
   }
 
@@ -231,7 +232,7 @@ export class UiScene extends Phaser.Scene {
     else if (cat.state === 'waiting' && !cat.served && day.counter.focusCatId !== id)
       cmd = { t: 'focus', cat: id };
     else if (cat.state === 'waiting' && cat.petCooldownTicks === 0) cmd = { t: 'pet', cat: id };
-    if (cmd) bridge.enqueue(cmd);
+    if (cmd) bridge.enqueueUser(cmd);
   }
 
   private makeRect(
