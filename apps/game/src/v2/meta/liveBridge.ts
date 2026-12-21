@@ -2,12 +2,11 @@
 import {
   createSimState,
   live,
-  validateState,
+  migrateState,
   type DayReport,
   type SimState,
 } from '@nyan-noodle/sim';
 import type { V2Flags } from '../boot/flag';
-
 type Command = Parameters<typeof live.step>[2][number];
 type LiveDay = ReturnType<typeof live.startDay>;
 type Stamped = { readonly tick: number; readonly cmd: Command };
@@ -17,7 +16,6 @@ type LivePhase = LiveDay['phase'];
 type MorningChoice = Parameters<typeof live.startDay>[1];
 
 export type LiveBridgePhase = 'title' | 'morning' | 'service' | 'closing';
-
 export type SaveV2File = {
   readonly format: 'nyan-noodle-save-v2';
   readonly v2Version: 1;
@@ -59,7 +57,6 @@ export type RunSnapshot = {
   readonly manualServe: boolean;
   readonly commandLog: readonly Stamped[];
 };
-
 type State = {
   phase: LiveBridgePhase;
   save: SaveV2File;
@@ -73,7 +70,6 @@ type State = {
 export const STEP_MS = 100;
 export const MAX_DELTA_MS = 500;
 export const DEFAULT_TICK_BUDGET = 5;
-
 const makeSave = (seed: number, pace: '1x' | '1.5x', manualServe: boolean): SaveV2File => ({
   format: 'nyan-noodle-save-v2',
   v2Version: 1,
@@ -85,14 +81,50 @@ const makeSave = (seed: number, pace: '1x' | '1.5x', manualServe: boolean): Save
 });
 
 export const V2_SAVE_KEY = 'nyan-noodle/save-v2';
-
-/** Envelope/version/shape gate; mirrors the classic save path's parseSave. */
+/** Bound untrusted JSON before parsing or walking it (settings export/import). */
+export const MAX_SAVE_CHARS = 1_000_000;
+const ENVELOPE_KEYS = new Set([
+  'format',
+  'v2Version',
+  'savedAt',
+  'ftueDone',
+  'pace',
+  'manualServe',
+  'state',
+]);
+/** Every numeric report field the coaster renders or the sim depends on. */
+const REPORT_NUMBERS =
+  'day customersServed customersLost revenue tips costs profit complaints reputation reputationDelta stockLeft perfectBowls'.split(
+    ' ',
+  );
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+/** Reject hostile/incomplete reports before migrateState spreads them. */
+function checkReport(raw: unknown): void {
+  if (raw === null || raw === undefined) return;
+  if (!isRecord(raw)) throw new Error('invalid v2 save: lastReport');
+  for (const field of REPORT_NUMBERS)
+    if (!Number.isFinite(raw[field])) throw new Error(`invalid v2 save: lastReport.${field}`);
+  if (
+    !isRecord(raw.complaintKinds) ||
+    !Array.isArray(raw.unlocks) ||
+    !Array.isArray(raw.goalsCompleted)
+  )
+    throw new Error('invalid v2 save: lastReport shape');
+}
+/**
+ * Single validation gate for every v2 save entry point (store read, bridge
+ * attach/replace, JSON/NYAN1 import). Normalises older sim versions with
+ * migrateState and rejects type-confused clocks/reports and oversized input.
+ */
 export function validateSaveV2(raw: unknown): SaveV2File {
   const fail = (what: string): never => {
     throw new Error(`invalid v2 save: ${what}`);
   };
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) fail('envelope');
-  const save = raw as Partial<SaveV2File>;
+  if (typeof raw === 'string' && raw.length > MAX_SAVE_CHARS) fail('too large');
+  const record = isRecord(raw) ? raw : fail('envelope');
+  if (!Object.keys(record).every((key) => ENVELOPE_KEYS.has(key))) fail('envelope keys');
+  const save = record as Partial<SaveV2File>;
   if (save.format !== 'nyan-noodle-save-v2') fail('format');
   if (save.v2Version !== 1) fail('version');
   if (
@@ -104,60 +136,29 @@ export function validateSaveV2(raw: unknown): SaveV2File {
   if (typeof save.ftueDone !== 'boolean') fail('ftueDone');
   if (save.pace !== '1x' && save.pace !== '1.5x') fail('pace');
   if (typeof save.manualServe !== 'boolean') fail('manualServe');
-  if (!save.state) fail('state');
+  const rawState = isRecord(save.state) ? save.state : fail('state');
+  if (
+    !isRecord(rawState.clock) ||
+    !Number.isInteger(rawState.clock.day) ||
+    (rawState.clock.day as number) < 1
+  )
+    fail('clock.day');
+  if (!Number.isFinite(rawState.seed)) fail('seed');
+  checkReport(rawState.lastReport);
+  let state: SimState;
   try {
-    validateState(save.state as unknown as Record<string, unknown>);
+    state = migrateState(rawState);
   } catch (error) {
-    fail(error instanceof Error ? error.message : String(error));
+    return fail(error instanceof Error ? error.message : String(error));
   }
-  return save as SaveV2File;
+  checkReport(state.lastReport); // migrations may have upgraded an older report
+  if (!Number.isInteger(state.clock.day) || state.clock.day < 1) fail('clock.day');
+  return state === save.state ? (save as SaveV2File) : ({ ...save, state } as SaveV2File);
 }
 
-export function createLocalSaveV2Store(
-  storage?: Pick<Storage, 'getItem' | 'setItem'>,
-): SaveV2Store {
-  let backend = storage;
-  if (!backend)
-    try {
-      backend = typeof localStorage === 'undefined' ? undefined : localStorage;
-    } catch {
-      // Disabled/third-party storage: fall back to in-memory default state.
-    }
-  const store: SaveV2Store & { lastWarning: string | null; lastError: string | null } = {
-    lastWarning: null,
-    lastError: null,
-    async read() {
-      store.lastWarning = null;
-      store.lastError = null;
-      let text: string | null = null;
-      try {
-        text = backend?.getItem(V2_SAVE_KEY) ?? null;
-      } catch (error) {
-        store.lastError = String(error);
-        return null;
-      }
-      if (text === null) return null;
-      try {
-        return validateSaveV2(JSON.parse(text) as unknown);
-      } catch (error) {
-        store.lastWarning = `invalid v2 save JSON: ${error instanceof Error ? error.message : String(error)}`;
-        return null;
-      }
-    },
-    async write(save) {
-      store.lastError = null;
-      try {
-        backend?.setItem(V2_SAVE_KEY, JSON.stringify(save));
-      } catch (error) {
-        store.lastError = error instanceof Error ? error.message : String(error);
-        throw error;
-      }
-    },
-  };
-  return store;
-}
+/** Backwards-compatible re-export: the implementation lives in saveV2.ts. */
+export { createLocalSaveV2Store } from './saveV2';
 
-/** Deterministic default choice used by the G3.2–G3.3 placeholder start button. */
 export const DEFAULT_CHOICE: MorningChoice = { specialId: 'extra-chashu', weather: 'clear' };
 
 export class LiveBridge {

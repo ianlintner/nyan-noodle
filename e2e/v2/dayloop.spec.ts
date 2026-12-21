@@ -1,0 +1,252 @@
+/**
+ * G3.4 day-loop proof: title -> morning -> service -> closing -> next day on
+ * three profiles, with settings export/import and no browser prompt. Captures
+ * phone-portrait--v2-title.png / --v2-morning.png / --v2-closing.png.
+ */
+import path from 'node:path';
+import {
+  expect,
+  test,
+  type Browser,
+  type BrowserContext,
+  type Page,
+  type TestInfo,
+} from '@playwright/test';
+import { REFERENCE_VIEWPORTS } from './viewports';
+
+const BASE = process.env.E2E_BASE_PATH ?? '/';
+const SHOTS = path.resolve('test-results/v2-dayloop');
+type Rect = { x: number; y: number; w: number; h: number };
+type Target = { id: string; visible?: boolean; cssRect: Rect };
+type Snapshot = { targets: Target[]; texts: Array<{ id: string; text: string }> };
+type BridgeState = {
+  phase: string;
+  day: number;
+  tick: number;
+  ftueDone: boolean;
+  served: number;
+  pace: '1x' | '1.5x';
+  manualServe: boolean;
+};
+type Hooks = {
+  __nyanV2?: {
+    sceneStarts?: number;
+    bridgeState?: () => BridgeState;
+    bridgeAdvance?: (deltaMs: number) => void;
+  };
+  __nyanUi?: { snapshot: () => Snapshot };
+};
+
+const PROFILES = REFERENCE_VIEWPORTS.filter((r) =>
+  ['phone-portrait', 'phone-landscape', 'desktop-1366'].includes(r.label),
+);
+
+async function open(
+  browser: Browser,
+  info: TestInfo,
+  ref: (typeof REFERENCE_VIEWPORTS)[number],
+  query = '',
+): Promise<{ page: Page; context: BrowserContext }> {
+  const context = await browser.newContext({
+    baseURL: info.project.use.baseURL,
+    viewport: ref.viewport,
+    deviceScaleFactor: ref.deviceScaleFactor,
+    hasTouch: ref.hasTouch,
+  });
+  const page = await context.newPage();
+  const dialogs: string[] = [];
+  page.on('dialog', (dialog) => {
+    dialogs.push(dialog.message());
+    void dialog.dismiss();
+  });
+  (page as Page & { __dialogs?: string[] }).__dialogs = dialogs;
+  await page.goto(`${BASE}?v2=1&seed=42${query}`);
+  await page.waitForFunction(
+    () => (window as unknown as Hooks).__nyanV2?.sceneStarts === 1,
+    undefined,
+    { timeout: 40_000 },
+  );
+  return { page, context };
+}
+
+const state = (page: Page): Promise<BridgeState> =>
+  page.evaluate(() => (window as unknown as Hooks).__nyanV2!.bridgeState!());
+
+async function tap(page: Page, id: string): Promise<void> {
+  const rect = await page.evaluate((targetId) => {
+    const snap = (window as unknown as Hooks).__nyanUi!.snapshot();
+    const target = snap.targets.find((t) => t.id === targetId);
+    return target && target.visible !== false ? target.cssRect : null;
+  }, id);
+  expect(rect, `${id} is a visible tap target`).not.toBeNull();
+  await page.mouse.click(rect!.x + rect!.w / 2, rect!.y + rect!.h / 2);
+}
+
+async function waitPhase(page: Page, phase: string): Promise<void> {
+  await page.waitForFunction(
+    (expected) => (window as unknown as Hooks).__nyanV2!.bridgeState!().phase === expected,
+    phase,
+    { timeout: 20_000 },
+  );
+}
+
+/** Run the sim to closing without waiting 125 real seconds. */
+async function closeDay(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const h = window as unknown as Hooks;
+    for (let i = 0; i < 1500 && h.__nyanV2!.bridgeState!().phase === 'service'; i++)
+      h.__nyanV2!.bridgeAdvance!(500);
+  });
+  await waitPhase(page, 'closing').catch(async (error) => {
+    const s = await state(page);
+    throw new Error(`closeDay stuck: ${JSON.stringify(s)} (${String(error)})`);
+  });
+}
+
+async function shot(page: Page, name: string): Promise<void> {
+  await page
+    .locator('canvas')
+    .first()
+    .screenshot({ path: path.join(SHOTS, name) });
+}
+
+async function settingsProof(page: Page): Promise<void> {
+  const before = await state(page);
+  await tap(page, 'hud.gear');
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (window as unknown as Hooks)
+            .__nyanUi!.snapshot()
+            .targets.filter((t) => t.id.startsWith('settings.') && t.visible !== false).length,
+      ),
+    )
+    .toBeGreaterThanOrEqual(10);
+  await tap(page, 'settings.pace');
+  await tap(page, 'settings.serve');
+  await tap(page, 'settings.mute');
+  await tap(page, 'settings.musDec');
+  await tap(page, 'settings.sfxInc');
+  await tap(page, 'settings.save');
+  const area = page.locator('textarea');
+  await expect(area).toBeVisible();
+  const json = await area.inputValue();
+  expect(json).toContain('nyan-noodle-save-v2');
+  // Exercise the import path with a real (valid) field change.
+  const edited = JSON.parse(json) as { ftueDone: boolean };
+  edited.ftueDone = true;
+  await area.fill(JSON.stringify(edited));
+  await page.getByRole('button', { name: 'Apply' }).click();
+  await expect(area).toHaveCount(0);
+  expect((await state(page)).ftueDone).toBe(true);
+  // The sheet remains open after Apply; its own close control must unpause.
+  await tap(page, 'settings.close');
+  const after = await state(page);
+  expect(after.pace).not.toBe(before.pace);
+  expect(after.manualServe).not.toBe(before.manualServe);
+  expect((page as Page & { __dialogs?: string[] }).__dialogs).toEqual([]);
+}
+
+test.describe('v2 three-day loop', () => {
+  test.setTimeout(300_000);
+  for (const ref of PROFILES) {
+    test(`${ref.label} plays three days through every phase`, async ({ browser }, info) => {
+      const { page, context } = await open(browser, info, ref);
+      try {
+        expect((await state(page)).phase).toBe('title');
+        const label = await page.evaluate(
+          () =>
+            (window as unknown as Hooks)
+              .__nyanUi!.snapshot()
+              .texts.find((t) => t.id === 'title.play.label')?.text,
+        );
+        expect(label).toBe('Play');
+        if (ref.label === 'phone-portrait') await shot(page, 'phone-portrait--v2-title.png');
+
+        await tap(page, 'title.play');
+        await waitPhase(page, 'morning');
+        const cards = await page.evaluate(
+          () =>
+            (window as unknown as Hooks)
+              .__nyanUi!.snapshot()
+              .targets.filter((t) => t.id.startsWith('morning.card.') && t.visible !== false)
+              .length,
+        );
+        expect(cards).toBe(3);
+        if (ref.label === 'phone-portrait') await shot(page, 'phone-portrait--v2-morning.png');
+
+        for (let day = 1; day <= 3; day++) {
+          if (day > 1) await waitPhase(page, 'morning');
+          await tap(page, 'morning.card.0');
+          await waitPhase(page, 'service');
+          await page.waitForFunction(
+            () => (window as unknown as Hooks).__nyanV2!.bridgeState!().tick >= 12,
+            undefined,
+            { timeout: 30_000 },
+          );
+          if (day === 1) await settingsProof(page);
+          await closeDay(page);
+          const report = await page.evaluate(() => {
+            const texts = (window as unknown as Hooks).__nyanUi!.snapshot().texts;
+            return Object.fromEntries(
+              texts
+                .filter((t) => t.id.startsWith('closing.') && t.id.endsWith('Bowls') === false)
+                .map((t) => [t.id, t.text]),
+            );
+          });
+          expect(report['closing.customersServed']).toMatch(/^customersServed: \d+$/);
+          expect(report['closing.revenue']).toMatch(/^revenue: \d+$/);
+          expect(report['closing.profit']).toMatch(/^profit: -?\d+$/);
+          expect(report['closing.stockLeft']).toMatch(/^stockLeft: \d+$/);
+          // settle() advances the persisted clock when the day closes.
+          expect((await state(page)).day).toBe(day + 1);
+          if (ref.label === 'phone-portrait' && day === 1)
+            await shot(page, 'phone-portrait--v2-closing.png');
+          if (day < 3) {
+            await tap(page, 'closing.nextDay');
+            await waitPhase(page, 'morning');
+          }
+        }
+        expect(typeof (await state(page)).ftueDone).toBe('boolean');
+        expect((page as Page & { __dialogs?: string[] }).__dialogs).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
+  }
+
+  test('a settled save reloads to Continue and returns to the unsettled day', async ({
+    browser,
+  }, info) => {
+    const ref = PROFILES[0]!;
+    const { page, context } = await open(browser, info, ref);
+    try {
+      await tap(page, 'title.play');
+      await waitPhase(page, 'morning');
+      await tap(page, 'morning.card.0');
+      await waitPhase(page, 'service');
+      await closeDay(page);
+      const dayBefore = (await state(page)).day;
+      await page.reload();
+      await page.waitForFunction(
+        () => (window as unknown as Hooks).__nyanV2?.sceneStarts === 1,
+        undefined,
+        { timeout: 40_000 },
+      );
+      const text = await page.evaluate(
+        () =>
+          (window as unknown as Hooks)
+            .__nyanUi!.snapshot()
+            .texts.find((t) => t.id === 'title.play.label')?.text,
+      );
+      expect(text).toBe('Continue');
+      expect((await state(page)).day).toBe(dayBefore);
+      await tap(page, 'title.play');
+      await waitPhase(page, 'morning');
+      expect((await state(page)).day).toBe(dayBefore);
+    } finally {
+      await context.close();
+    }
+  });
+});

@@ -44,7 +44,11 @@ export function settingsLayout(vp: ViewportModel): SettingsLayout {
   const cols = h < 168 ? 5 : 4;
   const gridW = cols * 32 + (cols - 1) * 8;
   const gx = x + Math.floor((w - gridW) / 2);
-  const gy = y + h - 40;
+  const gy =
+    y +
+    h -
+    8 -
+    (Math.ceil(SETTINGS_IDS.length / cols) * 32 + (Math.ceil(SETTINGS_IDS.length / cols) - 1) * 8);
   return {
     panel: { x, y, w, h },
     status: { x: x + 8, y: y + 8, w: w - 16, h: 32 },

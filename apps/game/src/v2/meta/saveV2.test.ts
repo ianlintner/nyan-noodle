@@ -149,6 +149,76 @@ describe('save import/export coercion', () => {
   });
 });
 
+describe('adversarial save inputs', () => {
+  it('rejects type-confused clock.day and non-finite report fields on every entry point', async () => {
+    const base = file('2026-01-01T00:00:00.000Z', 2);
+    const report = {
+      day: 1,
+      customersServed: 1,
+      customersLost: 0,
+      revenue: 10,
+      tips: 0,
+      costs: 0,
+      profit: 10,
+      complaints: 0,
+      reputation: 0,
+      reputationDelta: 0,
+      stockLeft: 1,
+      perfectBowls: 0,
+      complaintKinds: { queue: 0, 'sold-out': 0, 'too-slow': 0, pricey: 0 },
+      unlocks: [],
+      goalsCompleted: [],
+    };
+    const withReport = (extra: object): SaveV2File => ({
+      ...base,
+      state: { ...base.state, lastReport: { ...report, ...extra } },
+    });
+    const hostile = withReport({ customersServed: '<script>', extraKey: 'payload' });
+    expect(() => validateSaveV2(hostile)).toThrow(/lastReport.customersServed/);
+    expect(() => importSaveV2(JSON.stringify(hostile))).toThrow(/invalid save/);
+    const map = new Map<string, string>([[V2_SAVE_KEY, JSON.stringify(hostile)]]);
+    const store = createSaveV2Store([backend('localstorage', map)]);
+    expect(await store.read()).toBeNull();
+    expect(store.lastWarning).toMatch(/lastReport/);
+
+    // A legal report round-trips through the hardened validator.
+    expect(validateSaveV2(withReport({})).state.lastReport?.customersServed).toBe(1);
+
+    const badClock = {
+      ...base,
+      state: { ...base.state, clock: { ...base.state.clock, day: '3' } },
+    };
+    expect(() => validateSaveV2(badClock)).toThrow(/clock.day/);
+    expect(() => importSaveV2(JSON.stringify(badClock))).toThrow(/invalid save/);
+  });
+
+  it('rejects oversize input, extra envelope keys, and upgrades older states', () => {
+    expect(() => importSaveV2('x'.repeat(1_000_001))).toThrow(/too large/);
+    const base = file('2026-01-01T00:00:00.000Z');
+    expect(() => validateSaveV2({ ...base, injected: true })).toThrow(/envelope keys/);
+    const older = { ...base.state, version: 4, goals: undefined, pantryDay: undefined };
+    const migrated = validateSaveV2({ ...base, state: older });
+    expect(migrated.state.version).toBe(6);
+    expect(validateSaveV2(migrated).state.version).toBe(6);
+  });
+
+  it('rejects type-confused save values through attachStore and replaceSave', async () => {
+    const bridge = new LiveBridge({ v2: true } as never);
+    const before = bridge.getState().save;
+    const hostile = { ...file('2026-01-01T00:00:00.000Z'), manualServe: 'yes' };
+    const store = {
+      read: async () => hostile as unknown as SaveV2File,
+      write: async () => {},
+      lastWarning: null,
+      lastError: null,
+    };
+    await expect(bridge.attachStore(store)).rejects.toThrow(/manualServe/);
+    expect(bridge.getState().save).toBe(before);
+    expect(() => bridge.replaceSave(hostile as unknown as SaveV2File)).toThrow(/manualServe/);
+    expect(bridge.getState().save).toBe(before);
+  });
+});
+
 describe('bridge store attach failure', () => {
   it('falls back cleanly to in-memory state when attachStore rejects', async () => {
     const bridge = new LiveBridge({ v2: true } as never);

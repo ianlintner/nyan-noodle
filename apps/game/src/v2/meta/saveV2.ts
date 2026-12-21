@@ -18,7 +18,13 @@ import {
   memoryBackend,
   type KeyValueBackend,
 } from '../../meta/storage';
-import { V2_SAVE_KEY, validateSaveV2, type SaveV2File, type SaveV2Store } from './liveBridge';
+import {
+  V2_SAVE_KEY,
+  MAX_SAVE_CHARS,
+  validateSaveV2,
+  type SaveV2File,
+  type SaveV2Store,
+} from './liveBridge';
 
 export { V2_SAVE_KEY };
 export type { SaveV2File, SaveV2Store };
@@ -44,6 +50,59 @@ const makeFile = (
 /** Coerce a classic import to the cart tier the v2 slice ships. */
 export const coerceCart = (state: SimState): SimState =>
   state.tierId === 'cart' ? state : { ...state, tierId: 'cart', items: defaultItems('cart') };
+
+/**
+ * Minimal localStorage-only store used by older bridge tests and hosts without
+ * IndexedDB. Kept here (and re-exported by liveBridge) to keep both files under
+ * the 400-LOC architecture cap.
+ */
+export function createLocalSaveV2Store(
+  storage?: Pick<Storage, 'getItem' | 'setItem'>,
+): SaveV2Store {
+  let backend = storage;
+  if (!backend)
+    try {
+      backend = typeof localStorage === 'undefined' ? undefined : localStorage;
+    } catch {
+      // Disabled/third-party storage: fall back to in-memory default state.
+    }
+  const store: SaveV2Store & { lastWarning: string | null; lastError: string | null } = {
+    lastWarning: null,
+    lastError: null,
+    async read() {
+      store.lastWarning = null;
+      store.lastError = null;
+      let text: string | null = null;
+      try {
+        text = backend?.getItem(V2_SAVE_KEY) ?? null;
+      } catch (error) {
+        store.lastError = String(error);
+        return null;
+      }
+      if (text === null) return null;
+      if (text.length > MAX_SAVE_CHARS) {
+        store.lastWarning = 'invalid v2 save JSON: too large';
+        return null;
+      }
+      try {
+        return validateSaveV2(JSON.parse(text) as unknown);
+      } catch (error) {
+        store.lastWarning = `invalid v2 save JSON: ${error instanceof Error ? error.message : String(error)}`;
+        return null;
+      }
+    },
+    async write(save) {
+      store.lastError = null;
+      try {
+        backend?.setItem(V2_SAVE_KEY, JSON.stringify(save));
+      } catch (error) {
+        store.lastError = error instanceof Error ? error.message : String(error);
+        throw error;
+      }
+    },
+  };
+  return store;
+}
 
 /** Default backend order used by boot: IndexedDB, localStorage, memory fallback. */
 export function defaultV2Backends(): SaveV2Backends {
@@ -71,13 +130,13 @@ export function createSaveV2Store(backends: SaveV2Backends = defaultV2Backends()
           continue;
         }
         if (text === null) continue;
+        if (text.length > MAX_SAVE_CHARS) {
+          damaged ??= 'v2 save exceeds size limit';
+          continue;
+        }
         try {
-          const parsed = validateSaveV2(JSON.parse(text) as unknown);
-          // migrateState is idempotent; older in-band state versions keep loading.
-          const file: SaveV2File = {
-            ...parsed,
-            state: migrateState(parsed.state),
-          };
+          // validateSaveV2 enforces shape and runs migrateState on load.
+          const file = validateSaveV2(JSON.parse(text) as unknown);
           const at = Date.parse(file.savedAt);
           if (best === null || (Number.isFinite(at) && at >= bestAt)) {
             best = file;
@@ -122,6 +181,7 @@ export function createSaveV2Store(backends: SaveV2Backends = defaultV2Backends()
 export function importSaveV2(text: string): SaveV2File {
   const trimmed = text.trim();
   if (!trimmed) throw new Error('empty save');
+  if (trimmed.length > MAX_SAVE_CHARS) throw new Error('invalid save: too large');
   // JSON may be a v2 file or a classic save; `NYAN1.*` is the export string.
   const asV2 = (() => {
     try {

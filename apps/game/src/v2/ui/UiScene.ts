@@ -108,6 +108,9 @@ export class UiScene extends Phaser.Scene {
     if (!vp) return;
     this.vp = vp;
     this.bridge = this.registry.get('v2Bridge') as LiveBridge | undefined;
+    // Phaser emits 'shutdown' on scene teardown; the explicit method must be
+    // wired or its unsubscribe/destroy paths never run.
+    this.events.once('shutdown', () => this.shutdown());
     const r = layout(vp);
     this.makeRect('hudTop', r.hudTop, PALETTE_V2.woodUmber, false);
     this.makeRect('counterDock', r.counterDock, PALETTE_V2.woodDark, false);
@@ -146,7 +149,8 @@ export class UiScene extends Phaser.Scene {
 
   private hasContinue(bridge: LiveBridge): boolean {
     // Day 1 has never been played: unless a settled day exists, Play is correct.
-    return bridge.getState().save.state.clock.day > 1;
+    const { save, lastReport } = bridge.getState();
+    return save.state.clock.day > 1 && (save.ftueDone || lastReport !== null);
   }
 
   shutdown(): void {
