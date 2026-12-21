@@ -9,13 +9,15 @@ import type { Insets, Rect, ViewportModel } from '../boot/viewport';
 import { layout, type SlotId } from './layout/table';
 import { registerTarget, setTargetBounds, setTargetVisible } from './hit';
 import { preloadV2Assets } from '../boot/preload';
-import { CAP_HEIGHT_UI, createPixelText, setPixelTextPosition } from './text';
 import { live } from '@nyan-noodle/sim';
 import { seatFeet } from '../world/actors/CatActor';
 import type { LiveBridge } from '../meta/liveBridge';
 
 type Command = Parameters<LiveBridge['enqueue']>[0];
 import { createOrderBubble, orderText, type OrderBubbleHandle } from './OrderBubble';
+import { createHudOverlay, type HudOverlayHandle } from './HudOverlay';
+import { createCounterDock, type CounterDockHandle } from './CounterDock';
+import type { CounterLayoutOpts } from './counterLayout';
 
 type WorldCamera = { readonly zoom: number; readonly scrollX: number; readonly scrollY: number };
 
@@ -72,11 +74,12 @@ export function seatRects(
 
 export class UiScene extends Phaser.Scene {
   private rects = new Map<SlotId, Phaser.GameObjects.Rectangle>();
-  private statusText?: Phaser.GameObjects.BitmapText;
   private bridge?: LiveBridge;
   private vp?: ViewportModel;
   private catZones: Phaser.GameObjects.Zone[] = [];
   private bubbles: OrderBubbleHandle[] = [];
+  private hud?: HudOverlayHandle;
+  private counter?: CounterDockHandle;
 
   constructor() {
     super('ui');
@@ -95,27 +98,7 @@ export class UiScene extends Phaser.Scene {
     const r = layout(vp);
     this.makeRect('hudTop', r.hudTop, PALETTE_V2.woodUmber, false);
     this.makeRect('counterDock', r.counterDock, PALETTE_V2.woodDark, false);
-    this.makeRect('statusPill', r.statusPill, PALETTE_V2.cream, false);
-    this.statusText = createPixelText(this, {
-      id: 'hud.status',
-      x: r.statusPill.x + 8,
-      y: r.statusPill.y + 10,
-      text: 'Cart',
-      role: 'body',
-      color: 'ink',
-      parentRect: r.statusPill,
-    });
-    const gear = this.makeRect('gearBtn', r.gearBtn, PALETTE_V2.cream, true);
     const primary = this.makeRect('primaryBtn', r.primaryBtn, PALETTE_V2.brothGold, true);
-    registerTarget(this, gear, {
-      id: 'hud.gear',
-      group: 'hud',
-      zone: 'hud',
-      uiW: 32,
-      uiH: 32,
-      words: 1,
-    });
-    gear.on('pointerdown', () => {});
     registerTarget(this, primary, {
       id: 'counter.primary',
       group: 'counter',
@@ -129,6 +112,10 @@ export class UiScene extends Phaser.Scene {
       if (phase === 'closing') this.bridge?.nextDay();
       else if (phase === 'title' || phase === 'morning') this.bridge?.startDay();
     });
+    // G3.3: HudOverlay owns hud.status and hud.gear; CounterDock owns the
+    // counter controls. Neither touches the frozen layout/table.ts slots.
+    this.hud = createHudOverlay(this, () => {});
+    if (this.bridge) this.counter = createCounterDock(this, this.bridge, { ...r.counterDock });
     this.createWorldTargets(2); // cart tier baseline; expands if sim seats grow
     this.onViewportChange(vp);
   }
@@ -184,7 +171,35 @@ export class UiScene extends Phaser.Scene {
   }
 
   override update(): void {
+    this.syncUi();
     this.syncWorldTargets();
+  }
+
+  /** G3.3: single place for hud/counter sync and primary-button visibility. */
+  private syncUi(): void {
+    const vp = this.vp;
+    const bridge = this.bridge;
+    if (!vp || !bridge) return;
+    const state = bridge.getState();
+    const service = state.phase === 'service' && !!state.day && !bridge.paused;
+    const day = state.day;
+    this.hud?.sync(vp, bridge);
+    const opts: CounterLayoutOpts = {
+      manualServe: state.save.manualServe,
+      phase: day?.phase ?? 'lull',
+      hasBroth: day?.counter.broth !== null && day?.counter.broth !== undefined,
+      hasNoodles: day?.counter.noodleScore !== null && day?.counter.noodleScore !== undefined,
+      toppingCount:
+        day?.counter.focusCatId !== null && day?.counter.focusCatId !== undefined
+          ? (day.cats.find((c) => c.id === day.counter.focusCatId)?.requiredToppings.length ?? 0)
+          : 0,
+      hasActiveEvent: day?.events.some((e) => !e.resolved) ?? false,
+    };
+    this.counter?.sync(opts, day);
+    this.counter?.setVisible(service);
+    const primary = this.rects.get('primaryBtn');
+    primary?.setVisible(!service);
+    setTargetVisible('counter.primary', !service);
   }
 
   onViewportChange(vp: ViewportModel): void {
@@ -198,19 +213,10 @@ export class UiScene extends Phaser.Scene {
     for (const id of Object.keys(r) as SlotId[]) {
       this.rects.get(id)?.setPosition(r[id].x, r[id].y).setSize(r[id].w, r[id].h);
     }
-    setTargetBounds('hud.gear', r.gearBtn);
     setTargetBounds('counter.primary', r.primaryBtn);
-    if (this.statusText) {
-      setPixelTextPosition(
-        this.statusText,
-        'hud.status',
-        r.statusPill.x + 8,
-        r.statusPill.y + 10,
-        r.statusPill,
-        'Cart',
-        CAP_HEIGHT_UI,
-      );
-    }
+    this.counter?.onViewportChange({ ...r.counterDock });
+    this.hud?.sync(vp, this.bridge!);
+    this.syncUi();
     this.syncWorldTargets();
   }
 
