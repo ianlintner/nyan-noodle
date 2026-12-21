@@ -2,7 +2,7 @@
   "frames": {
     "tile/cart_floor_0": {
       "frame": {
-        "x": 576,
+        "x": 838,
         "y": 134,
         "w": 32,
         "h": 32
@@ -22,7 +22,7 @@
     },
     "tile/cart_floor_1": {
       "frame": {
-        "x": 612,
+        "x": 874,
         "y": 134,
         "w": 32,
         "h": 32
@@ -42,7 +42,7 @@
     },
     "tile/cart_floor_2": {
       "frame": {
-        "x": 648,
+        "x": 910,
         "y": 134,
         "w": 32,
         "h": 32
@@ -62,7 +62,7 @@
     },
     "tile/cart_floor_3": {
       "frame": {
-        "x": 684,
+        "x": 946,
         "y": 134,
         "w": 32,
         "h": 32
@@ -82,7 +82,7 @@
     },
     "tile/cart_wall_0": {
       "frame": {
-        "x": 720,
+        "x": 982,
         "y": 134,
         "w": 32,
         "h": 32
@@ -102,8 +102,8 @@
     },
     "tile/cart_wall_1": {
       "frame": {
-        "x": 756,
-        "y": 134,
+        "x": 2,
+        "y": 266,
         "w": 32,
         "h": 32
       },
@@ -122,7 +122,7 @@
     },
     "prop/lantern_bracket": {
       "frame": {
-        "x": 295,
+        "x": 557,
         "y": 133,
         "w": 32,
         "h": 48
@@ -146,7 +146,7 @@
     },
     "fx/shadow_small": {
       "frame": {
-        "x": 55,
+        "x": 487,
         "y": 265,
         "w": 24,
         "h": 8
@@ -166,7 +166,7 @@
     },
     "tile/cart_curb_0": {
       "frame": {
-        "x": 504,
+        "x": 766,
         "y": 134,
         "w": 32,
         "h": 32
@@ -186,7 +186,7 @@
     },
     "tile/cart_curb_1": {
       "frame": {
-        "x": 540,
+        "x": 802,
         "y": 134,
         "w": 32,
         "h": 32
@@ -206,7 +206,7 @@
     },
     "tile/cart_awning_0": {
       "frame": {
-        "x": 432,
+        "x": 694,
         "y": 134,
         "w": 32,
         "h": 32
@@ -226,7 +226,7 @@
     },
     "tile/cart_awning_1": {
       "frame": {
-        "x": 468,
+        "x": 730,
         "y": 134,
         "w": 32,
         "h": 32
@@ -246,8 +246,8 @@
     },
     "prop/counter": {
       "frame": {
-        "x": 825,
-        "y": 133,
+        "x": 71,
+        "y": 265,
         "w": 32,
         "h": 32
       },
@@ -270,7 +270,7 @@
     },
     "prop/stove": {
       "frame": {
-        "x": 397,
+        "x": 659,
         "y": 133,
         "w": 32,
         "h": 48
@@ -294,8 +294,8 @@
     },
     "prop/stool": {
       "frame": {
-        "x": 927,
-        "y": 133,
+        "x": 173,
+        "y": 265,
         "w": 32,
         "h": 32
       },
@@ -318,8 +318,8 @@
     },
     "prop/table": {
       "frame": {
-        "x": 961,
-        "y": 133,
+        "x": 207,
+        "y": 265,
         "w": 32,
         "h": 32
       },
@@ -342,7 +342,7 @@
     },
     "prop/noren": {
       "frame": {
-        "x": 329,
+        "x": 591,
         "y": 133,
         "w": 32,
         "h": 48
@@ -366,7 +366,7 @@
     },
     "prop/sign": {
       "frame": {
-        "x": 363,
+        "x": 625,
         "y": 133,
         "w": 32,
         "h": 48
@@ -390,7 +390,7 @@
     },
     "prop/wall_menu": {
       "frame": {
-        "x": 1,
+        "x": 241,
         "y": 265,
         "w": 32,
         "h": 32
@@ -414,8 +414,8 @@
     },
     "prop/plant": {
       "frame": {
-        "x": 859,
-        "y": 133,
+        "x": 105,
+        "y": 265,
         "w": 32,
         "h": 32
       },
@@ -438,8 +438,8 @@
     },
     "prop/register": {
       "frame": {
-        "x": 893,
-        "y": 133,
+        "x": 139,
+        "y": 265,
         "w": 32,
         "h": 32
       },
@@ -462,7 +462,7 @@
     },
     "prop/chalkboard_easel": {
       "frame": {
-        "x": 261,
+        "x": 523,
         "y": 133,
         "w": 32,
         "h": 48
@@ -486,8 +486,8 @@
     },
     "prop/album_stand": {
       "frame": {
-        "x": 791,
-        "y": 133,
+        "x": 37,
+        "y": 265,
         "w": 32,
         "h": 32
       },
@@ -590,7 +590,7 @@
     },
     "fx/rain_drop": {
       "frame": {
-        "x": 35,
+        "x": 383,
         "y": 265,
         "w": 8,
         "h": 16
@@ -610,7 +610,7 @@
     },
     "fx/petal_0": {
       "frame": {
-        "x": 45,
+        "x": 477,
         "y": 265,
         "w": 8,
         "h": 8
@@ -626,6 +626,266 @@
       "sourceSize": {
         "w": 8,
         "h": 8
+      }
+    },
+    "fx/light_punch_96": {
+      "frame": {
+        "x": 359,
+        "y": 133,
+        "w": 96,
+        "h": 96
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 96,
+        "h": 96
+      },
+      "sourceSize": {
+        "w": 96,
+        "h": 96
+      }
+    },
+    "fx/glow_lantern_96": {
+      "frame": {
+        "x": 261,
+        "y": 133,
+        "w": 96,
+        "h": 96
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 96,
+        "h": 96
+      },
+      "sourceSize": {
+        "w": 96,
+        "h": 96
+      }
+    },
+    "fx/glow_stove_64": {
+      "frame": {
+        "x": 457,
+        "y": 133,
+        "w": 64,
+        "h": 64
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 64
+      }
+    },
+    "fx/shadow_cat": {
+      "frame": {
+        "x": 447,
+        "y": 265,
+        "w": 28,
+        "h": 10
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 28,
+        "h": 10
+      },
+      "sourceSize": {
+        "w": 28,
+        "h": 10
+      }
+    },
+    "fx/steam_0": {
+      "frame": {
+        "x": 393,
+        "y": 265,
+        "w": 16,
+        "h": 16
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 16
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 16
+      }
+    },
+    "fx/steam_1": {
+      "frame": {
+        "x": 411,
+        "y": 265,
+        "w": 16,
+        "h": 16
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 16
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 16
+      }
+    },
+    "fx/steam_2": {
+      "frame": {
+        "x": 429,
+        "y": 265,
+        "w": 16,
+        "h": 16
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 16
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 16
+      }
+    },
+    "fx/coin_0": {
+      "frame": {
+        "x": 275,
+        "y": 265,
+        "w": 16,
+        "h": 16
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 16
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 16
+      }
+    },
+    "fx/coin_1": {
+      "frame": {
+        "x": 293,
+        "y": 265,
+        "w": 16,
+        "h": 16
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 16
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 16
+      }
+    },
+    "fx/coin_2": {
+      "frame": {
+        "x": 311,
+        "y": 265,
+        "w": 16,
+        "h": 16
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 16
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 16
+      }
+    },
+    "fx/coin_3": {
+      "frame": {
+        "x": 329,
+        "y": 265,
+        "w": 16,
+        "h": 16
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 16
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 16
+      }
+    },
+    "fx/heart_0": {
+      "frame": {
+        "x": 347,
+        "y": 265,
+        "w": 16,
+        "h": 16
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 16
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 16
+      }
+    },
+    "fx/heart_1": {
+      "frame": {
+        "x": 365,
+        "y": 265,
+        "w": 16,
+        "h": 16
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 16
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 16
       }
     }
   },

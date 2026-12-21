@@ -8,6 +8,9 @@ import { applyWorldCamera, type FollowTarget } from './camera';
 import { createCartStage, type CartStageHandle } from './cartStage';
 import type { LiveBridge } from '../meta/liveBridge';
 import { createCatPool, type CatPoolHandle } from './actors/CatPool';
+import { yDepth } from './depth';
+import { WorldLighting, type ShadowHandle, type TimeOfDayPhase } from './lighting';
+import { isReducedMotion } from '../ui/kit/motion';
 
 /** Thin v2 world orchestrator: camera fitting, stage layer and live sim pump. */
 export class WorldScene extends Phaser.Scene {
@@ -19,6 +22,9 @@ export class WorldScene extends Phaser.Scene {
   private followTarget?: FollowTarget;
   private bridge?: LiveBridge;
   private cats?: CatPoolHandle;
+  private lighting?: WorldLighting;
+  private readonly catShadows: ShadowHandle[] = [];
+  private unsubscribeFx?: () => void;
   private slowFrames = 0;
   private fastFrames = 0;
 
@@ -50,6 +56,7 @@ export class WorldScene extends Phaser.Scene {
     this.bridge = this.registry.get('v2Bridge') as LiveBridge | undefined;
     this.draw();
     this.updateCamera();
+    this.createLighting(flags);
     if (this.bridge)
       this.cats = createCatPool(
         this,
@@ -62,9 +69,85 @@ export class WorldScene extends Phaser.Scene {
 
   onViewportChange(vp: ViewportModel): void {
     this.vp = vp;
+    this.lighting?.onViewportChange(vp);
     if (!this.backdrop && !this.cart) return;
     this.draw();
     this.updateCamera();
+  }
+
+  /** NN-A1.5: time-of-day overlay + lantern/stove glows. Starts at midday (overlay hidden). */
+  private createLighting(flags: V2Flags | undefined): void {
+    const lighting = new WorldLighting(this, ROOM_SIZES[this.room], {
+      quality: this.vp.quality,
+      reducedMotion: isReducedMotion((q) => window.matchMedia(q), flags),
+    });
+    this.lighting = lighting;
+    lighting.setTimeOfDay('midday');
+    if (this.room === 'cart')
+      lighting.setLights([
+        { x: 56, y: 48, kind: 'lantern' },
+        { x: 112, y: 48, kind: 'stove' },
+        { x: 168, y: 48, kind: 'lantern' },
+      ]);
+    (window as unknown as { __nyanLighting?: unknown }).__nyanLighting = {
+      ready: () => lighting.ready,
+      phase: () => lighting.currentPhase,
+      setTimeOfDay: (p: TimeOfDayPhase) => lighting.setTimeOfDay(p),
+      glows: () => lighting.glowCount,
+      shadows: () => lighting.shadowCount,
+      rt: () => lighting.mode,
+      rendererType: () => this.game.renderer.type,
+      pixel: (x: number, y: number): Promise<{ r: number; g: number; b: number } | null> =>
+        new Promise((resolve) => {
+          const renderer = this.game.renderer as Phaser.Renderer.WebGL.WebGLRenderer;
+          if (typeof renderer.snapshotPixel !== 'function') {
+            resolve(null);
+            return;
+          }
+          const camera = this.cameras.main;
+          const sx = Math.round((x - camera.scrollX) * camera.zoom + camera.x);
+          const sy = Math.round((y - camera.scrollY) * camera.zoom + camera.y);
+          renderer.snapshotPixel(sx, sy, (snap: Phaser.Display.Color | HTMLImageElement) => {
+            if (snap instanceof Phaser.Display.Color)
+              resolve({ r: snap.red, g: snap.green, b: snap.blue });
+            else resolve(null);
+          });
+        }),
+    };
+    if (this.bridge) {
+      this.unsubscribeFx = this.bridge.subscribe((notice) => {
+        if (notice.kind !== 'events' || !this.lighting) return;
+        for (const ev of notice.events) {
+          if (ev.type === 'served') lighting.burstCoins(112, 96, 6);
+          else if (ev.type === 'heart' || ev.type === 'tip') lighting.burstHearts(112, 80, 2);
+          else if (ev.type === 'flow') lighting.emitSteam(112, 48, 4);
+        }
+      });
+    }
+    this.events.once('shutdown', () => this.lighting?.destroy());
+  }
+
+  /** Cat shadow decals follow the two front seats; bursts follow bridge notices. */
+  private syncShadows(): void {
+    const lighting = this.lighting;
+    if (!lighting || this.room !== 'cart') return;
+    for (let seat = 0; seat < this.catShadows.length; seat++) {
+      const anchor = this.cats?.worldAnchor(seat);
+      if (!anchor) {
+        lighting.removeShadow(this.catShadows[seat]!);
+        this.catShadows.splice(seat, 1);
+        seat--;
+        continue;
+      }
+      const feetY = anchor.y + 22;
+      lighting.updateShadow(this.catShadows[seat]!, anchor.x, feetY, yDepth(feetY));
+    }
+    for (let seat = this.catShadows.length; seat < 2; seat++) {
+      const anchor = this.cats?.worldAnchor(seat);
+      if (!anchor) break;
+      const feetY = anchor.y + 22;
+      this.catShadows.push(lighting.attachShadow(anchor.x, feetY, yDepth(feetY)));
+    }
   }
 
   override update(_t: number, deltaMs: number): void {
@@ -75,6 +158,7 @@ export class WorldScene extends Phaser.Scene {
       bridge.advance(deltaMs);
     this.updateBudget(deltaMs);
     this.cats?.sync(bridge.getState().day);
+    this.syncShadows();
   }
 
   /** STYLEBOOK F6/E6: low quality or sustained slow frames cut sim tick budget. */
@@ -93,6 +177,11 @@ export class WorldScene extends Phaser.Scene {
   }
 
   shutdown(): void {
+    this.unsubscribeFx?.();
+    this.unsubscribeFx = undefined;
+    this.catShadows.length = 0;
+    this.lighting?.destroy();
+    this.lighting = undefined;
     this.cart?.destroy();
     this.cart = undefined;
     this.cats?.destroy();

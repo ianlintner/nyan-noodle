@@ -25,8 +25,8 @@ const atlases = buildAtlases();
 describe('v2 atlas manifest', () => {
   it('lists exactly the shared table with animation counts', () => {
     expect(ANIMATIONS).toEqual({ idle: 4, walk: 6, sit: 3, slurp: 6, happy: 4, sleepy: 4 });
-    expect(FRAMES).toHaveLength(178 + 10 + 18 + 3 + 1);
-    expect(FRAMES).toHaveLength(210);
+    expect(FRAMES).toHaveLength(210 + 13);
+    expect(FRAMES).toHaveLength(223);
     expect(FRAMES.slice(0, 26).map((f) => f.key)).toEqual([
       ...[
         'cat/tabby/idle_0',

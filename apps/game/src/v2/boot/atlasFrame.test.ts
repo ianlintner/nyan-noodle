@@ -160,7 +160,7 @@ describe('rigLoadState', () => {
 describe('resolveAtlasFrame', () => {
   it('resolves every manifest key on mocked loaded atlases', () => {
     const s = loaded();
-    expect(FRAMES).toHaveLength(210);
+    expect(FRAMES).toHaveLength(223);
     for (const frame of FRAMES as readonly { category: string; key: string }[]) {
       expect(resolveAtlasFrame(s as never, frame.key), frame.key).toEqual({
         texture: pageForCategory(frame.category),

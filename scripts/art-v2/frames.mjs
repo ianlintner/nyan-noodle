@@ -19,6 +19,7 @@ import { nineSliceFrames } from './pieces/nineSlices.mjs';
 import { uiIconFrames } from './pieces/uiIcons.mjs';
 import { stampFrames } from './pieces/stamps.mjs';
 import { crestFrames } from './pieces/crest.mjs';
+import { lightingFxFrames } from './pieces/lightingFx.mjs';
 
 /** @returns {{key:string,image:{w:number,h:number,rgba:Uint8Array}}[]} in manifest order. */
 export function buildAllManifestFrames(defs = FRAMES) {
@@ -42,6 +43,7 @@ export function buildAllManifestFrames(defs = FRAMES) {
       ...uiIconFrames(),
       ...stampFrames(),
       ...crestFrames(),
+      ...lightingFxFrames(),
     ].map((f) => [f.key, f.image]),
   );
   return defs.map((def) => {

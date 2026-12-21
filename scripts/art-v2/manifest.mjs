@@ -190,5 +190,20 @@ for (const id of ['purrfect', 'sold_out', 'goal_met'])
   frames.push({ key: `ui/stamp_${id}`, category: 'ui', w: 72, h: 36, pivot: null });
 frames.push({ key: 'ui/crest_title', category: 'ui', w: 256, h: 84, pivot: null });
 
+// NN-A1.5 appended rows: 13 lighting FX (3 soft masks, shadow, steam, coins, hearts).
+for (const [id, w, h] of [
+  ['light_punch_96', 96, 96],
+  ['glow_lantern_96', 96, 96],
+  ['glow_stove_64', 64, 64],
+  ['shadow_cat', 28, 10],
+])
+  frames.push({ key: `fx/${id}`, category: 'fx', w, h, pivot: null });
+for (let i = 0; i < 3; i++)
+  frames.push({ key: `fx/steam_${i}`, category: 'fx', w: 16, h: 16, pivot: null });
+for (let i = 0; i < 4; i++)
+  frames.push({ key: `fx/coin_${i}`, category: 'fx', w: 16, h: 16, pivot: null });
+for (let i = 0; i < 2; i++)
+  frames.push({ key: `fx/heart_${i}`, category: 'fx', w: 16, h: 16, pivot: null });
+
 /** @type {{ key: string, category: string, w: number, h: number, pivot: {x:number,y:number}|null }[]} */
 export const FRAMES = frames;
