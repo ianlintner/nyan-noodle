@@ -1,0 +1,185 @@
+/**
+ * G3.4 closing coaster. Reads the settled DayReport from save.state.lastReport
+ * and offers Next Day / Settings at the bottom of a centred modal.
+ */
+import type Phaser from 'phaser';
+import type { Rect, ViewportModel } from '../boot/viewport';
+import { layout } from './layout/table';
+import { SLICE_SKINS, makeSlice } from './kit/nineSlice';
+import { createPrimaryButton, createToolButton } from './kit/buttons';
+import { createStamp, type StampHandle } from './kit/stamp';
+import { registerTarget, setTargetBounds, setTargetVisible, unregisterTarget } from './hit';
+import { attachTap } from './gesture';
+import { createPixelText, setPixelTextPosition, destroyPixelText } from './text';
+import { setTextVisible } from './audit';
+import type { DayReport } from '@nyan-noodle/sim';
+import type { LiveBridge } from '../meta/liveBridge';
+
+export type CoasterLayout = { panel: Rect; stamp: Rect; next: Rect; settings: Rect };
+
+/** Panel centred below the HUD; action row remains inside 200x220 and 320x125. */
+export function coasterLayout(vp: ViewportModel): CoasterLayout {
+  const r = layout(vp);
+  const availW = vp.uiW - vp.uiSafe.left - vp.uiSafe.right;
+  const availH = vp.uiH - vp.uiSafe.bottom - (r.hudTop.y + r.hudTop.h + 8);
+  const w = Math.min(320, Math.max(200, availW - 16));
+  const h = Math.min(220, Math.max(125, availH));
+  const x = Math.floor((vp.uiW - w) / 2);
+  const y = r.hudTop.y + r.hudTop.h + 8;
+  const rowY = y + h - 42;
+  const rowW = 180;
+  const rowX = x + Math.floor((w - rowW) / 2);
+  return {
+    panel: { x, y, w, h },
+    stamp: { x: x + w - 72, y: y + 8, w: 64, h: 30 },
+    next: { x: rowX, y: rowY, w: 140, h: 36 },
+    settings: { x: rowX + 148, y: rowY, w: 32, h: 32 },
+  };
+}
+
+export const stampFor = (report: DayReport, perfects: number): string => {
+  if (report.stockLeft === 0) return 'SOLD OUT';
+  if (perfects >= 3) return 'PURRfect';
+  return 'GOAL MET';
+};
+
+export type CoasterModalHandle = {
+  setVisible(v: boolean): void;
+  sync(vp: ViewportModel, report: DayReport | null, perfects: number): void;
+  destroy(): void;
+};
+
+const FIELDS = [
+  'customersServed',
+  'revenue',
+  'tips',
+  'profit',
+  'reputation',
+  'stockLeft',
+  'perfectBowls',
+] as const;
+
+export function createCoasterModal(
+  scene: Phaser.Scene,
+  bridge: LiveBridge,
+  onSettings: () => void,
+): CoasterModalHandle {
+  const vp = scene.registry.get('v2Viewport') as ViewportModel;
+  const at = coasterLayout(vp);
+  const panel = makeSlice(scene, SLICE_SKINS.modal_frame, at.panel.w, at.panel.h);
+  panel.setPosition(at.panel.x, at.panel.y);
+  let stampLabel = 'GOAL MET';
+  let stamp: StampHandle = createStamp(scene, {
+    id: 'closing.stamp',
+    x: at.stamp.x,
+    y: at.stamp.y,
+    label: stampLabel,
+  });
+  const texts = FIELDS.map((field, i) =>
+    createPixelText(scene, {
+      id: `closing.${field}`,
+      x: at.panel.x + 12,
+      y: at.panel.y + 16 + i * 18,
+      text: `${field}: 0`,
+      role: 'body',
+      color: 'ink',
+      parentRect: at.panel,
+    }),
+  );
+  const next = createPrimaryButton(scene, {
+    id: 'closing.nextDay',
+    x: at.next.x,
+    y: at.next.y,
+    uiW: 140,
+    uiH: 36,
+    label: 'Next Day',
+    zone: 'counter',
+    group: 'closing',
+    onClick: () => bridge.nextDay(),
+  });
+  // Frozen world.spec taps 'counter.primary' after closing, so the coaster's
+  // Next Day action keeps that legacy id as an alias for the closing phase.
+  const alias = scene.add.zone(at.next.x, at.next.y, 140, 36).setOrigin(0, 0);
+  registerTarget(scene, alias, {
+    id: 'counter.primary',
+    group: 'closing',
+    zone: 'counter',
+    uiW: 140,
+    uiH: 36,
+    words: 1,
+  });
+  const detachAlias = attachTap(alias, () => bridge.nextDay());
+  const settings = createToolButton(scene, {
+    id: 'closing.settings',
+    x: at.settings.x,
+    y: at.settings.y,
+    zone: 'counter',
+    group: 'closing',
+    onClick: onSettings,
+  });
+  let visible = false;
+  const setVisible = (v: boolean): void => {
+    visible = v;
+    panel.setVisible(v);
+    stamp.setVisible(v);
+    for (let i = 0; i < texts.length; i++) {
+      texts[i]!.setVisible(v);
+      setTextVisible(`closing.${FIELDS[i]}`, v);
+    }
+    next.setVisible(v);
+    settings.setVisible(v);
+    alias.setVisible(v);
+    setTargetVisible('counter.primary', v);
+  };
+  setVisible(false);
+
+  return {
+    setVisible,
+    sync(nextVp, report, perfects) {
+      const r = coasterLayout(nextVp);
+      panel.setPosition(r.panel.x, r.panel.y);
+      panel.setDisplaySize(r.panel.w, r.panel.h);
+      const label = report ? stampFor(report, perfects) : 'GOAL MET';
+      if (label !== stampLabel) {
+        stamp.destroy();
+        stampLabel = label;
+        stamp = createStamp(scene, {
+          id: 'closing.stamp',
+          x: r.stamp.x,
+          y: r.stamp.y,
+          label,
+        });
+        stamp.setVisible(visible);
+      } else {
+        stamp.setPosition(r.stamp.x, r.stamp.y);
+      }
+      next.setPosition(r.next.x, r.next.y);
+      settings.setPosition(r.settings.x, r.settings.y);
+      alias.setPosition(r.next.x, r.next.y);
+      setTargetBounds('counter.primary', r.next);
+      for (let i = 0; i < FIELDS.length; i++) {
+        const field = FIELDS[i]!;
+        const value = report ? report[field] : 0;
+        setPixelTextPosition(
+          texts[i]!,
+          `closing.${field}`,
+          r.panel.x + 12,
+          r.panel.y + 16 + i * 18,
+          r.panel,
+          `${field}: ${value}`,
+          7,
+        );
+      }
+    },
+    destroy() {
+      panel.destroy();
+      stamp.destroy();
+      for (let i = 0; i < FIELDS.length; i++) destroyPixelText(`closing.${FIELDS[i]}`, texts[i]!);
+      next.destroy();
+      settings.destroy();
+      detachAlias();
+      unregisterTarget('counter.primary');
+      alias.destroy();
+    },
+  };
+}
