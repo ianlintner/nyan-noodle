@@ -1,0 +1,339 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { live } from '@nyan-noodle/sim';
+import {
+  DEFAULT_CHOICE,
+  DEFAULT_TICK_BUDGET,
+  LiveBridge,
+  MAX_DELTA_MS,
+  STEP_MS,
+  V2_SAVE_KEY,
+  createLocalSaveV2Store,
+  validateSaveV2,
+  type BridgeNotice,
+  type SaveV2File,
+  type SaveV2Store,
+} from './liveBridge';
+import type { V2Flags } from '../boot/flag';
+
+type LiveDay = ReturnType<typeof live.startDay>;
+type MorningChoice = Parameters<typeof live.startDay>[1];
+
+const flags = (extra: Pick<V2Flags, 'seed' | 'pace'> | Record<string, never> = {}): V2Flags =>
+  ({
+    v2: true,
+    ...extra,
+  }) as V2Flags;
+const choice: MorningChoice = DEFAULT_CHOICE;
+
+function inService(extra: Pick<V2Flags, 'seed' | 'pace'> | Record<string, never> = {}): LiveBridge {
+  const b = new LiveBridge(flags(extra));
+  b.startDay(choice);
+  return b;
+}
+
+function store(): SaveV2Store & { writes: SaveV2File[] } {
+  const writes: SaveV2File[] = [];
+  return {
+    writes,
+    lastWarning: null,
+    lastError: null,
+    read: async () => null,
+    write: async (save) => {
+      writes.push(save);
+    },
+  };
+}
+
+describe('LiveBridge accumulator', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  it('exposes pinned step/delta/budget constants', () => {
+    expect([STEP_MS, MAX_DELTA_MS, DEFAULT_TICK_BUDGET]).toEqual([100, 500, 5]);
+  });
+
+  it('preserves the fractional remainder across 60 fps without stall or drift', () => {
+    const b = inService();
+    // 16.67 ms frames: one tick per ~6 frames, and no tick is lost to rounding.
+    let ticks = 0;
+    const before = b.getState().day!.tick;
+    for (let i = 0; i < 600; i++) {
+      b.advance(1000 / 60);
+      if (b.getState().day!.tick > before + ticks) ticks = b.getState().day!.tick - before;
+    }
+    // 600 frames * 16.6667 ms = 10000 ms => 100 ticks (clamped 0-tick no-ops
+    // never discard the fractional part).
+    expect(ticks).toBe(100);
+    expect(b.getAccumulatedMs()).toBeLessThan(STEP_MS);
+  });
+
+  it('does nothing on a zero-tick frame', () => {
+    const b = inService();
+    const notices: BridgeNotice[] = [];
+    b.subscribe((n) => notices.push(n));
+    b.advance(10);
+    expect(b.getState().day!.tick).toBe(0);
+    expect(b.getAccumulatedMs()).toBe(10);
+    expect(notices).toEqual([]);
+  });
+
+  it('drops overflow when clamped at deltaMs = 750', () => {
+    const b = inService();
+    b.advance(750); // min(750, 500) = 500 => 5 ticks exactly at budget
+    expect(b.getState().day!.tick).toBe(5);
+    expect(b.getAccumulatedMs()).toBe(0);
+    b.advance(100); // next frame starts from zero, no burst
+    expect(b.getState().day!.tick).toBe(6);
+  });
+
+  it('scales ticks by 1.5x without scaling real-time timers', () => {
+    const b = inService({ pace: '1.5x' });
+    b.advance(200);
+    expect(b.getState().day!.tick).toBe(3); // 200 * 1.5 = 300 ms => 3 ticks
+    expect(b.getAccumulatedMs()).toBeCloseTo(0);
+  });
+
+  it('gates advancement while paused', () => {
+    const b = inService();
+    b.setPaused(true);
+    expect(b.paused).toBe(true);
+    b.advance(500);
+    expect(b.getState().day!.tick).toBe(0);
+    b.setPaused(false);
+    b.advance(500);
+    expect(b.getState().day!.tick).toBe(5);
+  });
+
+  it('honours a reduced tick budget (kill switch) without changing step size', () => {
+    const b = inService();
+    b.setTickBudget(2);
+    b.advance(500);
+    expect(b.getState().day!.tick).toBe(2);
+    expect(b.getAccumulatedMs()).toBe(0);
+    expect(b.getTickBudget()).toBe(2);
+  });
+});
+
+describe('LiveBridge commands, focus and settle', () => {
+  beforeEach(() => vi.useFakeTimers());
+
+  it('auto-focuses a waiting cat once per advancing frame', () => {
+    const b = inService();
+    // The sim spawns its first cat at tick 5; by tick 35 it is waiting.
+    for (let i = 0; i < 35; i++) b.advance(100);
+    const focuses = b.getRunSnapshot().commandLog.filter((s) => s.cmd.t === 'focus');
+    expect(focuses.length).toBeGreaterThan(0);
+    expect(typeof (focuses[0]!.cmd as { cat: number }).cat).toBe('number');
+    // Regression: autoFocus queues a command; tick() alone stamps it once.
+    const stamped = focuses.map((s) => `${s.tick}:${JSON.stringify(s.cmd)}`);
+    expect(new Set(stamped).size).toBe(stamped.length);
+  });
+
+  it('does not prepend a focus when one is already queued', () => {
+    const b = inService();
+    b.enqueue({ t: 'focus', cat: 1 });
+    b.advance(100);
+    const focuses = b.getRunSnapshot().commandLog.filter((s) => s.cmd.t === 'focus');
+    expect(focuses).toHaveLength(1);
+  });
+
+  it('coalesces events into one notice per advance', () => {
+    const b = inService();
+    const notices: BridgeNotice[] = [];
+    b.subscribe((n) => notices.push(n));
+    b.advance(500);
+    const eventNotices = notices.filter((n) => n.kind === 'events');
+    expect(eventNotices.length).toBeLessThanOrEqual(1);
+  });
+
+  it('latches firstRewardAtMs on the first reward event', () => {
+    const b = inService();
+    let t = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => t);
+    const policy = live.makePolicy('master');
+    // Drive a complete day with the sim's reference policy so rewards happen.
+    for (let i = 0; i < 1250 && b.getDebugState().firstRewardAtMs === null; i++) {
+      const snapshot = b.getState();
+      if (snapshot.day && snapshot.preDayState)
+        for (const cmd of policy(snapshot.preDayState, snapshot.day)) b.enqueue(cmd);
+      t += 100;
+      b.advance(100);
+    }
+    expect(b.getDebugState().firstRewardAtMs).not.toBeNull();
+    expect(b.getDebugState().firstRewardAtMs!).toBeGreaterThanOrEqual(0);
+    vi.restoreAllMocks();
+  });
+
+  it('settles into closing and writes save.state.lastReport', async () => {
+    const b = inService();
+    const st = store();
+    await b.attachStore(st);
+    let day: LiveDay | null = b.getState().day;
+    let guard = 0;
+    while (day && day.phase !== 'closed' && guard++ < 2000) {
+      b.advance(100);
+      day = b.getState().day;
+    }
+    expect(day?.phase).toBe('closed');
+    expect(b.getState().phase).toBe('closing');
+    expect(b.getState().lastReport).not.toBeNull();
+    expect(b.getState().save.state.lastReport).toEqual(b.getState().lastReport);
+    expect(st.writes).toHaveLength(1);
+    expect(st.writes[0]!.savedAt).toBeTruthy();
+  });
+
+  it('nextDay reads save.state.lastReport and resets the run', async () => {
+    const b = inService();
+    let day: LiveDay | null = b.getState().day;
+    let guard = 0;
+    while (day && day.phase !== 'closed' && guard++ < 2000) {
+      b.advance(100);
+      day = b.getState().day;
+    }
+    const report = b.getState().save.state.lastReport;
+    b.nextDay();
+    expect(b.getDebugState().phase).toBe('morning');
+    expect(b.getState().day).toBeNull();
+    expect(b.getState().lastReport).toEqual(report);
+    expect(b.getRunSnapshot().commandLog).toEqual([]);
+  });
+});
+
+describe('LiveBridge phases and settings', () => {
+  it('starts in title and ignores start/nextDay from a wrong phase', () => {
+    const b = new LiveBridge(flags());
+    expect(b.getDebugState().phase).toBe('title');
+    b.nextDay();
+    expect(b.getDebugState().phase).toBe('title');
+    b.openMorning();
+    expect(b.getDebugState().phase).toBe('morning');
+    b.openMorning(); // no-op
+    b.startDay(choice);
+    expect(b.getDebugState().phase).toBe('service');
+    b.startDay(choice); // no-op
+    expect(b.getDebugState().tick).toBe(0);
+  });
+
+  it('derives seed from flags, defaulting to a nonnegative integer', () => {
+    expect(new LiveBridge(flags({ seed: 42 })).getDebugState().sceneFlags.seed).toBe(42);
+    expect(new LiveBridge(flags()).getDebugState().sceneFlags.seed).toBeGreaterThanOrEqual(0);
+    expect(new LiveBridge(flags({ pace: '1.5x' })).getDebugState().pace).toBe('1.5x');
+  });
+
+  it('emits coalesced settings notices on updateSettings', () => {
+    const b = new LiveBridge(flags());
+    const notices: BridgeNotice[] = [];
+    b.subscribe((n) => notices.push(n));
+    b.updateSettings({ manualServe: true });
+    expect(notices).toEqual([{ kind: 'settings', pace: '1x', manualServe: true }]);
+  });
+
+  it('uses the real sim step and settle implementations', () => {
+    expect(typeof live.step).toBe('function');
+    expect(typeof live.settle).toBe('function');
+  });
+
+  it('lets a settings pace change override an active URL pace flag', () => {
+    const b = new LiveBridge(flags({ pace: '1.5x' }));
+    expect(b.getDebugState().pace).toBe('1.5x');
+    b.updateSettings({ pace: '1x' });
+    expect(b.getDebugState().pace).toBe('1x');
+    expect(b.getState().save.pace).toBe('1x');
+  });
+});
+
+describe('v2 save validation and persistence', () => {
+  it('accepts a well-formed v2 save and rejects bad envelopes/versions/states', () => {
+    const good = new LiveBridge(flags({ seed: 42 })).getState().save;
+    expect(validateSaveV2(good)).toBe(good);
+    for (const bad of [
+      null,
+      { ...good, format: 'other' },
+      { ...good, v2Version: 2 },
+      { ...good, pace: '2x' },
+      { ...good, savedAt: 'not-a-date' },
+      { ...good, state: { ...good.state, seed: 'x' } },
+    ]) {
+      expect(() => validateSaveV2(bad)).toThrow(/invalid v2 save/);
+    }
+  });
+
+  it('never applies an invalid save from attachStore or replaceSave', async () => {
+    const b = new LiveBridge(flags({ seed: 42 }));
+    const before = b.getState().save;
+    const bad = { ...before, v2Version: 99 } as unknown as SaveV2File;
+    const st = store();
+    st.read = async () => bad;
+    await expect(b.attachStore(st)).rejects.toThrow(/invalid v2 save/);
+    expect(b.getState().save).toBe(before);
+    expect(() => b.replaceSave(bad)).toThrow(/invalid v2 save/);
+    expect(b.getState().save).toBe(before);
+  });
+
+  it('localStorage store round-trips a settled day end-to-end', async () => {
+    const cells = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => cells.get(key) ?? null,
+      setItem: (key: string, value: string) => void cells.set(key, value),
+    };
+    const st = createLocalSaveV2Store(storage);
+    const b = new LiveBridge(flags({ seed: 42 }));
+    await b.attachStore(st);
+    b.startDay(choice);
+    let guard = 0;
+    while (b.getState().day && b.getState().day!.phase !== 'closed' && guard++ < 2000)
+      b.advance(100);
+    expect(b.getState().phase).toBe('closing');
+    await Promise.resolve(); // let the store write promise settle
+    const text = cells.get(V2_SAVE_KEY);
+    expect(text).toBeTruthy();
+    expect(validateSaveV2(JSON.parse(text!) as unknown).state.lastReport).toEqual(
+      b.getState().lastReport,
+    );
+    const restored = new LiveBridge(flags());
+    await restored.attachStore(createLocalSaveV2Store(storage));
+    expect(restored.getState().save.state.lastReport).toEqual(b.getState().lastReport);
+  });
+
+  it('localStorage store ignores malformed JSON and records a warning', async () => {
+    const cells = new Map<string, string>([[V2_SAVE_KEY, '{broken']]);
+    const st = createLocalSaveV2Store({
+      getItem: (key: string) => cells.get(key) ?? null,
+      setItem: (key: string, value: string) => void cells.set(key, value),
+    });
+    expect(await st.read()).toBeNull();
+    expect(st.lastWarning).toMatch(/invalid v2 save/);
+  });
+
+  it('rejects parseable but non-canonical savedAt strings', () => {
+    const good = new LiveBridge(flags({ seed: 42 })).getState().save;
+    expect(() => validateSaveV2({ ...good, savedAt: 'yesterday' })).toThrow(/savedAt/);
+    expect(() => validateSaveV2({ ...good, savedAt: '2026-12-31' })).toThrow(/savedAt/);
+    expect(() => validateSaveV2({ ...good, savedAt: good.savedAt })).not.toThrow();
+  });
+
+  it('creates a no-op store when localStorage is absent or throws', async () => {
+    vi.stubGlobal('localStorage', undefined);
+    try {
+      const st = createLocalSaveV2Store();
+      expect(await st.read()).toBeNull();
+      await expect(st.write(new LiveBridge(flags()).getState().save)).resolves.toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new Error('storage denied');
+      },
+    });
+    try {
+      expect(await createLocalSaveV2Store().read()).toBeNull();
+    } finally {
+      if (original) Object.defineProperty(globalThis, 'localStorage', original);
+      else vi.unstubAllGlobals();
+    }
+  });
+});

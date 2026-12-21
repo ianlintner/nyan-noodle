@@ -7,6 +7,10 @@ export type V2Flags = {
   reducedMotion: boolean;
   room: 'cart' | 'grand-hall';
   scene: 'world' | 'kit';
+  /** Optional deterministic sim seed: `?seed=<nonnegative integer>`. */
+  readonly seed?: number;
+  /** Optional non-persisted pace override: `?pace=1x|1.5x`. */
+  readonly pace?: '1x' | '1.5x';
 };
 
 /** `?v2=1` or the persisted `nyan-noodle/v2 === '1'` preference opts into the v2 shell. */
@@ -28,7 +32,7 @@ export function isV2Enabled(
 export function readV2Flags(search = window.location.search): V2Flags {
   const q = new URLSearchParams(search);
   const quality = q.get('quality') === 'low' ? 'low' : 'high';
-  return {
+  const flags: V2Flags = {
     v2: isV2Enabled(search),
     quality,
     largeUi: q.get('largeUi') === '1',
@@ -37,4 +41,15 @@ export function readV2Flags(search = window.location.search): V2Flags {
     room: q.get('room') === 'grand-hall' ? 'grand-hall' : 'cart',
     scene: q.get('scene') === 'kit' ? 'kit' : 'world',
   };
+  // Attach optional keys only when valid, so readV2Flags('') keeps its exact
+  // pinned default shape (deep-equal tests rely on no extra undefined keys).
+  const extra: { seed?: number; pace?: '1x' | '1.5x' } = {};
+  const seedText = q.get('seed');
+  if (seedText !== null && /^\d+$/.test(seedText)) {
+    const seed = Number(seedText);
+    if (Number.isSafeInteger(seed) && seed >= 0) extra.seed = seed;
+  }
+  const pace = q.get('pace');
+  if (pace === '1x' || pace === '1.5x') extra.pace = pace;
+  return { ...flags, ...extra };
 }

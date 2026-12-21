@@ -6,8 +6,10 @@ import { preloadV2Assets } from '../boot/preload';
 import { ROOM_SIZES, type RoomId, type ViewportModel } from '../boot/viewport';
 import { applyWorldCamera, type FollowTarget } from './camera';
 import { createCartStage, type CartStageHandle } from './cartStage';
+import type { LiveBridge } from '../meta/liveBridge';
+import { createCatPool, type CatPoolHandle } from './actors/CatPool';
 
-/** Thin v2 world orchestrator: camera fitting plus the room's stage layer. */
+/** Thin v2 world orchestrator: camera fitting, stage layer and live sim pump. */
 export class WorldScene extends Phaser.Scene {
   private vp!: ViewportModel;
   private room: RoomId = 'cart';
@@ -15,6 +17,10 @@ export class WorldScene extends Phaser.Scene {
   private floor?: Phaser.GameObjects.Rectangle;
   private cart?: CartStageHandle;
   private followTarget?: FollowTarget;
+  private bridge?: LiveBridge;
+  private cats?: CatPoolHandle;
+  private slowFrames = 0;
+  private fastFrames = 0;
 
   constructor() {
     super('world');
@@ -41,8 +47,15 @@ export class WorldScene extends Phaser.Scene {
     const flags = this.registry.get('v2Flags') as V2Flags | undefined;
     this.room = flags?.room ?? 'cart';
     this.vp = this.registry.get('v2Viewport') as ViewportModel;
+    this.bridge = this.registry.get('v2Bridge') as LiveBridge | undefined;
     this.draw();
     this.updateCamera();
+    if (this.bridge)
+      this.cats = createCatPool(
+        this,
+        this.bridge,
+        () => this.bridge!.getState().save.state.regulars,
+      );
     // World first; UiScene starts cleanly above it on launch.
     this.scene.launch('ui');
   }
@@ -54,23 +67,47 @@ export class WorldScene extends Phaser.Scene {
     this.updateCamera();
   }
 
-  override update(): void {
+  override update(_t: number, deltaMs: number): void {
     this.cart?.updateLayout(this.cameras.main);
+    const bridge = this.bridge;
+    if (!bridge) return;
+    if (bridge.getState().phase === 'service' && !bridge.paused && !document.hidden)
+      bridge.advance(deltaMs);
+    this.updateBudget(deltaMs);
+    this.cats?.sync(bridge.getState().day);
+  }
+
+  /** STYLEBOOK F6/E6: low quality or sustained slow frames cut sim tick budget. */
+  private updateBudget(deltaMs: number): void {
+    const bridge = this.bridge;
+    if (!bridge) return;
+    if (this.vp.quality === 'low' || deltaMs > 33) {
+      this.slowFrames++;
+      this.fastFrames = 0;
+    } else {
+      this.fastFrames++;
+      this.slowFrames = 0;
+    }
+    if (this.slowFrames >= 120) bridge.setTickBudget(2);
+    else if (this.fastFrames >= 180) bridge.setTickBudget(5);
   }
 
   shutdown(): void {
     this.cart?.destroy();
     this.cart = undefined;
+    this.cats?.destroy();
+    this.cats = undefined;
   }
 
   private updateCamera(): void {
-    applyWorldCamera(
+    const camera = applyWorldCamera(
       this.cameras.main,
       this.vp.stage,
       ROOM_SIZES[this.room],
       this.vp.effDpr,
       this.followTarget,
     );
+    this.registry.set('v2WorldCamera', camera);
     this.cart?.updateLayout(this.cameras.main);
   }
 
