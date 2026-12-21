@@ -7,6 +7,7 @@ import { UiScene } from '../ui/UiScene';
 import { installAuditHook, syncAuditViewport } from '../ui/audit';
 import { KitGalleryScene } from '../ui/kit/KitGalleryScene';
 import { isReducedMotion } from '../ui/kit/motion';
+import { LiveBridge } from '../meta/liveBridge';
 
 type V2Hook = {
   sceneStarts: number;
@@ -16,6 +17,9 @@ type V2Hook = {
   viewport: () => ViewportModel;
   /** G1.3 wires audit sync here without G1.1 importing audit.ts. */
   onResize?: (vp: ViewportModel) => void;
+  bridgeState?: () => ReturnType<LiveBridge['getDebugState']>;
+  /** G3.2 test hook: stamped command log for e2e tap assertions. */
+  bridgeCommands?: () => ReturnType<LiveBridge['getRunSnapshot']>['commandLog'];
 };
 
 const queryInsets = (search: string): Partial<Insets> => {
@@ -86,6 +90,7 @@ function makeViewport(
 /** Boots the v2 full-bleed device-pixel shell. Never touches the classic session. */
 export function bootV2(): void {
   const flags = readV2Flags();
+  const bridge = flags.scene === 'world' ? new LiveBridge(flags) : undefined;
   const host = document.getElementById('game');
   if (!host) throw new Error('#game host missing');
   Object.assign(host.style, { position: 'fixed', inset: '0' });
@@ -120,6 +125,8 @@ export function bootV2(): void {
       };
     },
     viewport: () => vp,
+    bridgeState: bridge ? () => bridge.getDebugState() : undefined,
+    bridgeCommands: bridge ? () => bridge.getRunSnapshot().commandLog : undefined,
   };
   (window as unknown as { __nyanV2: V2Hook }).__nyanV2 = hook;
 
@@ -138,6 +145,7 @@ export function bootV2(): void {
   });
   game.registry.set('v2Viewport', vp);
   game.registry.set('v2Flags', flags);
+  if (bridge) game.registry.set('v2Bridge', bridge);
 
   const applyCanvasStyle = (): void => {
     // Scale.NONE never writes canvas styles: pin the CSS box to the visual

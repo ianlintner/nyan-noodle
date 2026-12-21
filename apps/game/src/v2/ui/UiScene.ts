@@ -1,19 +1,83 @@
+/**
+ * G1.2 overlay camera + G1.3 layout-driven UI. In G3.2 the primary button
+ * starts a service day, and UiScene owns the world->UI cat targets/bubbles.
+ */
 import Phaser from 'phaser';
 import { PALETTE_V2 } from '../../theme/paletteV2';
 import { hexToNumber } from '../../theme/palette';
-import type { Rect, ViewportModel } from '../boot/viewport';
+import type { Insets, Rect, ViewportModel } from '../boot/viewport';
 import { layout, type SlotId } from './layout/table';
-import { registerTarget, setTargetBounds } from './hit';
+import { registerTarget, setTargetBounds, setTargetVisible } from './hit';
 import { preloadV2Assets } from '../boot/preload';
 import { CAP_HEIGHT_UI, createPixelText, setPixelTextPosition } from './text';
+import { live } from '@nyan-noodle/sim';
+import type { LiveBridge } from '../meta/liveBridge';
+
+type Command = Parameters<LiveBridge['enqueue']>[0];
+import { createOrderBubble, orderText, type OrderBubbleHandle } from './OrderBubble';
+
+type WorldCamera = { readonly zoom: number; readonly scrollX: number; readonly scrollY: number };
 
 /**
- * G1.2 overlay camera + G1.3 layout-driven UI. Five plain rectangle
- * placeholders stand in for the kit widgets that land in G1.4/G1.5.
+ * Exact device-pixel -> UI transform: the world camera is clipped to vp.stage
+ * and the UI camera uses vp.uiZoom (never effDpr).
  */
+export function worldToStageUi(
+  world: { readonly x: number; readonly y: number },
+  cam: WorldCamera,
+  vp: Pick<ViewportModel, 'stage' | 'uiZoom'>,
+): { readonly x: number; readonly y: number } {
+  const devX = vp.stage.x + (world.x - cam.scrollX) * cam.zoom;
+  const devY = vp.stage.y + (world.y - cam.scrollY) * cam.zoom;
+  return { x: devX / vp.uiZoom, y: devY / vp.uiZoom };
+}
+
+/** Symmetric push-apart guard for two 30x30 zones when Z drops to 2. */
+export function seatRects(
+  anchors: readonly ({ readonly x: number; readonly y: number } | null)[],
+  vp: ViewportModel,
+  safe: Insets,
+): (Rect | null)[] {
+  const out: { x: number; y: number; w: number; h: number }[] = anchors.map((a) =>
+    a ? { x: a.x - 15, y: a.y - 15, w: 30, h: 30 } : { x: 0, y: 0, w: 0, h: 0 },
+  );
+  if (anchors.some((a) => !a)) return anchors.map(() => null);
+  const [a, b] = out as [
+    { x: number; y: number; w: number; h: number },
+    { x: number; y: number; w: number; h: number },
+  ];
+  // U3: 8 CSS px clearance, expressed in UI px for this viewport.
+  const gapUi = Math.ceil((8 * vp.effDpr) / vp.uiZoom);
+  const minDist = 30 + gapUi;
+  const ax = a.x + 15;
+  const bx = b.x + 15;
+  if (bx - ax >= minDist) return out;
+  const mid = (ax + bx) / 2;
+  const stageL = vp.stage.x / vp.uiZoom;
+  const stageR = (vp.stage.x + vp.stage.w) / vp.uiZoom;
+  const minX = stageL + safe.left / vp.uiZoom;
+  const maxX = stageR - safe.right / vp.uiZoom;
+  let left = mid - minDist / 2;
+  let right = mid + minDist / 2;
+  if (left < minX) {
+    left = minX;
+    right = Math.min(maxX, left + minDist);
+  } else if (right > maxX) {
+    right = maxX;
+    left = Math.max(minX, right - minDist);
+  }
+  a.x = left - 15;
+  b.x = right - 15;
+  return out;
+}
+
 export class UiScene extends Phaser.Scene {
   private rects = new Map<SlotId, Phaser.GameObjects.Rectangle>();
   private statusText?: Phaser.GameObjects.BitmapText;
+  private bridge?: LiveBridge;
+  private vp?: ViewportModel;
+  private catZones: Phaser.GameObjects.Zone[] = [];
+  private bubbles: OrderBubbleHandle[] = [];
 
   constructor() {
     super('ui');
@@ -27,6 +91,8 @@ export class UiScene extends Phaser.Scene {
   create(): void {
     const vp = this.registry.get('v2Viewport') as ViewportModel | undefined;
     if (!vp) return;
+    this.vp = vp;
+    this.bridge = this.registry.get('v2Bridge') as LiveBridge | undefined;
     const r = layout(vp);
     this.makeRect('hudTop', r.hudTop, PALETTE_V2.woodUmber, false);
     this.makeRect('counterDock', r.counterDock, PALETTE_V2.woodDark, false);
@@ -59,8 +125,45 @@ export class UiScene extends Phaser.Scene {
       uiH: 36,
       words: 1,
     });
-    primary.on('pointerdown', () => {});
+    primary.on('pointerdown', () => this.bridge?.startDay());
+    this.createWorldTargets();
     this.onViewportChange(vp);
+  }
+
+  private createWorldTargets(): void {
+    for (let seat = 0; seat < 2; seat++) {
+      const zone = this.add.zone(0, 0, 30, 30).setOrigin(0, 0);
+      zone.setInteractive({ useHandCursor: true });
+      const id = `world.cat.${seat}`;
+      registerTarget(this, zone, {
+        id,
+        group: 'world',
+        zone: 'world',
+        uiW: 30,
+        uiH: 30,
+        words: 1,
+      });
+      zone.on('pointerdown', () => this.onCatTap(seat));
+      this.catZones.push(zone);
+      this.bubbles.push(createOrderBubble(this, `order.bubble.${seat}`));
+      setTargetVisible(id, false);
+    }
+  }
+
+  private onCatTap(seat: number): void {
+    const bridge = this.bridge;
+    const day = bridge?.getState().day;
+    if (!bridge || !day) return;
+    const id = day.seats[seat];
+    if (id === null || id === undefined) return;
+    const cat = day.cats.find((c) => c.id === id);
+    if (!cat) return;
+    let cmd: Command | null = null;
+    if (cat.pendingTip > 0) cmd = { t: 'collect', cat: id };
+    else if (cat.state === 'waiting' && !cat.served && day.counter.focusCatId !== id)
+      cmd = { t: 'focus', cat: id };
+    else if (cat.state === 'waiting' && cat.petCooldownTicks === 0) cmd = { t: 'pet', cat: id };
+    if (cmd) bridge.enqueue(cmd);
   }
 
   private makeRect(
@@ -75,7 +178,12 @@ export class UiScene extends Phaser.Scene {
     return rect;
   }
 
+  override update(): void {
+    this.syncWorldTargets();
+  }
+
   onViewportChange(vp: ViewportModel): void {
+    this.vp = vp;
     this.cameras.main
       .setViewport(0, 0, vp.devW, vp.devH)
       .setOrigin(0, 0)
@@ -97,6 +205,58 @@ export class UiScene extends Phaser.Scene {
         'Cart',
         CAP_HEIGHT_UI,
       );
+    }
+    this.syncWorldTargets();
+  }
+
+  /** Every frame in service: reposition zones/bubbles and update audit bounds. */
+  private syncWorldTargets(): void {
+    const vp = this.vp;
+    const bridge = this.bridge;
+    if (!vp || !bridge) return;
+    const cam = this.registry.get('v2WorldCamera') as WorldCamera | undefined;
+    const day = bridge.getState().day;
+    const service = bridge.getState().phase === 'service' && !!day && !bridge.paused;
+    const anchors = [0, 1].map((seat) => {
+      if (!service || !day || !cam) return null;
+      const id = day.seats[seat];
+      if (id === null || id === undefined) return null;
+      const cat = day.cats.find((c) => c.id === id);
+      if (!cat || cat.state === 'queued') return null;
+      const seatX = 80 + seat * 64;
+      const seatY = 96 + 2 * 32;
+      return worldToStageUi({ x: seatX, y: seatY - 22 }, cam, {
+        stage: vp.stage,
+        uiZoom: vp.uiZoom,
+      });
+    });
+    const rects = seatRects(anchors, vp, {
+      left: 0,
+      right: 0,
+      top: 0,
+      bottom: 0,
+    } as Insets);
+    for (let seat = 0; seat < 2; seat++) {
+      const id = `world.cat.${seat}`;
+      const rect = rects[seat]!;
+      const zone = this.catZones[seat]!;
+      if (rect && service) {
+        zone.setPosition(rect.x, rect.y).setActive(true).setVisible(true);
+        setTargetBounds(id, rect);
+        setTargetVisible(id, true);
+        const catId = day!.seats[seat];
+        const cat =
+          catId !== null && catId !== undefined ? day!.cats.find((c) => c.id === catId) : undefined;
+        this.bubbles[seat]!.sync(
+          { x: rect.x + 15, y: rect.y + 15 },
+          cat ? orderText(cat, live.YAWN_WAIT_TICKS) : 'SHO',
+          true,
+        );
+      } else {
+        zone.setActive(false).setVisible(false);
+        setTargetVisible(id, false);
+        this.bubbles[seat]!.sync(null, 'SHO', false);
+      }
     }
   }
 }

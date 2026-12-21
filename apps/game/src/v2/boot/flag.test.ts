@@ -74,4 +74,29 @@ describe('readV2Flags', () => {
       scene: 'world',
     });
   });
+
+  it('reads a nonnegative integer seed', () => {
+    expect(readV2Flags('?seed=42')).toEqual({
+      v2: false,
+      quality: 'high',
+      largeUi: false,
+      leftHanded: false,
+      reducedMotion: false,
+      room: 'cart',
+      scene: 'world',
+      seed: 42,
+    });
+  });
+
+  it('ignores invalid seeds', () => {
+    for (const bad of ['-1', 'abc', '1.5', '']) {
+      expect(readV2Flags(`?seed=${bad}`)).not.toHaveProperty('seed');
+    }
+  });
+
+  it('reads a valid pace and can combine it with a seed', () => {
+    expect(readV2Flags('?pace=1.5x')).toMatchObject({ pace: '1.5x' });
+    expect(readV2Flags('?seed=7&pace=1x')).toMatchObject({ seed: 7, pace: '1x' });
+    expect(readV2Flags('?pace=2x')).not.toHaveProperty('pace');
+  });
 });
