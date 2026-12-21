@@ -38,7 +38,7 @@ type Hooks = {
 };
 
 const PROFILES = REFERENCE_VIEWPORTS.filter((r) =>
-  ['phone-portrait', 'phone-landscape', 'desktop-1366'].includes(r.label),
+  ['phone-portrait', 'tablet-portrait', 'desktop-1920'].includes(r.label),
 );
 
 async function open(
@@ -101,6 +101,20 @@ async function closeDay(page: Page): Promise<void> {
     const s = await state(page);
     throw new Error(`closeDay stuck: ${JSON.stringify(s)} (${String(error)})`);
   });
+}
+
+/** Sweep a real service day to the rush boundary without wall-clock waiting. */
+async function sweepTo(page: Page, targetTick: number): Promise<void> {
+  const swept = await page.evaluate((target) => {
+    const h = window as unknown as Hooks;
+    for (let i = 0; i < 900; i++) {
+      const s = h.__nyanV2!.bridgeState!();
+      if (s.phase !== 'service' || s.tick >= target) break;
+      h.__nyanV2!.bridgeAdvance!(500);
+    }
+    return h.__nyanV2!.bridgeState!().tick;
+  }, targetTick);
+  expect(swept, `swept through tick ${targetTick}`).toBeGreaterThanOrEqual(targetTick);
 }
 
 async function shot(page: Page, name: string): Promise<void> {
@@ -186,6 +200,7 @@ test.describe('v2 three-day loop', () => {
             { timeout: 30_000 },
           );
           if (day === 1) await settingsProof(page);
+          await sweepTo(page, 1000); // Gate 1 soak: cross the rush boundary.
           await closeDay(page);
           const report = await page.evaluate(() => {
             const texts = (window as unknown as Hooks).__nyanUi!.snapshot().texts;

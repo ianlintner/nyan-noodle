@@ -138,6 +138,32 @@ describe('LiveBridge commands, focus and settle', () => {
     expect(focuses).toHaveLength(1);
   });
 
+  it('marks only accepted UI-gesture pets for the FTUE latch', () => {
+    const b = inService();
+    const notices: BridgeNotice[] = [];
+    b.subscribe((n) => notices.push(n));
+    for (let i = 0; i < 60; i++) b.advance(100);
+    const day = b.getState().day!;
+    const cat = day.cats.find((c) => c.state === 'waiting' && c.petCooldownTicks === 0);
+    expect(cat, 'a waiting pettable cat exists').toBeDefined();
+    const catId = cat!.id;
+    // A policy/non-UI pet emits a bare heart but no user-pet marker.
+    b.enqueue({ t: 'pet', cat: catId });
+    b.advance(100);
+    expect(notices.filter((n) => n.kind === 'events').at(-1)).toMatchObject({ userPets: [] });
+    // The same gesture from the UI does mark the accepted pet (after cooldown).
+    for (let i = 0; i < 130; i++) b.advance(100);
+    const next = b
+      .getState()
+      .day!.cats.find((c) => c.state === 'waiting' && c.petCooldownTicks === 0);
+    const nextId = next?.id ?? catId;
+    b.enqueueUser({ t: 'pet', cat: nextId });
+    b.advance(100);
+    expect(notices.filter((n) => n.kind === 'events').at(-1)).toMatchObject({
+      userPets: [nextId],
+    });
+  });
+
   it('coalesces events into one notice per advance', () => {
     const b = inService();
     const notices: BridgeNotice[] = [];
