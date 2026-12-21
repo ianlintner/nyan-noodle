@@ -1,0 +1,162 @@
+/**
+ * G3.4 morning tray: three native 96x120 cards with 96x120 tap zones.
+ * 3-across on wide screens, 2+1 centred grid on narrow ones.
+ */
+import type Phaser from 'phaser';
+import { live } from '@nyan-noodle/sim';
+import type { Rect, ViewportModel } from '../boot/viewport';
+import { layout } from './layout/table';
+import { createCard, CARD_W, CARD_H } from './kit/card';
+import { createPixelText, setPixelTextPosition, destroyPixelText } from './text';
+import { registerTarget, setTargetBounds, setTargetVisible, unregisterTarget } from './hit';
+import { attachTap } from './gesture';
+import type { LiveBridge } from '../meta/liveBridge';
+
+const deal = (
+  seed: number,
+  day: number,
+): readonly [
+  'extra-chashu' | 'cozy-broth' | 'regulars-night',
+  'extra-chashu' | 'cozy-broth' | 'regulars-night',
+  'extra-chashu' | 'cozy-broth' | 'regulars-night',
+] => live.dealMorningSpecials(seed, day);
+
+export type MorningSlot = Rect;
+
+/** Pure 3-in-a-row vs 2+1 grid geometry inside the safe UI area. */
+export function morningSlots(vp: ViewportModel): readonly MorningSlot[] {
+  const r = layout(vp);
+  const topY = r.hudTop.y + r.hudTop.h + 8;
+  const bottomY = vp.uiH - vp.uiSafe.bottom - 8;
+  const left = Math.max(r.hudTop.x, vp.uiSafe.left);
+  const right = vp.uiW - vp.uiSafe.right;
+  const availW = right - left;
+  const centre = left + Math.floor(availW / 2);
+  if (availW >= CARD_W * 3 + 16) {
+    const x0 = centre - Math.floor((CARD_W * 3 + 16) / 2);
+    return [0, 1, 2].map((i) => ({ x: x0 + i * (CARD_W + 8), y: topY, w: CARD_W, h: CARD_H }));
+  }
+  const x0 = centre - CARD_W - 4;
+  const row2 = centre - Math.floor(CARD_W / 2);
+  return [
+    { x: x0, y: topY, w: CARD_W, h: CARD_H },
+    { x: x0 + CARD_W + 8, y: topY, w: CARD_W, h: CARD_H },
+    { x: row2, y: topY + CARD_H + 8, w: CARD_W, h: CARD_H },
+  ].filter((slot) => slot.y + slot.h <= bottomY + 0.001);
+}
+
+const LABELS: Readonly<Record<string, { title: string; body: string }>> = {
+  'extra-chashu': { title: 'Chashu', body: 'Extra pork' },
+  'cozy-broth': { title: 'Cozy broth', body: 'Warm bowls' },
+  'regulars-night': { title: 'Regulars', body: 'Familiar faces' },
+};
+
+export type MorningTrayHandle = {
+  setVisible(v: boolean): void;
+  sync(vp: ViewportModel, seed: number, day: number): void;
+  destroy(): void;
+};
+
+export function createMorningTray(scene: Phaser.Scene, bridge: LiveBridge): MorningTrayHandle {
+  const save = bridge.getState().save.state;
+  let choices = deal(save.seed, save.clock.day);
+  let dayAt = save.clock.day;
+  const cards = [0, 1, 2].map((i) =>
+    createCard(scene, {
+      id: `morning.card.${i}.visual`,
+      x: 0,
+      y: 0,
+      title: LABELS[choices[i]!]!.title,
+      body: LABELS[choices[i]!]!.body,
+    }),
+  );
+  // Small overlay labels are re-stamped on re-deal; createCard's own texts stay
+  // in sync via audit's registry, so only the tap semantics need mutable state.
+  const tags = [0, 1, 2].map((i) => {
+    const tag = createPixelText(scene, {
+      id: `morning.card.${i}.tag`,
+      x: 0,
+      y: 0,
+      text: choices[i]!,
+      role: 'body',
+      color: 'ink',
+      parentRect: { x: 0, y: 0, w: CARD_W, h: CARD_H },
+    });
+    tag.setVisible(false);
+    return tag;
+  });
+  const zones = [0, 1, 2].map((i) => {
+    const zone = scene.add.zone(0, 0, CARD_W, CARD_H).setOrigin(0, 0);
+    const id = `morning.card.${i}`;
+    registerTarget(scene, zone, {
+      id,
+      group: 'morning',
+      zone: 'sheet',
+      uiW: CARD_W,
+      uiH: CARD_H,
+      words: 2,
+    });
+    const detach = attachTap(zone, () => {
+      bridge.startDay({ specialId: choices[i]!, weather: 'clear' });
+    });
+    return { zone, id, detach };
+  });
+  let visible = false;
+  let currentVp = scene.registry.get('v2Viewport') as ViewportModel;
+
+  const place = (): void => {
+    const slots = morningSlots(currentVp);
+    for (let i = 0; i < cards.length; i++) {
+      const slot = slots[i];
+      const label = LABELS[choices[i]!]!;
+      if (!slot) {
+        cards[i]!.setVisible(false);
+        zones[i]!.zone.setVisible(false);
+        setTargetVisible(zones[i]!.id, false);
+        continue;
+      }
+      cards[i]!.setPosition(slot.x, slot.y);
+      zones[i]!.zone.setPosition(slot.x, slot.y);
+      setTargetBounds(zones[i]!.id, slot);
+      setPixelTextPosition(
+        tags[i]!,
+        `morning.card.${i}.tag`,
+        slot.x + 4,
+        slot.y + 70,
+        slot,
+        label.title,
+        7,
+      );
+      tags[i]!.setVisible(visible);
+      cards[i]!.setVisible(visible);
+      zones[i]!.zone.setVisible(visible);
+      setTargetVisible(zones[i]!.id, visible);
+    }
+  };
+  place();
+
+  return {
+    setVisible(v) {
+      visible = v;
+      place();
+    },
+    sync(vp, seed, day) {
+      const changed = vp !== currentVp || day !== dayAt;
+      currentVp = vp;
+      if (day !== dayAt) {
+        choices = deal(seed, day);
+        dayAt = day;
+      }
+      if (changed) place();
+    },
+    destroy() {
+      for (const card of cards) card.destroy();
+      for (const tag of tags) destroyPixelText(`morning.card.${tags.indexOf(tag)}.tag`, tag);
+      for (const z of zones) {
+        z.detach();
+        unregisterTarget(z.id);
+        z.zone.destroy();
+      }
+    },
+  };
+}

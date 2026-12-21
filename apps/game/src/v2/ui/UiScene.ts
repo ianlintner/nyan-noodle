@@ -12,12 +12,18 @@ import { preloadV2Assets } from '../boot/preload';
 import { live } from '@nyan-noodle/sim';
 import { seatFeet } from '../world/actors/CatActor';
 import type { LiveBridge } from '../meta/liveBridge';
+import { V2_UI_ATLAS_KEY } from '../boot/preload';
 
 type Command = Parameters<LiveBridge['enqueue']>[0];
 import { createOrderBubble, orderText, type OrderBubbleHandle } from './OrderBubble';
 import { createHudOverlay, type HudOverlayHandle } from './HudOverlay';
 import { createCounterDock, type CounterDockHandle } from './CounterDock';
 import type { CounterLayoutOpts } from './counterLayout';
+import { createTitleOverlay, type TitleOverlayHandle } from './TitleOverlay';
+import { createMorningTray, type MorningTrayHandle } from './MorningTray';
+import { createCoasterModal, type CoasterModalHandle } from './CoasterModal';
+import { createSettingsModal, type SettingsModalHandle } from './SettingsModal';
+import { createLiveAudio, musicModeForPhase, type LiveAudioHandle } from '../audio/liveAudio';
 
 type WorldCamera = { readonly zoom: number; readonly scrollX: number; readonly scrollY: number };
 
@@ -80,6 +86,13 @@ export class UiScene extends Phaser.Scene {
   private bubbles: OrderBubbleHandle[] = [];
   private hud?: HudOverlayHandle;
   private counter?: CounterDockHandle;
+  private title?: TitleOverlayHandle;
+  private morning?: MorningTrayHandle;
+  private coaster?: CoasterModalHandle;
+  private settings?: SettingsModalHandle;
+  private liveAudio?: LiveAudioHandle;
+  private unsubscribe?: () => void;
+  private lastPhase = '';
 
   constructor() {
     super('ui');
@@ -98,26 +111,52 @@ export class UiScene extends Phaser.Scene {
     const r = layout(vp);
     this.makeRect('hudTop', r.hudTop, PALETTE_V2.woodUmber, false);
     this.makeRect('counterDock', r.counterDock, PALETTE_V2.woodDark, false);
-    const primary = this.makeRect('primaryBtn', r.primaryBtn, PALETTE_V2.brothGold, true);
-    registerTarget(this, primary, {
-      id: 'counter.primary',
-      group: 'counter',
-      zone: 'counter',
-      uiW: 140,
-      uiH: 36,
-      words: 1,
+    this.hud = createHudOverlay(this, () => this.settings?.toggle());
+    if (!this.bridge) return;
+    const bridge = this.bridge;
+    this.counter = createCounterDock(this, bridge, { ...r.counterDock });
+    this.liveAudio = createLiveAudio();
+    void this.liveAudio.init().then(() => {
+      this.liveAudio?.setMusicMode(musicModeForPhase(bridge.getState().phase));
     });
-    primary.on('pointerdown', () => {
-      const phase = this.bridge?.getState().phase;
-      if (phase === 'closing') this.bridge?.nextDay();
-      else if (phase === 'title' || phase === 'morning') this.bridge?.startDay();
+    this.title = createTitleOverlay(this, V2_UI_ATLAS_KEY, () => bridge.openMorning());
+    this.morning = createMorningTray(this, bridge);
+    this.coaster = createCoasterModal(this, bridge, () => this.settings?.toggle());
+    this.settings = createSettingsModal(this, bridge, this.liveAudio);
+    this.unsubscribe = bridge.subscribe((notice) => {
+      if (notice.kind === 'phase') {
+        this.liveAudio?.setMusicMode(musicModeForPhase(notice.phase));
+      } else if (notice.kind === 'events') {
+        for (const event of notice.events) this.liveAudio?.play(event);
+      } else if (notice.kind === 'save') {
+        this.title?.setContinue(!!notice.savedAt);
+      }
     });
-    // G3.3: HudOverlay owns hud.status and hud.gear; CounterDock owns the
-    // counter controls. Neither touches the frozen layout/table.ts slots.
-    this.hud = createHudOverlay(this, () => {});
-    if (this.bridge) this.counter = createCounterDock(this, this.bridge, { ...r.counterDock });
+    this.title.setContinue(this.hasContinue(bridge));
+    // Title is visible from the very first rendered frame (frozen shell pixel
+    // proof samples the dock-centre button immediately after sceneStarts=1).
+    this.title.setVisible(true);
+    // Audio stays locked until the first genuine user gesture (autoplay rules).
+    this.input.once('pointerdown', () => {
+      void this.liveAudio?.unlock();
+    });
     this.createWorldTargets(2); // cart tier baseline; expands if sim seats grow
     this.onViewportChange(vp);
+  }
+
+  private hasContinue(bridge: LiveBridge): boolean {
+    // Day 1 has never been played: unless a settled day exists, Play is correct.
+    return bridge.getState().save.state.clock.day > 1;
+  }
+
+  shutdown(): void {
+    this.unsubscribe?.();
+    this.title?.destroy();
+    this.morning?.destroy();
+    this.coaster?.destroy();
+    this.settings?.destroy();
+    this.hud?.destroy();
+    this.counter?.destroy();
   }
 
   /** Create one target + bubble per seat on demand; the sim owns the count. */
@@ -175,15 +214,27 @@ export class UiScene extends Phaser.Scene {
     this.syncWorldTargets();
   }
 
-  /** G3.3: single place for hud/counter sync and primary-button visibility. */
+  /** G3.4: one place for all phase overlays, hud and counter sync. */
   private syncUi(): void {
     const vp = this.vp;
     const bridge = this.bridge;
     if (!vp || !bridge) return;
     const state = bridge.getState();
-    const service = state.phase === 'service' && !!state.day && !bridge.paused;
+    const phase = state.phase;
+    const service = phase === 'service' && !!state.day && !bridge.paused;
     const day = state.day;
     this.hud?.sync(vp, bridge);
+    if (phase !== this.lastPhase) {
+      this.lastPhase = phase;
+      this.title?.setVisible(phase === 'title');
+      this.morning?.setVisible(phase === 'morning');
+      this.coaster?.setVisible(phase === 'closing');
+      if (phase !== 'service') this.settings?.setVisible(false);
+      if (phase === 'morning' || phase === 'closing') {
+        this.morning?.sync(vp, state.save.state.seed, state.save.state.clock.day);
+        this.coaster?.sync(vp, state.lastReport, day?.tally.perfects ?? 0);
+      }
+    }
     const opts: CounterLayoutOpts = {
       manualServe: state.save.manualServe,
       phase: day?.phase ?? 'lull',
@@ -197,9 +248,6 @@ export class UiScene extends Phaser.Scene {
     };
     this.counter?.sync(opts, day);
     this.counter?.setVisible(service);
-    const primary = this.rects.get('primaryBtn');
-    primary?.setVisible(!service);
-    setTargetVisible('counter.primary', !service);
   }
 
   onViewportChange(vp: ViewportModel): void {
@@ -213,7 +261,11 @@ export class UiScene extends Phaser.Scene {
     for (const id of Object.keys(r) as SlotId[]) {
       this.rects.get(id)?.setPosition(r[id].x, r[id].y).setSize(r[id].w, r[id].h);
     }
-    setTargetBounds('counter.primary', r.primaryBtn);
+    this.title?.sync(vp);
+    const save = this.bridge?.getState().save.state;
+    this.morning?.sync(vp, save?.seed ?? 0, save?.clock.day ?? 1);
+    this.coaster?.sync(vp, this.bridge?.getState().lastReport ?? null, 0);
+    this.settings?.sync(vp);
     this.counter?.onViewportChange({ ...r.counterDock });
     this.hud?.sync(vp, this.bridge!);
     this.syncUi();

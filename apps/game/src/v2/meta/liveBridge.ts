@@ -1,8 +1,4 @@
-/**
- * G3.2 live sim bridge. Owns the fixed-timestep accumulator, command queue,
- * phase state and coalesced notices between the sim and the Phaser scenes.
- * No Phaser import: unit tests run in jsdom with plain stubs.
- */
+/** G3.2 live sim bridge: accumulator, command queue, phase and notices. No Phaser import. */
 import {
   createSimState,
   live,
@@ -243,11 +239,11 @@ export class LiveBridge {
     this.store = store;
     const saved = await store.read();
     if (!saved) return;
-    // Defence in depth: a store implementation may skip validation itself.
     this.applySave(validateSaveV2(saved), store.lastWarning);
   }
-
-  /** Validate before mutating; invalid input leaves the current save intact. */
+  private persist(): void {
+    void this.store?.write(this.state.save).catch(() => undefined);
+  }
   private applySave(save: SaveV2File, warning: string | null): void {
     this.state.save = save;
     this.state.lastReport = save.state.lastReport;
@@ -256,6 +252,7 @@ export class LiveBridge {
   replaceSave(save: SaveV2File): void {
     const checked = validateSaveV2(save);
     this.applySave(checked, this.store?.lastWarning ?? null);
+    this.persist();
     this.emit({
       kind: 'save',
       savedAt: checked.savedAt,
@@ -270,7 +267,9 @@ export class LiveBridge {
       pace: patch.pace ?? save.pace,
       manualServe: patch.manualServe ?? save.manualServe,
       ftueDone: patch.ftueDone ?? save.ftueDone,
+      savedAt: new Date().toISOString(),
     };
+    this.persist();
     this.emit({
       kind: 'settings',
       pace: this.state.save.pace,
