@@ -8,6 +8,8 @@ import { applyWorldCamera, type FollowTarget } from './camera';
 import { createCartStage, type CartStageHandle } from './cartStage';
 import type { LiveBridge } from '../meta/liveBridge';
 import { createCatPool, type CatPoolHandle } from './actors/CatPool';
+import { WorldLighting, type TimeOfDayPhase } from './lighting';
+import { isReducedMotion } from '../ui/kit/motion';
 
 /** Thin v2 world orchestrator: camera fitting, stage layer and live sim pump. */
 export class WorldScene extends Phaser.Scene {
@@ -19,6 +21,7 @@ export class WorldScene extends Phaser.Scene {
   private followTarget?: FollowTarget;
   private bridge?: LiveBridge;
   private cats?: CatPoolHandle;
+  private lighting?: WorldLighting;
   private slowFrames = 0;
   private fastFrames = 0;
 
@@ -50,6 +53,7 @@ export class WorldScene extends Phaser.Scene {
     this.bridge = this.registry.get('v2Bridge') as LiveBridge | undefined;
     this.draw();
     this.updateCamera();
+    this.createLighting(flags);
     if (this.bridge)
       this.cats = createCatPool(
         this,
@@ -65,6 +69,33 @@ export class WorldScene extends Phaser.Scene {
     if (!this.backdrop && !this.cart) return;
     this.draw();
     this.updateCamera();
+    this.lighting?.onViewportChange(vp);
+  }
+
+  /** NN-A1.5: time-of-day overlay + lantern/stove glows. Starts at midday (overlay hidden). */
+  private createLighting(flags: V2Flags | undefined): void {
+    const lighting = new WorldLighting(this, ROOM_SIZES[this.room], {
+      quality: this.vp.quality,
+      reducedMotion: isReducedMotion((q) => window.matchMedia(q), flags),
+    });
+    this.lighting = lighting;
+    lighting.setTimeOfDay('midday');
+    if (this.room === 'cart')
+      lighting.setLights([
+        { x: 56, y: 48, kind: 'lantern' },
+        { x: 112, y: 48, kind: 'stove' },
+        { x: 168, y: 48, kind: 'lantern' },
+      ]);
+    (window as unknown as { __nyanLighting?: unknown }).__nyanLighting = {
+      ready: () => lighting.ready,
+      phase: () => lighting.currentPhase,
+      setTimeOfDay: (p: TimeOfDayPhase) => lighting.setTimeOfDay(p),
+      glows: () => lighting.glowCount,
+      shadows: () => lighting.shadowCount,
+      rt: () => lighting.mode,
+      rendererType: () => this.game.renderer.type,
+    };
+    this.events.once('shutdown', () => this.lighting?.destroy());
   }
 
   override update(_t: number, deltaMs: number): void {
@@ -93,6 +124,8 @@ export class WorldScene extends Phaser.Scene {
   }
 
   shutdown(): void {
+    this.lighting?.destroy();
+    this.lighting = undefined;
     this.cart?.destroy();
     this.cart = undefined;
     this.cats?.destroy();
