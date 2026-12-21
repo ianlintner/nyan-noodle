@@ -202,6 +202,78 @@ describe('adversarial save inputs', () => {
     expect(validateSaveV2(migrated).state.version).toBe(6);
   });
 
+  it('migrates a legacy report whose fields predate the current DayReport', () => {
+    const base = file('2026-01-01T00:00:00.000Z', 4);
+    // v4-era report: perfectBowls/goalsCompleted arrive in the v4->v5 step.
+    const legacyReport = {
+      day: 3,
+      customersServed: 2,
+      customersLost: 1,
+      revenue: 20,
+      tips: 3,
+      costs: 5,
+      profit: 18,
+      complaints: 1,
+      complaintKinds: { queue: 1, 'sold-out': 0, 'too-slow': 0, pricey: 0 },
+      reputation: 1.5,
+      reputationDelta: 0.5,
+      unlocks: [],
+      stockLeft: 4,
+    };
+    const legacy = {
+      ...base,
+      state: {
+        ...base.state,
+        version: 4,
+        goals: undefined,
+        pantryDay: undefined,
+        lastReport: legacyReport,
+      },
+    };
+    const migrated = validateSaveV2(legacy);
+    expect(migrated.state.version).toBe(6);
+    expect(migrated.state.lastReport?.perfectBowls).toBe(0);
+    expect(migrated.state.lastReport?.goalsCompleted).toEqual([]);
+    expect(validateSaveV2(migrated).state.lastReport?.customersServed).toBe(2);
+    expect(importSaveV2(JSON.stringify(legacy)).state.lastReport?.stockLeft).toBe(4);
+  });
+
+  it('rejects type-confused report list elements', () => {
+    const base = file('2026-01-01T00:00:00.000Z', 2);
+    const report = {
+      day: 1,
+      customersServed: 1,
+      customersLost: 0,
+      revenue: 1,
+      tips: 0,
+      costs: 0,
+      profit: 1,
+      complaints: 0,
+      complaintKinds: { queue: 0, 'sold-out': 0, 'too-slow': 0, pricey: 0 },
+      reputation: 0,
+      reputationDelta: 0,
+      stockLeft: 1,
+      perfectBowls: 0,
+    };
+    const hostile = (lastReport: unknown): SaveV2File =>
+      ({ ...base, state: { ...base.state, lastReport } }) as SaveV2File;
+    expect(() => validateSaveV2(hostile({ ...report, unlocks: [42] }))).toThrow(
+      /lastReport.unlocks/,
+    );
+    expect(() =>
+      validateSaveV2(hostile({ ...report, unlocks: [], goalsCompleted: [{ id: 7 }] })),
+    ).toThrow(/lastReport.goalsCompleted/);
+    expect(() =>
+      validateSaveV2(
+        hostile({
+          ...report,
+          unlocks: [],
+          complaintKinds: { ...report.complaintKinds, queue: 'x' },
+        }),
+      ),
+    ).toThrow(/complaintKinds/);
+  });
+
   it('rejects type-confused save values through attachStore and replaceSave', async () => {
     const bridge = new LiveBridge({ v2: true } as never);
     const before = bridge.getState().save;

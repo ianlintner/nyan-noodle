@@ -14,7 +14,6 @@ type DayTally = LiveDay['tally'];
 type LiveEvent = ReturnType<typeof live.step>['events'][number];
 type LivePhase = LiveDay['phase'];
 type MorningChoice = Parameters<typeof live.startDay>[1];
-
 export type LiveBridgePhase = 'title' | 'morning' | 'service' | 'closing';
 export type SaveV2File = {
   readonly format: 'nyan-noodle-save-v2';
@@ -50,7 +49,6 @@ export type BridgeDebugState = {
   readonly waitingCats: number;
   readonly sceneFlags: { readonly seed: number; readonly pace: '1x' | '1.5x' | null };
 };
-
 export type RunSnapshot = {
   readonly preDayState: SimState | null;
   readonly choice: MorningChoice | null;
@@ -66,7 +64,6 @@ type State = {
   commandLog: Stamped[];
   lastReport: DayReport | null;
 };
-
 export const STEP_MS = 100;
 export const MAX_DELTA_MS = 500;
 export const DEFAULT_TICK_BUDGET = 5;
@@ -79,7 +76,6 @@ const makeSave = (seed: number, pace: '1x' | '1.5x', manualServe: boolean): Save
   manualServe,
   state: createSimState(seed, 'cart'),
 });
-
 export const V2_SAVE_KEY = 'nyan-noodle/save-v2';
 /** Bound untrusted JSON before parsing or walking it (settings export/import). */
 export const MAX_SAVE_CHARS = 1_000_000;
@@ -99,18 +95,24 @@ const REPORT_NUMBERS =
   );
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
-/** Reject hostile/incomplete reports before migrateState spreads them. */
+const goalOk = (v: unknown): boolean =>
+  isRecord(v) &&
+  ['id', 'title'].every((k) => typeof v[k] === 'string') &&
+  ['coins', 'stars'].every((k) => Number.isFinite(v[k]));
+// Reports are validated after migration, which fills legacy defaults.
 function checkReport(raw: unknown): void {
   if (raw === null || raw === undefined) return;
   if (!isRecord(raw)) throw new Error('invalid v2 save: lastReport');
   for (const field of REPORT_NUMBERS)
     if (!Number.isFinite(raw[field])) throw new Error(`invalid v2 save: lastReport.${field}`);
-  if (
-    !isRecord(raw.complaintKinds) ||
-    !Array.isArray(raw.unlocks) ||
-    !Array.isArray(raw.goalsCompleted)
-  )
-    throw new Error('invalid v2 save: lastReport shape');
+  if (!isRecord(raw.complaintKinds)) throw new Error('invalid v2 save: lastReport shape');
+  for (const field of ['queue', 'sold-out', 'too-slow', 'pricey'])
+    if (!Number.isFinite(raw.complaintKinds[field]))
+      throw new Error(`invalid v2 save: lastReport.complaintKinds.${field}`);
+  if (!Array.isArray(raw.unlocks) || !raw.unlocks.every((v) => typeof v === 'string'))
+    throw new Error('invalid v2 save: lastReport.unlocks');
+  if (!Array.isArray(raw.goalsCompleted) || !raw.goalsCompleted.every(goalOk))
+    throw new Error('invalid v2 save: lastReport.goalsCompleted');
 }
 /**
  * Single validation gate for every v2 save entry point (store read, bridge
@@ -144,7 +146,6 @@ export function validateSaveV2(raw: unknown): SaveV2File {
   )
     fail('clock.day');
   if (!Number.isFinite(rawState.seed)) fail('seed');
-  checkReport(rawState.lastReport);
   let state: SimState;
   try {
     state = migrateState(rawState);
@@ -155,7 +156,6 @@ export function validateSaveV2(raw: unknown): SaveV2File {
   if (!Number.isInteger(state.clock.day) || state.clock.day < 1) fail('clock.day');
   return state === save.state ? (save as SaveV2File) : ({ ...save, state } as SaveV2File);
 }
-
 /** Backwards-compatible re-export: the implementation lives in saveV2.ts. */
 export { createLocalSaveV2Store } from './saveV2';
 
