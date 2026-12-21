@@ -116,6 +116,10 @@ export function createCounterDock(
       const down = (): void => {
         downAt = performance.now();
         fired = false;
+        const w = globalThis as unknown as {
+          __nyanCounter?: { firstGestureAtMs?: number };
+        };
+        w.__nyanCounter = { ...w.__nyanCounter, firstGestureAtMs: downAt };
       };
       const finish = (): void => {
         if (fired || !downAt) return;
