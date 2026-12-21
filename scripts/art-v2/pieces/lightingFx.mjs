@@ -1,5 +1,11 @@
 // Lighting & atmosphere FX: soft radial masks (erase punch, lantern/stove glow)
 // plus strict-palette cat shadow, steam puffs, coins and hearts.
+//
+// Recorded palette-lint decision (NN-A1.5): the three soft-disc masks are the
+// only frames matching `validate.mjs`'s /^fx\/(glow_|light_)/ exemption. Their
+// semi-transparent anti-aliased falloff is a continuous alpha ramp, not a
+// palette colour choice; these pixels are composited as alpha masks / ADD glows
+// and never appear as opaque art. All other fx/* frames are strict PALETTE_V2.
 import { CanvasV2, tokenColor } from '../canvas.mjs';
 
 /** Radial alpha falloff: opaque core, smooth quadratic fade to 0 at the rim. */
