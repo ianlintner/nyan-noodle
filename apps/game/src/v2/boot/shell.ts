@@ -7,7 +7,7 @@ import { UiScene } from '../ui/UiScene';
 import { installAuditHook, syncAuditViewport } from '../ui/audit';
 import { KitGalleryScene } from '../ui/kit/KitGalleryScene';
 import { isReducedMotion } from '../ui/kit/motion';
-import { LiveBridge } from '../meta/liveBridge';
+import { LiveBridge, createLocalSaveV2Store } from '../meta/liveBridge';
 
 type V2Hook = {
   sceneStarts: number;
@@ -91,6 +91,12 @@ function makeViewport(
 export function bootV2(): void {
   const flags = readV2Flags();
   const bridge = flags.scene === 'world' ? new LiveBridge(flags) : undefined;
+  // Attach the v2 save store before the user can start a day. Storage can be
+  // denied or hold a malformed save; either way boot continues in memory.
+  if (bridge)
+    void bridge.attachStore(createLocalSaveV2Store()).catch(() => {
+      /* fall back to the default in-memory save; never stall boot */
+    });
   const host = document.getElementById('game');
   if (!host) throw new Error('#game host missing');
   Object.assign(host.style, { position: 'fixed', inset: '0' });

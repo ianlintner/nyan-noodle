@@ -6,6 +6,9 @@ import {
   LiveBridge,
   MAX_DELTA_MS,
   STEP_MS,
+  V2_SAVE_KEY,
+  createLocalSaveV2Store,
+  validateSaveV2,
   type BridgeNotice,
   type SaveV2File,
   type SaveV2Store,
@@ -122,6 +125,9 @@ describe('LiveBridge commands, focus and settle', () => {
     const focuses = b.getRunSnapshot().commandLog.filter((s) => s.cmd.t === 'focus');
     expect(focuses.length).toBeGreaterThan(0);
     expect(typeof (focuses[0]!.cmd as { cat: number }).cat).toBe('number');
+    // Regression: autoFocus queues a command; tick() alone stamps it once.
+    const stamped = focuses.map((s) => `${s.tick}:${JSON.stringify(s.cmd)}`);
+    expect(new Set(stamped).size).toBe(stamped.length);
   });
 
   it('does not prepend a focus when one is already queued', () => {
@@ -226,5 +232,77 @@ describe('LiveBridge phases and settings', () => {
   it('uses the real sim step and settle implementations', () => {
     expect(typeof live.step).toBe('function');
     expect(typeof live.settle).toBe('function');
+  });
+
+  it('lets a settings pace change override an active URL pace flag', () => {
+    const b = new LiveBridge(flags({ pace: '1.5x' }));
+    expect(b.getDebugState().pace).toBe('1.5x');
+    b.updateSettings({ pace: '1x' });
+    expect(b.getDebugState().pace).toBe('1x');
+    expect(b.getState().save.pace).toBe('1x');
+  });
+});
+
+describe('v2 save validation and persistence', () => {
+  it('accepts a well-formed v2 save and rejects bad envelopes/versions/states', () => {
+    const good = new LiveBridge(flags({ seed: 42 })).getState().save;
+    expect(validateSaveV2(good)).toBe(good);
+    for (const bad of [
+      null,
+      { ...good, format: 'other' },
+      { ...good, v2Version: 2 },
+      { ...good, pace: '2x' },
+      { ...good, savedAt: 'not-a-date' },
+      { ...good, state: { ...good.state, seed: 'x' } },
+    ]) {
+      expect(() => validateSaveV2(bad)).toThrow(/invalid v2 save/);
+    }
+  });
+
+  it('never applies an invalid save from attachStore or replaceSave', async () => {
+    const b = new LiveBridge(flags({ seed: 42 }));
+    const before = b.getState().save;
+    const bad = { ...before, v2Version: 99 } as unknown as SaveV2File;
+    const st = store();
+    st.read = async () => bad;
+    await expect(b.attachStore(st)).rejects.toThrow(/invalid v2 save/);
+    expect(b.getState().save).toBe(before);
+    expect(() => b.replaceSave(bad)).toThrow(/invalid v2 save/);
+    expect(b.getState().save).toBe(before);
+  });
+
+  it('localStorage store round-trips a settled day end-to-end', async () => {
+    const cells = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => cells.get(key) ?? null,
+      setItem: (key: string, value: string) => void cells.set(key, value),
+    };
+    const st = createLocalSaveV2Store(storage);
+    const b = new LiveBridge(flags({ seed: 42 }));
+    await b.attachStore(st);
+    b.startDay(choice);
+    let guard = 0;
+    while (b.getState().day && b.getState().day!.phase !== 'closed' && guard++ < 2000)
+      b.advance(100);
+    expect(b.getState().phase).toBe('closing');
+    await Promise.resolve(); // let the store write promise settle
+    const text = cells.get(V2_SAVE_KEY);
+    expect(text).toBeTruthy();
+    expect(validateSaveV2(JSON.parse(text!) as unknown).state.lastReport).toEqual(
+      b.getState().lastReport,
+    );
+    const restored = new LiveBridge(flags());
+    await restored.attachStore(createLocalSaveV2Store(storage));
+    expect(restored.getState().save.state.lastReport).toEqual(b.getState().lastReport);
+  });
+
+  it('localStorage store ignores malformed JSON and records a warning', async () => {
+    const cells = new Map<string, string>([[V2_SAVE_KEY, '{broken']]);
+    const st = createLocalSaveV2Store({
+      getItem: (key: string) => cells.get(key) ?? null,
+      setItem: (key: string, value: string) => void cells.set(key, value),
+    });
+    expect(await st.read()).toBeNull();
+    expect(st.lastWarning).toMatch(/invalid v2 save/);
   });
 });

@@ -3,16 +3,22 @@
  * phase state and coalesced notices between the sim and the Phaser scenes.
  * No Phaser import: unit tests run in jsdom with plain stubs.
  */
-import { createSimState, live, type DayReport, type SimState } from '@nyan-noodle/sim';
+import {
+  createSimState,
+  live,
+  validateState,
+  type DayReport,
+  type SimState,
+} from '@nyan-noodle/sim';
+import type { V2Flags } from '../boot/flag';
 
 type Command = Parameters<typeof live.step>[2][number];
-type DayTally = LiveDay['tally'];
-type Stamped = { readonly tick: number; readonly cmd: Command };
 type LiveDay = ReturnType<typeof live.startDay>;
+type Stamped = { readonly tick: number; readonly cmd: Command };
+type DayTally = LiveDay['tally'];
 type LiveEvent = ReturnType<typeof live.step>['events'][number];
 type LivePhase = LiveDay['phase'];
 type MorningChoice = Parameters<typeof live.startDay>[1];
-import type { V2Flags } from '../boot/flag';
 
 export type LiveBridgePhase = 'title' | 'morning' | 'service' | 'closing';
 
@@ -85,6 +91,69 @@ const makeSave = (seed: number, pace: '1x' | '1.5x', manualServe: boolean): Save
   state: createSimState(seed, 'cart'),
 });
 
+export const V2_SAVE_KEY = 'nyan-noodle/save-v2';
+
+/** Envelope/version/shape gate; mirrors the classic save path's parseSave. */
+export function validateSaveV2(raw: unknown): SaveV2File {
+  const fail = (what: string): never => {
+    throw new Error(`invalid v2 save: ${what}`);
+  };
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) fail('envelope');
+  const save = raw as Partial<SaveV2File>;
+  if (save.format !== 'nyan-noodle-save-v2') fail('format');
+  if (save.v2Version !== 1) fail('version');
+  if (typeof save.savedAt !== 'string' || !Number.isFinite(Date.parse(save.savedAt)))
+    fail('savedAt');
+  if (typeof save.ftueDone !== 'boolean') fail('ftueDone');
+  if (save.pace !== '1x' && save.pace !== '1.5x') fail('pace');
+  if (typeof save.manualServe !== 'boolean') fail('manualServe');
+  if (!save.state) fail('state');
+  try {
+    validateState(save.state as unknown as Record<string, unknown>);
+  } catch (error) {
+    fail(error instanceof Error ? error.message : String(error));
+  }
+  return save as SaveV2File;
+}
+
+/** Minimal localStorage store for the G3.2 settle write; G3.4 replaces it. */
+export function createLocalSaveV2Store(
+  storage: Pick<Storage, 'getItem' | 'setItem'> | undefined = globalThis.localStorage,
+): SaveV2Store {
+  const store: SaveV2Store & { lastWarning: string | null; lastError: string | null } = {
+    lastWarning: null,
+    lastError: null,
+    async read() {
+      store.lastWarning = null;
+      store.lastError = null;
+      let text: string | null = null;
+      try {
+        text = storage?.getItem(V2_SAVE_KEY) ?? null;
+      } catch (error) {
+        store.lastError = String(error);
+        return null;
+      }
+      if (text === null) return null;
+      try {
+        return validateSaveV2(JSON.parse(text) as unknown);
+      } catch (error) {
+        store.lastWarning = `invalid v2 save JSON: ${error instanceof Error ? error.message : String(error)}`;
+        return null;
+      }
+    },
+    async write(save) {
+      store.lastError = null;
+      try {
+        storage?.setItem(V2_SAVE_KEY, JSON.stringify(save));
+      } catch (error) {
+        store.lastError = error instanceof Error ? error.message : String(error);
+        throw error;
+      }
+    },
+  };
+  return store;
+}
+
 /** Deterministic default choice used by the G3.2–G3.3 placeholder start button. */
 export const DEFAULT_CHOICE: MorningChoice = { specialId: 'extra-chashu', weather: 'clear' };
 
@@ -98,10 +167,12 @@ export class LiveBridge {
   private serviceStartMs = 0;
   private firstRewardAtMsLocal: number | null = null;
   private _paused = false;
-
+  /** URL pace override is runtime-only; a settings change replaces it. */
+  private paceOverride: '1x' | '1.5x' | undefined;
   constructor(private readonly flags: V2Flags = { v2: false } as V2Flags) {
     const seed = flags.seed ?? Date.now() >>> 0;
     const pace = flags.pace ?? '1x';
+    this.paceOverride = flags.pace;
     this.state = {
       phase: 'title',
       save: makeSave(seed, pace, false),
@@ -112,32 +183,28 @@ export class LiveBridge {
       lastReport: null,
     };
   }
-
   get paused(): boolean {
     return this._paused;
   }
-
   setPaused(paused: boolean): void {
     this._paused = paused;
   }
-
   setTickBudget(n: number): void {
     if (Number.isFinite(n) && n >= 1) this.tickBudget = Math.floor(n);
   }
-
   getTickBudget(): number {
     return this.tickBudget;
   }
-
   subscribe(fn: (notice: BridgeNotice) => void): () => void {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
   }
-
   getState(): Readonly<State> {
     return this.state;
   }
-
+  getAccumulatedMs(): number {
+    return this.accMs;
+  }
   getRunSnapshot(): RunSnapshot {
     return {
       preDayState: this.state.preDayState,
@@ -146,7 +213,6 @@ export class LiveBridge {
       commandLog: [...this.state.commandLog],
     };
   }
-
   getDebugState(): BridgeDebugState {
     const { phase, day, save, lastReport } = this.state;
     return {
@@ -170,22 +236,28 @@ export class LiveBridge {
     this.store = store;
     const saved = await store.read();
     if (!saved) return;
-    this.state.save = saved;
-    this.state.lastReport = saved.state.lastReport;
+    // Defence in depth: a store implementation may skip validation itself.
+    this.applySave(validateSaveV2(saved), store.lastWarning);
   }
 
-  replaceSave(save: SaveV2File): void {
+  /** Validate before mutating; invalid input leaves the current save intact. */
+  private applySave(save: SaveV2File, warning: string | null): void {
     this.state.save = save;
     this.state.lastReport = save.state.lastReport;
+    if (warning) this.emit({ kind: 'save', savedAt: save.savedAt, warning });
+  }
+  replaceSave(save: SaveV2File): void {
+    const checked = validateSaveV2(save);
+    this.applySave(checked, this.store?.lastWarning ?? null);
     this.emit({
       kind: 'save',
-      savedAt: save.savedAt,
+      savedAt: checked.savedAt,
       warning: this.store?.lastWarning ?? null,
     });
   }
-
   updateSettings(patch: Partial<Pick<SaveV2File, 'pace' | 'manualServe' | 'ftueDone'>>): void {
     const save = this.state.save;
+    if (patch.pace !== undefined) this.paceOverride = undefined;
     this.state.save = {
       ...save,
       pace: patch.pace ?? save.pace,
@@ -198,13 +270,11 @@ export class LiveBridge {
       manualServe: this.state.save.manualServe,
     });
   }
-
   openMorning(): void {
     if (this.state.phase !== 'title') return;
     this.state.phase = 'morning';
     this.emit({ kind: 'phase', phase: 'morning', day: null });
   }
-
   startDay(choice: MorningChoice = DEFAULT_CHOICE): void {
     if (this.state.phase !== 'title' && this.state.phase !== 'morning') return;
     const pre = this.state.save.state;
@@ -219,7 +289,6 @@ export class LiveBridge {
     this.serviceStartMs = performance.now();
     this.emit({ kind: 'phase', phase: 'service', day: this.state.day });
   }
-
   nextDay(): void {
     if (this.state.phase !== 'closing') return;
     this.state.phase = 'morning';
@@ -230,7 +299,6 @@ export class LiveBridge {
     this.state.lastReport = this.state.save.state.lastReport;
     this.emit({ kind: 'phase', phase: 'morning', day: null });
   }
-
   enqueue(cmd: Command): void {
     if (this.state.phase !== 'service') return;
     this.queuedCmds.push(cmd);
@@ -255,7 +323,6 @@ export class LiveBridge {
     if (result.events.length > 0) this.emit({ kind: 'events', events: result.events });
     if (result.day.phase === 'closed') this.closeDay();
   }
-
   private closeDay(): void {
     const { day, preDayState } = this.state;
     if (!day || !preDayState) return;
@@ -278,7 +345,6 @@ export class LiveBridge {
     );
     this.emit({ kind: 'phase', phase: 'closing', day });
   }
-
   advance(deltaMs: number): void {
     const { phase, day } = this.state;
     if (!Number.isFinite(deltaMs) || deltaMs <= 0 || this._paused || phase !== 'service' || !day)
@@ -304,12 +370,6 @@ export class LiveBridge {
     // Preserve the fractional remainder (< STEP_MS): no stall, no drift.
     this.accMs -= rawTicks * STEP_MS;
   }
-
-  /** Exposed for focused tests of the accumulator's fractional remainder. */
-  getAccumulatedMs(): number {
-    return this.accMs;
-  }
-
   private autoFocus(): void {
     const day = this.state.day;
     if (!day) return;
@@ -321,14 +381,12 @@ export class LiveBridge {
       .sort((a, b) => a.stateSinceTick - b.stateSinceTick || a.id - b.id)[0];
     if (!oldest) return;
     const cmd: Command = { t: 'focus', cat: oldest.id };
+    // tick() stamps every drained command exactly once; do not log here too.
     this.queuedCmds.unshift(cmd);
-    this.state.commandLog.push({ tick: day.tick, cmd });
   }
-
   private getPace(): '1x' | '1.5x' {
-    return this.flags.pace ?? this.state.save.pace;
+    return this.paceOverride ?? this.state.save.pace;
   }
-
   private emit(notice: BridgeNotice): void {
     for (const fn of this.listeners) fn(notice);
   }
