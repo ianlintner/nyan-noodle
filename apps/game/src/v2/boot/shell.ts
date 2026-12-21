@@ -20,6 +20,8 @@ type V2Hook = {
   bridgeState?: () => ReturnType<LiveBridge['getDebugState']>;
   /** G3.2 test hook: stamped command log for e2e tap assertions. */
   bridgeCommands?: () => ReturnType<LiveBridge['getRunSnapshot']>['commandLog'];
+  /** G3.2 test hook: drive the accumulator deterministically in e2e. */
+  bridgeAdvance?: (deltaMs: number) => void;
 };
 
 const queryInsets = (search: string): Partial<Insets> => {
@@ -133,6 +135,7 @@ export function bootV2(): void {
     viewport: () => vp,
     bridgeState: bridge ? () => bridge.getDebugState() : undefined,
     bridgeCommands: bridge ? () => bridge.getRunSnapshot().commandLog : undefined,
+    bridgeAdvance: bridge ? (ms) => bridge.advance(ms) : undefined,
   };
   (window as unknown as { __nyanV2: V2Hook }).__nyanV2 = hook;
 

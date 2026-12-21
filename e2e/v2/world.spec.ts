@@ -25,6 +25,7 @@ type Hooks = {
     sceneStarts?: number;
     bridgeState?: () => BridgeState;
     bridgeCommands?: () => Stamped[];
+    bridgeAdvance?: (deltaMs: number) => void;
   };
   __nyanUi?: { snapshot: () => Snapshot };
 };
@@ -135,17 +136,20 @@ test.describe('v2 live cat world', () => {
           expect(target.cssRect.x + target.cssRect.w).toBeLessThanOrEqual(ui.cssW + 0.01);
           expect(target.cssRect.y + target.cssRect.h).toBeLessThanOrEqual(ui.cssH + 0.01);
         }
-        if (ui.cats.length === 2) {
-          const [a, b] = ui.cats;
-          const gapX = Math.max(
-            b!.cssRect.x - (a!.cssRect.x + a!.cssRect.w),
-            a!.cssRect.x - (b!.cssRect.x + b!.cssRect.w),
-          );
-          const gapY = Math.max(
-            b!.cssRect.y - (a!.cssRect.y + a!.cssRect.h),
-            a!.cssRect.y - (b!.cssRect.y + b!.cssRect.h),
-          );
-          expect(Math.max(gapX, gapY)).toBeGreaterThanOrEqual(8);
+        for (let i = 0; i < ui.cats.length; i++) {
+          for (let j = i + 1; j < ui.cats.length; j++) {
+            const a = ui.cats[i]!;
+            const b = ui.cats[j]!;
+            const gapX = Math.max(
+              b.cssRect.x - (a.cssRect.x + a.cssRect.w),
+              a.cssRect.x - (b.cssRect.x + b.cssRect.w),
+            );
+            const gapY = Math.max(
+              b.cssRect.y - (a.cssRect.y + a.cssRect.h),
+              a.cssRect.y - (b.cssRect.y + b.cssRect.h),
+            );
+            expect(Math.max(gapX, gapY)).toBeGreaterThanOrEqual(8);
+          }
         }
         expect(ui.bubbles.length).toBeGreaterThan(0);
         for (const bubble of ui.bubbles) expect(bubble.text).toMatch(/^(SHO|MIS|TON|\.\.\.)$/);
@@ -169,4 +173,31 @@ test.describe('v2 live cat world', () => {
       }
     });
   }
+
+  test('closing day returns to morning via counter.primary', async ({ browser }, info) => {
+    const ref = REFERENCE_VIEWPORTS[0]!;
+    const { page, context } = await open(browser, info, ref);
+    try {
+      await enterService(page);
+      await page.evaluate(() => {
+        const h = window as unknown as Hooks;
+        // 1250 ticks at 5 per clamped advance; the sim closes on its own.
+        for (let i = 0; i < 400 && h.__nyanV2!.bridgeState!().phase === 'service'; i++)
+          h.__nyanV2!.bridgeAdvance!(500);
+      });
+      await page.waitForFunction(
+        () => (window as unknown as Hooks).__nyanV2!.bridgeState!().phase === 'closing',
+        undefined,
+        { timeout: 10_000 },
+      );
+      expect(await tap(page, 'counter.primary')).toBe(true);
+      await page.waitForFunction(
+        () => (window as unknown as Hooks).__nyanV2!.bridgeState!().phase === 'morning',
+        undefined,
+        { timeout: 10_000 },
+      );
+    } finally {
+      await context.close();
+    }
+  });
 });

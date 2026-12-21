@@ -305,4 +305,35 @@ describe('v2 save validation and persistence', () => {
     expect(await st.read()).toBeNull();
     expect(st.lastWarning).toMatch(/invalid v2 save/);
   });
+
+  it('rejects parseable but non-canonical savedAt strings', () => {
+    const good = new LiveBridge(flags({ seed: 42 })).getState().save;
+    expect(() => validateSaveV2({ ...good, savedAt: 'yesterday' })).toThrow(/savedAt/);
+    expect(() => validateSaveV2({ ...good, savedAt: '2026-12-31' })).toThrow(/savedAt/);
+    expect(() => validateSaveV2({ ...good, savedAt: good.savedAt })).not.toThrow();
+  });
+
+  it('creates a no-op store when localStorage is absent or throws', async () => {
+    vi.stubGlobal('localStorage', undefined);
+    try {
+      const st = createLocalSaveV2Store();
+      expect(await st.read()).toBeNull();
+      await expect(st.write(new LiveBridge(flags()).getState().save)).resolves.toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new Error('storage denied');
+      },
+    });
+    try {
+      expect(await createLocalSaveV2Store().read()).toBeNull();
+    } finally {
+      if (original) Object.defineProperty(globalThis, 'localStorage', original);
+      else vi.unstubAllGlobals();
+    }
+  });
 });

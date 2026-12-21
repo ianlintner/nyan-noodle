@@ -31,20 +31,17 @@ export type SaveV2File = {
   readonly manualServe: boolean;
   readonly state: SimState;
 };
-
 export type SaveV2Store = {
   read(): Promise<SaveV2File | null>;
   write(save: SaveV2File): Promise<void>;
   readonly lastWarning: string | null;
   readonly lastError: string | null;
 };
-
 export type BridgeNotice =
   | { readonly kind: 'phase'; readonly phase: LiveBridgePhase; readonly day: LiveDay | null }
   | { readonly kind: 'events'; readonly events: readonly LiveEvent[] }
   | { readonly kind: 'save'; readonly savedAt: string | null; readonly warning: string | null }
   | { readonly kind: 'settings'; readonly pace: '1x' | '1.5x'; readonly manualServe: boolean };
-
 export type BridgeDebugState = {
   readonly phase: LiveBridgePhase;
   readonly day: number;
@@ -102,7 +99,11 @@ export function validateSaveV2(raw: unknown): SaveV2File {
   const save = raw as Partial<SaveV2File>;
   if (save.format !== 'nyan-noodle-save-v2') fail('format');
   if (save.v2Version !== 1) fail('version');
-  if (typeof save.savedAt !== 'string' || !Number.isFinite(Date.parse(save.savedAt)))
+  if (
+    typeof save.savedAt !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(save.savedAt) ||
+    !Number.isFinite(Date.parse(save.savedAt))
+  )
     fail('savedAt');
   if (typeof save.ftueDone !== 'boolean') fail('ftueDone');
   if (save.pace !== '1x' && save.pace !== '1.5x') fail('pace');
@@ -116,10 +117,16 @@ export function validateSaveV2(raw: unknown): SaveV2File {
   return save as SaveV2File;
 }
 
-/** Minimal localStorage store for the G3.2 settle write; G3.4 replaces it. */
 export function createLocalSaveV2Store(
-  storage: Pick<Storage, 'getItem' | 'setItem'> | undefined = globalThis.localStorage,
+  storage?: Pick<Storage, 'getItem' | 'setItem'>,
 ): SaveV2Store {
+  let backend = storage;
+  if (!backend)
+    try {
+      backend = typeof localStorage === 'undefined' ? undefined : localStorage;
+    } catch {
+      // Disabled/third-party storage: fall back to in-memory default state.
+    }
   const store: SaveV2Store & { lastWarning: string | null; lastError: string | null } = {
     lastWarning: null,
     lastError: null,
@@ -128,7 +135,7 @@ export function createLocalSaveV2Store(
       store.lastError = null;
       let text: string | null = null;
       try {
-        text = storage?.getItem(V2_SAVE_KEY) ?? null;
+        text = backend?.getItem(V2_SAVE_KEY) ?? null;
       } catch (error) {
         store.lastError = String(error);
         return null;
@@ -144,7 +151,7 @@ export function createLocalSaveV2Store(
     async write(save) {
       store.lastError = null;
       try {
-        storage?.setItem(V2_SAVE_KEY, JSON.stringify(save));
+        backend?.setItem(V2_SAVE_KEY, JSON.stringify(save));
       } catch (error) {
         store.lastError = error instanceof Error ? error.message : String(error);
         throw error;

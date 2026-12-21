@@ -11,6 +11,7 @@ import { registerTarget, setTargetBounds, setTargetVisible } from './hit';
 import { preloadV2Assets } from '../boot/preload';
 import { CAP_HEIGHT_UI, createPixelText, setPixelTextPosition } from './text';
 import { live } from '@nyan-noodle/sim';
+import { seatFeet } from '../world/actors/CatActor';
 import type { LiveBridge } from '../meta/liveBridge';
 
 type Command = Parameters<LiveBridge['enqueue']>[0];
@@ -32,42 +33,40 @@ export function worldToStageUi(
   return { x: devX / vp.uiZoom, y: devY / vp.uiZoom };
 }
 
-/** Symmetric push-apart guard for two 30x30 zones when Z drops to 2. */
+/** Symmetric push-apart guard for 30x30 zones when Z drops to 2. */
 export function seatRects(
   anchors: readonly ({ readonly x: number; readonly y: number } | null)[],
   vp: ViewportModel,
   safe: Insets,
 ): (Rect | null)[] {
-  const out: { x: number; y: number; w: number; h: number }[] = anchors.map((a) =>
-    a ? { x: a.x - 15, y: a.y - 15, w: 30, h: 30 } : { x: 0, y: 0, w: 0, h: 0 },
+  const out: ({ x: number; y: number; w: number; h: number } | null)[] = anchors.map((a) =>
+    a ? { x: a.x - 15, y: a.y - 15, w: 30, h: 30 } : null,
   );
-  if (anchors.some((a) => !a)) return anchors.map(() => null);
-  const [a, b] = out as [
-    { x: number; y: number; w: number; h: number },
-    { x: number; y: number; w: number; h: number },
-  ];
+  if (out.some((r) => !r)) return out as (Rect | null)[];
   // U3: 8 CSS px clearance, expressed in UI px for this viewport.
   const gapUi = Math.ceil((8 * vp.effDpr) / vp.uiZoom);
   const minDist = 30 + gapUi;
-  const ax = a.x + 15;
-  const bx = b.x + 15;
-  if (bx - ax >= minDist) return out;
-  const mid = (ax + bx) / 2;
-  const stageL = vp.stage.x / vp.uiZoom;
-  const stageR = (vp.stage.x + vp.stage.w) / vp.uiZoom;
-  const minX = stageL + safe.left / vp.uiZoom;
-  const maxX = stageR - safe.right / vp.uiZoom;
-  let left = mid - minDist / 2;
-  let right = mid + minDist / 2;
-  if (left < minX) {
-    left = minX;
-    right = Math.min(maxX, left + minDist);
-  } else if (right > maxX) {
-    right = maxX;
-    left = Math.max(minX, right - minDist);
+  const minX = (vp.stage.x + safe.left) / vp.uiZoom;
+  const maxX = (vp.stage.x + vp.stage.w - safe.right) / vp.uiZoom;
+  for (let i = 1; i < out.length; i++) {
+    const a = out[i - 1]!;
+    const b = out[i]!;
+    const ax = a.x + 15;
+    const bx = b.x + 15;
+    if (bx - ax >= minDist) continue;
+    const mid = (ax + bx) / 2;
+    let left = mid - minDist / 2;
+    let right = mid + minDist / 2;
+    if (left < minX) {
+      left = minX;
+      right = Math.min(maxX, left + minDist);
+    } else if (right > maxX) {
+      right = maxX;
+      left = Math.max(minX, right - minDist);
+    }
+    a.x = left - 15;
+    b.x = right - 15;
   }
-  a.x = left - 15;
-  b.x = right - 15;
   return out;
 }
 
@@ -125,13 +124,19 @@ export class UiScene extends Phaser.Scene {
       uiH: 36,
       words: 1,
     });
-    primary.on('pointerdown', () => this.bridge?.startDay());
-    this.createWorldTargets();
+    primary.on('pointerdown', () => {
+      const phase = this.bridge?.getState().phase;
+      if (phase === 'closing') this.bridge?.nextDay();
+      else if (phase === 'title' || phase === 'morning') this.bridge?.startDay();
+    });
+    this.createWorldTargets(2); // cart tier baseline; expands if sim seats grow
     this.onViewportChange(vp);
   }
 
-  private createWorldTargets(): void {
-    for (let seat = 0; seat < 2; seat++) {
+  /** Create one target + bubble per seat on demand; the sim owns the count. */
+  private createWorldTargets(count: number): void {
+    while (this.catZones.length < count) {
+      const seat = this.catZones.length;
       const zone = this.add.zone(0, 0, 30, 30).setOrigin(0, 0);
       zone.setInteractive({ useHandCursor: true });
       const id = `world.cat.${seat}`;
@@ -215,28 +220,25 @@ export class UiScene extends Phaser.Scene {
     const bridge = this.bridge;
     if (!vp || !bridge) return;
     const cam = this.registry.get('v2WorldCamera') as WorldCamera | undefined;
-    const day = bridge.getState().day;
-    const service = bridge.getState().phase === 'service' && !!day && !bridge.paused;
-    const anchors = [0, 1].map((seat) => {
+    const state = bridge.getState();
+    const day = state.day;
+    const service = state.phase === 'service' && !!day && !bridge.paused;
+    const count = Math.max(this.catZones.length, day?.seats.length ?? 0);
+    this.createWorldTargets(count);
+    const anchors = Array.from({ length: count }, (_, seat) => {
       if (!service || !day || !cam) return null;
       const id = day.seats[seat];
       if (id === null || id === undefined) return null;
       const cat = day.cats.find((c) => c.id === id);
       if (!cat || cat.state === 'queued') return null;
-      const seatX = 80 + seat * 64;
-      const seatY = 96 + 2 * 32;
-      return worldToStageUi({ x: seatX, y: seatY - 22 }, cam, {
+      const feet = seatFeet(seat);
+      return worldToStageUi({ x: feet.x, y: feet.y - 22 }, cam, {
         stage: vp.stage,
         uiZoom: vp.uiZoom,
       });
     });
-    const rects = seatRects(anchors, vp, {
-      left: 0,
-      right: 0,
-      top: 0,
-      bottom: 0,
-    } as Insets);
-    for (let seat = 0; seat < 2; seat++) {
+    const rects = seatRects(anchors, vp, { left: 0, right: 0, top: 0, bottom: 0 } as Insets);
+    for (let seat = 0; seat < count; seat++) {
       const id = `world.cat.${seat}`;
       const rect = rects[seat]!;
       const zone = this.catZones[seat]!;

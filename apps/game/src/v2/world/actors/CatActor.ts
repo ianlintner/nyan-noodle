@@ -14,6 +14,12 @@ export type V2Coat = (typeof V2_COATS)[number];
 /** The 5th sim coat has no v2 atlas sheet; sakura cats wear white. */
 export const mapCoat = (c: CoatId): V2Coat => (c === 'sakura' ? 'white' : c);
 
+/** Cart stool cell (0,2) -> (80,160); every extra seat advances one cell. */
+export const seatFeet = (seat: number): { x: number; y: number } => ({
+  x: 80 + seat * 64,
+  y: 96 + 2 * 32,
+});
+
 export type CatAnim = 'idle' | 'walk' | 'sit' | 'wait' | 'sleepy' | 'slurp';
 export const ANIM_FRAMES: Readonly<Record<CatAnim, number>> = {
   idle: 4,
@@ -116,8 +122,8 @@ export function createCatActor(scene: Phaser.Scene, cat: CatVisit, coat: V2Coat)
         return;
       }
       visible = true;
-      const seatX = seat === null ? 112 : 80 + seat * 64;
-      const seatY = 96 + (seat === null ? 0 : 2 * 32);
+      const seatX = seat === null ? 112 : seatFeet(seat).x;
+      const seatY = seat === null ? 96 : seatFeet(seat).y;
       const feet =
         next.state === 'walkingIn'
           ? walkPoint(

@@ -11,6 +11,7 @@ import {
   catFrameKey,
   frameFor,
   mapCoat,
+  seatFeet,
   walkPoint,
 } from './CatActor';
 
@@ -111,5 +112,14 @@ describe('deterministic walk interpolation', () => {
     expect(walkPoint(from, to, 0, 10, -1)).toEqual({ x: 0, y: 0 });
     expect(walkPoint(from, to, 0, 10, 5)).toEqual({ x: 32, y: 16 });
     expect(walkPoint(from, to, 0, 10, 99)).toEqual({ x: 64, y: 32 });
+  });
+});
+
+describe('seat anchors', () => {
+  it('maps the two cart stools and stays defined beyond the cart tier', () => {
+    expect(seatFeet(0)).toEqual({ x: 80, y: 160 });
+    expect(seatFeet(1)).toEqual({ x: 144, y: 160 });
+    const anchors = [0, 1, 2, 3].map(seatFeet);
+    expect(new Set(anchors.map((a) => `${a.x},${a.y}`)).size).toBe(4);
   });
 });
