@@ -5,6 +5,7 @@ import { computeViewport, type Insets, type ViewportModel } from './viewport';
 import { WorldScene } from '../world/WorldScene';
 import { UiScene } from '../ui/UiScene';
 import { installAuditHook, syncAuditViewport } from '../ui/audit';
+import { drawnText } from '../ui/text';
 import { KitGalleryScene } from '../ui/kit/KitGalleryScene';
 import { isReducedMotion } from '../ui/kit/motion';
 import { LiveBridge } from '../meta/liveBridge';
@@ -23,6 +24,8 @@ type V2Hook = {
   bridgeCommands?: () => ReturnType<LiveBridge['getRunSnapshot']>['commandLog'];
   /** G3.2 test hook: drive the accumulator deterministically in e2e. */
   bridgeAdvance?: (deltaMs: number) => void;
+  /** Exact string on the live BitmapText object (not the audit registry). */
+  drawnText?: (id: string) => string | undefined;
 };
 
 const queryInsets = (search: string): Partial<Insets> => {
@@ -139,6 +142,7 @@ export async function bootV2(): Promise<void> {
     bridgeState: bridge ? () => bridge.getDebugState() : undefined,
     bridgeCommands: bridge ? () => bridge.getRunSnapshot().commandLog : undefined,
     bridgeAdvance: bridge ? (ms) => bridge.advance(ms) : undefined,
+    drawnText: (id) => drawnText(id),
   };
   (window as unknown as { __nyanV2: V2Hook }).__nyanV2 = hook;
 

@@ -7,6 +7,7 @@ import type { UiSnapshot } from './audit';
 import {
   CAP_HEIGHT_UI,
   createPixelText,
+  drawnText,
   measurePixelText,
   resolvePixelTextStyle,
   ROLE_SCALE,
@@ -69,6 +70,12 @@ function labelStub() {
     setTint: (...args: unknown[]) => (calls.push({ method: 'setTint', args }), obj),
     setOrigin: (...args: unknown[]) => (calls.push({ method: 'setOrigin', args }), obj),
     setPosition: (...args: unknown[]) => (calls.push({ method: 'setPosition', args }), obj),
+    setText: (...args: unknown[]) => {
+      calls.push({ method: 'setText', args });
+      obj.text = String(args[0]);
+      return obj;
+    },
+    text: 'Cart',
     destroy: () => calls.push({ method: 'destroy', args: [] }),
   };
   return obj;
@@ -130,6 +137,38 @@ describe('createPixelText', () => {
       7,
     );
     expect(snapshot().texts.some((t) => t.id === 'hud.status')).toBe(false);
+  });
+
+  it('redraws the drawn label text, not just the audit registry', () => {
+    const vp = computeViewport(1366, 768, 1, ZERO);
+    syncAuditViewport(vp);
+    const label = labelStub();
+    const scene = {
+      add: { bitmapText: () => label },
+    } as unknown as Phaser.Scene;
+    const rect = { x: 4, y: 4, w: 40, h: 28 };
+    createPixelText(scene, {
+      id: 'hud.coins',
+      x: 8,
+      y: 8,
+      text: '0',
+      role: 'body',
+      parentRect: rect,
+    });
+    label.calls.length = 0;
+    setPixelTextPosition(
+      label as unknown as Phaser.GameObjects.BitmapText,
+      'hud.coins',
+      8,
+      8,
+      rect,
+      '17',
+      7,
+    );
+    expect(label.calls).toContainEqual({ method: 'setText', args: ['17'] });
+    expect(label.text).toBe('17');
+    expect(drawnText('hud.coins')).toBe('17');
+    expect(snapshot().texts.find((t) => t.id === 'hud.coins')?.text).toBe('17');
   });
 
   it('scales audit boxes with the role', () => {

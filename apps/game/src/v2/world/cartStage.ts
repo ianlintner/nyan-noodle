@@ -66,13 +66,29 @@ export function createCartStage(scene: Phaser.Scene): CartStageHandle {
   const state = rigLoadState(scene);
   // Two-level fallback rule: render nothing while the loader is in flight.
   if (state.finished) {
-    // Full-room plate: keeps y>=128 as shadowSlate under the sim grid.
-    objects.push(
-      scene.add
-        .rectangle(ROOM_ORIGIN.x, ROOM_ORIGIN.y, room.w, room.h, col(PALETTE_V2.shadowSlate))
-        .setOrigin(0)
-        .setDepth(DEPTH.FLOOR - 1),
-    );
+    // Full-room floor backdrop. Previously a flat shadowSlate plate here left a
+    // large untextured grey block wherever the 5x4 sim-grid tiles did not reach
+    // (y >= 128 and x >= 160), covering the street on desktop and most of the
+    // stage on phones. Repeating the baked floor frame keeps the same depth
+    // band while giving the whole room a coherent tiled surface.
+    const floorFrame = resolveAtlasFrame(scene, 'tile/cart_floor_0');
+    const plate = floorFrame
+      ? scene.add
+          .tileSprite(
+            ROOM_ORIGIN.x,
+            ROOM_ORIGIN.y,
+            room.w,
+            room.h,
+            floorFrame.texture,
+            floorFrame.frame,
+          )
+          .setOrigin(0)
+          .setDepth(DEPTH.FLOOR - 1)
+      : scene.add
+          .rectangle(ROOM_ORIGIN.x, ROOM_ORIGIN.y, room.w, room.h, col(PALETTE_V2.shadowSlate))
+          .setOrigin(0)
+          .setDepth(DEPTH.FLOOR - 1);
+    objects.push(plate);
 
     // Alley: a horizontal run wide enough for any aspect ratio, refreshed on resize.
     for (let i = 0; i < 4; i++) {
