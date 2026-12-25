@@ -146,6 +146,7 @@ describe('createPixelText', () => {
     );
     expect(snapshot().texts.some((t) => t.id === 'hud.status')).toBe(false);
     expect(drawnVisible('hud.status')).toBe(false);
+    expect(drawnVisible('never.registered'), 'unknown ids are not visible').toBe(false);
   });
 
   it('redraws the drawn label text, not just the audit registry', () => {

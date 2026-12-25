@@ -44,7 +44,7 @@ export type PixelTextOptions = {
  * label stays stale; keeping both lets the tests tell the two apart. */
 const drawn = new Map<string, Phaser.GameObjects.BitmapText>();
 export const drawnText = (id: string): string | undefined => drawn.get(id)?.text;
-export const drawnVisible = (id: string): boolean => drawn.get(id)?.visible !== false;
+export const drawnVisible = (id: string): boolean => drawn.get(id)?.visible === true;
 
 /** Pure style resolution, shared by the renderer and the unit tests. */
 export function resolvePixelTextStyle(role: PixelTextRole, color: PixelTextColor = 'ink') {

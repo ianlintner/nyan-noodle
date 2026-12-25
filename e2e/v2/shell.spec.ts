@@ -8,6 +8,7 @@ import {
   type TestInfo,
 } from '@playwright/test';
 import { REFERENCE_VIEWPORTS } from './viewports';
+import { colourCount } from './pngPixels';
 import { inflateSync } from 'node:zlib';
 
 const SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -181,13 +182,30 @@ async function expectRoomPixels(page: Page): Promise<void> {
   const { zoom, scroll, vp } = hook;
   const left = Math.floor(vp.stage.x - scroll.x * zoom);
   const top = Math.floor(vp.stage.y - scroll.y * zoom);
-  const floor = hexRgb('#3e4456');
+  // The cart floor is textured (five baked variants), not the old flat slate
+  // plate: assert the room centre is no longer single-colour slate and that a
+  // small patch derived from the camera hook contains several floor colours.
+  const cx = left + Math.floor((CART_ROOM.w * zoom) / 2);
+  const cy = top + Math.floor((CART_ROOM.h * zoom) / 2);
+  const roomCentre = shot.pixel(cx, cy);
+  const slate = hexRgb('#3e4456');
   const night = hexRgb('#171b36');
-  const roomCentre = shot.pixel(
-    left + Math.floor((CART_ROOM.w * zoom) / 2),
-    top + Math.floor((CART_ROOM.h * zoom) / 2),
-  );
-  for (let i = 0; i < 3; i++) expect(Math.abs(roomCentre[i]! - floor[i]!)).toBeLessThanOrEqual(4);
+  expect(
+    Math.abs(roomCentre[0]! - slate[0]!) <= 4 &&
+      Math.abs(roomCentre[1]! - slate[1]!) <= 4 &&
+      Math.abs(roomCentre[2]! - slate[2]!) <= 4,
+    `room centre must not be the flat shadowSlate plate (got ${roomCentre.join(',')})`,
+  ).toBe(false);
+  const centrePatch = {
+    x: Math.max(0, cx - 12 * zoom),
+    y: Math.max(0, cy - 12 * zoom),
+    w: 24 * zoom,
+    h: 24 * zoom,
+  };
+  expect(
+    colourCount(shot, centrePatch),
+    'room centre is textured, not one flat colour',
+  ).toBeGreaterThanOrEqual(2);
   // Beyond the room's 2-texel border, still inside the stage: night backdrop.
   const outside = shot.pixel(Math.max(0, left - 4 * zoom - 3), Math.max(0, top + 4 * zoom + 3));
   for (let i = 0; i < 3; i++) expect(Math.abs(outside[i]! - night[i]!)).toBeLessThanOrEqual(4);

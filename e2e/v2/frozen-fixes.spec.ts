@@ -15,13 +15,22 @@ import { REFERENCE_VIEWPORTS } from './viewports';
 import { colourCount, decodePixels } from './pngPixels';
 
 const BASE = process.env.E2E_BASE_PATH ?? '/';
+const REPORT_FIELDS: Array<[string, string]> = [
+  ['customersServed', 'SERVED'],
+  ['revenue', 'SALES'],
+  ['tips', 'TIPS'],
+  ['profit', 'PROFIT'],
+  ['reputation', 'STARS'],
+  ['stockLeft', 'STOCK'],
+  ['perfectBowls', 'PERFECT'],
+];
 type Ref = (typeof REFERENCE_VIEWPORTS)[number];
 type Rect = { x: number; y: number; w: number; h: number };
 type Snapshot = {
   texts: Array<{ id: string; text: string }>;
   targets: Array<{ id: string; cssRect: Rect }>;
 };
-type Bridge = { phase: string; day: number; tick: number };
+type Bridge = { phase: string; day: number; tick: number; served: number; waitingCats: number };
 type Hooks = {
   __nyanV2?: {
     sceneStarts?: number;
@@ -46,6 +55,12 @@ const drawn = (page: Page, id: string): Promise<string | undefined> =>
   page.evaluate((key) => (window as unknown as Hooks).__nyanV2!.drawnText!(key), id);
 const drawnOn = (page: Page, id: string): Promise<boolean> =>
   page.evaluate((key) => (window as unknown as Hooks).__nyanV2!.drawnVisible!(key), id);
+const auditText = (page: Page, id: string): Promise<string | undefined> =>
+  page.evaluate(
+    (key) =>
+      (window as unknown as Hooks).__nyanUi!.snapshot().texts.find((t) => t.id === key)?.text,
+    id,
+  );
 const texts = (page: Page): Promise<string[]> =>
   page.evaluate(() => (window as unknown as Hooks).__nyanUi!.snapshot().texts.map((t) => t.id));
 
@@ -102,6 +117,13 @@ async function cookBowl(page: Page): Promise<void> {
     undefined,
     { timeout: 20_000 },
   );
+  await page.waitForFunction(
+    () =>
+      (window as unknown as Hooks).__nyanV2!.bridgeState!().phase !== 'service' ||
+      (window as unknown as Hooks).__nyanV2!.bridgeState!().waitingCats > 0,
+    undefined,
+    { timeout: 20_000 },
+  );
   await page.evaluate(() => {
     const h = window as unknown as Hooks;
     for (let i = 0; i < 80; i++) {
@@ -148,8 +170,9 @@ test.describe('NN-FIX frozen numbers, labels and stage', () => {
     try {
       const seenDays: string[] = [];
       const seenCoins: string[] = [];
-      const seenClosing: string[] = [];
-      // The coaster is built with `field: 0` strings before any report exists.
+      const seenStars: string[] = [];
+      const seenClosing: string[][] = [];
+      // The coaster is built with `LABEL: 0` strings before any report exists.
       const initialReport = (await drawn(page, 'closing.customersServed'))!;
       expect(initialReport).toBe('SERVED: 0');
       for (let day = 0; day < 3; day++) {
@@ -160,18 +183,47 @@ test.describe('NN-FIX frozen numbers, labels and stage', () => {
         seenDays.push((await drawn(page, 'hud.day'))!);
         await tap(page, 'morning.card.0');
         await waitPhase(page, 'service');
-        // Serve a real bowl so the coin and report figures change per day.
-        await cookBowl(page);
+        // Serve several real bowls so the coin, star and report figures change.
+        for (let bowl = 0; bowl < 8; bowl++) {
+          const before = (await state(page)).served;
+          await cookBowl(page);
+          if ((await state(page)).served === before) break;
+        }
         seenCoins.push((await drawn(page, 'hud.coins'))!);
+        const starId = 'hud.stars';
+        const drawnStars = (await drawn(page, starId))!;
+        seenStars.push(drawnStars);
+        // The float-derived star string must be what is actually drawn, even
+        // though the chip is narrow and formatting can yield 3 decimals.
+        expect(drawnStars, 'drawn stars matches its computed HUD value').toBe(
+          await auditText(page, starId),
+        );
+        expect(drawnStars).toMatch(/^\d+\.\d$/);
         await closeDay(page);
-        seenClosing.push((await drawn(page, 'closing.customersServed'))!);
+        const report: string[] = [];
+        for (const [field] of REPORT_FIELDS) {
+          const id = `closing.${field}`;
+          const value = (await drawn(page, id))!;
+          expect(value, `drawn ${id} matches its computed report value`).toBe(
+            await auditText(page, id),
+          );
+          report.push(value);
+        }
+        seenClosing.push(report);
       }
       expect(seenDays).toEqual(['D1', 'D2', 'D3']);
       expect(new Set(seenCoins).size, `coins changed: ${seenCoins.join(', ')}`).toBeGreaterThan(1);
-      expect(
-        seenClosing.every((value) => value !== initialReport),
-        `report drawn values changed from ${initialReport}: ${seenClosing.join(', ')}`,
-      ).toBe(true);
+      // hud.stars is the float-formatted sibling of hud.coins: three samples
+      // of drawn text matching the computed value prove its label redraws.
+      expect(seenStars).toHaveLength(3);
+      for (let i = 0; i < REPORT_FIELDS.length; i++) {
+        const label = REPORT_FIELDS[i]![1];
+        const values = seenClosing.map((row) => row[i]!);
+        expect(
+          values.some((value) => value !== `${label}: 0`),
+          `drawn ${label} changed: ${values.join(', ')}`,
+        ).toBe(true);
+      }
       const reportText = (await texts(page)).filter((id) => id.startsWith('closing.'));
       expect(reportText.length).toBeGreaterThanOrEqual(7);
     } finally {
