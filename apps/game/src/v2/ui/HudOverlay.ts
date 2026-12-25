@@ -95,6 +95,7 @@ export function createHudOverlay(scene: Phaser.Scene, onGear: () => void): HudOv
     id: 'hud.gear',
     x: initial.gearBtn.x,
     y: initial.gearBtn.y,
+    iconKey: 'icon/gear',
     zone: 'hud',
     group: 'hud',
     onClick: onGear,

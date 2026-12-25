@@ -210,10 +210,10 @@ test.describe('v2 three-day loop', () => {
                 .map((t) => [t.id, t.text]),
             );
           });
-          expect(report['closing.customersServed']).toMatch(/^customersServed: \d+$/);
-          expect(report['closing.revenue']).toMatch(/^revenue: \d+$/);
-          expect(report['closing.profit']).toMatch(/^profit: -?\d+$/);
-          expect(report['closing.stockLeft']).toMatch(/^stockLeft: \d+$/);
+          expect(report['closing.customersServed']).toMatch(/^SERVED: \d+$/);
+          expect(report['closing.revenue']).toMatch(/^SALES: \d+$/);
+          expect(report['closing.profit']).toMatch(/^PROFIT: -?\d+$/);
+          expect(report['closing.stockLeft']).toMatch(/^STOCK: \d+$/);
           // settle() advances the persisted clock when the day closes.
           expect((await state(page)).day).toBe(day + 1);
           if (ref.label === 'phone-portrait' && day === 1)

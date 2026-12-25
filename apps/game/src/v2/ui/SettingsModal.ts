@@ -221,6 +221,20 @@ export function createSettingsModal(
         id,
         x: rect.x,
         y: rect.y,
+        iconKey:
+          id === 'settings.mute'
+            ? 'icon/sound_on'
+            : id === 'settings.save'
+              ? 'icon/book_album'
+              : id === 'settings.close'
+                ? 'icon/cross'
+                : id === 'settings.full'
+                  ? 'icon/fullscreen'
+                  : id === 'settings.pace'
+                    ? 'icon/clock'
+                    : id === 'settings.serve'
+                      ? 'icon/check'
+                      : undefined,
         zone: 'sheet',
         group: 'settings',
         onClick: actions[id],

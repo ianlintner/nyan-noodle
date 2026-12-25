@@ -19,6 +19,8 @@ import {
 import type { Rect } from '../boot/viewport';
 import type { LiveBridge } from '../meta/liveBridge';
 import { audio } from '../../audio/manager';
+import { hexToNumber } from '../../theme/palette';
+import { PALETTE_V2 } from '../../theme/paletteV2';
 
 type Command = Parameters<LiveBridge['enqueue']>[0];
 type LiveDay = ReturnType<LiveBridge['getState']>['day'];
@@ -94,6 +96,44 @@ export function createCounterDock(
   let slots: CounterSlots = { row1: [], row2: [] };
   let visible = true;
   let basketDownAt = 0;
+
+  // The stacked-phone dock is 40% of the screen. A code-drawn bowl fills the
+  // blank lower half with existing palette colours (no new generated art).
+  const art = scene.add.graphics().setPosition(dock.x, dock.y);
+  let artKey = '';
+  const paintArt = (r: Rect): void => {
+    const key = `${r.x}|${r.y}|${r.w}|${r.h}`;
+    if (key === artKey) return;
+    artKey = key;
+    art.clear();
+    art.fillStyle(hexToNumber(PALETTE_V2.woodDark), 1);
+    art.fillRect(0, 0, r.w, r.h);
+    art.lineStyle(1, hexToNumber(PALETTE_V2.woodUmber), 0.35);
+    for (let y = 8; y < r.h; y += 16) art.lineBetween(0, y, r.w, y);
+    const cx = Math.floor(r.w / 2);
+    const cy = Math.floor(r.h * 0.72);
+    const bw = Math.min(r.w - 48, 168);
+    if (bw < 64) return;
+    const bh = Math.min(r.h - 96, Math.floor(bw * 0.42));
+    if (bh < 24) return;
+    art.fillStyle(hexToNumber(PALETTE_V2.cream), 1);
+    art.fillEllipse(cx, cy, bw, bh);
+    art.fillStyle(hexToNumber(PALETTE_V2.brothGold), 1);
+    art.fillEllipse(cx, cy - 2, bw - 10, bh - 10);
+    art.lineStyle(2, hexToNumber(PALETTE_V2.woodUmber), 0.8);
+    art.strokeEllipse(cx, cy, bw, bh);
+    for (let i = -2; i <= 2; i++)
+      art.lineBetween(cx + i * 14 - 6, cy - 6, cx + i * 14 + 6, cy - 10);
+    art.fillStyle(hexToNumber(PALETTE_V2.cream), 1);
+    art.fillCircle(cx - bw / 5, cy - 4, 7);
+    art.fillCircle(cx + bw / 5, cy - 4, 7);
+    art.fillStyle(hexToNumber(PALETTE_V2.lanternYellow), 1);
+    art.fillCircle(cx - bw / 5, cy - 4, 3);
+    art.fillCircle(cx + bw / 5, cy - 4, 3);
+    art.fillStyle(hexToNumber(PALETTE_V2.nightDeep), 1);
+    art.fillRect(cx - 8, cy - bh / 2 - 2, 16, 10);
+  };
+  paintArt(dock);
 
   const focused = (day: LiveDay | null) =>
     day?.cats.find((c) => c.id === day.counter.focusCatId) ?? null;
@@ -295,6 +335,7 @@ export function createCounterDock(
     },
     setVisible(v) {
       visible = v;
+      art.setVisible(v);
       for (const [id, widget] of widgets) {
         widget.handle.setVisible(v);
         setTargetVisible(id, v);
@@ -304,8 +345,11 @@ export function createCounterDock(
     },
     onViewportChange(next) {
       Object.assign(dock, next);
+      art.setPosition(dock.x, dock.y);
+      paintArt(dock);
     },
     destroy() {
+      art.destroy();
       for (const [id, widget] of widgets) {
         widget.detach?.();
         destroyPixelText(`${id}.label`, widget.label);

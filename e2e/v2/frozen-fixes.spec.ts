@@ -151,7 +151,7 @@ test.describe('NN-FIX frozen numbers, labels and stage', () => {
       const seenClosing: string[] = [];
       // The coaster is built with `field: 0` strings before any report exists.
       const initialReport = (await drawn(page, 'closing.customersServed'))!;
-      expect(initialReport).toBe('customersServed: 0');
+      expect(initialReport).toBe('SERVED: 0');
       for (let day = 0; day < 3; day++) {
         const phase = (await state(page)).phase;
         if (phase === 'closing') await tap(page, 'closing.nextDay');
