@@ -191,7 +191,20 @@ test.describe('v2 three-day loop', () => {
         if (ref.label === 'phone-portrait') await shot(page, 'phone-portrait--v2-morning.png');
 
         for (let day = 1; day <= 3; day++) {
-          if (day > 1) await waitPhase(page, 'morning');
+          if (day > 1) {
+            await waitPhase(page, 'morning');
+            // Cards register on the next UI frame; avoid a race under parallel load.
+            await expect
+              .poll(() =>
+                page.evaluate(
+                  () =>
+                    (window as unknown as Hooks)
+                      .__nyanUi!.snapshot()
+                      .targets.filter((t) => t.id.startsWith('morning.card.')).length,
+                ),
+              )
+              .toBe(3);
+          }
           await tap(page, 'morning.card.0');
           await waitPhase(page, 'service');
           await page.waitForFunction(
