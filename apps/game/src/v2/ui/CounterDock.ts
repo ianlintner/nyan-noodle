@@ -280,6 +280,9 @@ export function createCounterDock(
         const on = active.has(id) && visible;
         widget.handle.setVisible(on);
         setTargetVisible(id, on);
+        // Hide the drawn BitmapText as well as its audit entry: the audit hook
+        // cannot make a Phaser object invisible on its own.
+        widget.label.setVisible(on);
         setTextVisible(`${id}.label`, on);
       }
       place();
@@ -295,6 +298,7 @@ export function createCounterDock(
       for (const [id, widget] of widgets) {
         widget.handle.setVisible(v);
         setTargetVisible(id, v);
+        widget.label.setVisible(v);
         setTextVisible(`${id}.label`, v);
       }
     },

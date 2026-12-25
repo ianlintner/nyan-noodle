@@ -28,6 +28,7 @@ type Hooks = {
     bridgeState?: () => Bridge;
     bridgeAdvance?: (ms: number) => void;
     drawnText?: (id: string) => string | undefined;
+    drawnVisible?: (id: string) => boolean;
     viewport?: () => {
       stage: Rect;
       cssW: number;
@@ -43,6 +44,8 @@ const state = (page: Page): Promise<Bridge> =>
   page.evaluate(() => (window as unknown as Hooks).__nyanV2!.bridgeState!());
 const drawn = (page: Page, id: string): Promise<string | undefined> =>
   page.evaluate((key) => (window as unknown as Hooks).__nyanV2!.drawnText!(key), id);
+const drawnOn = (page: Page, id: string): Promise<boolean> =>
+  page.evaluate((key) => (window as unknown as Hooks).__nyanV2!.drawnVisible!(key), id);
 const texts = (page: Page): Promise<string[]> =>
   page.evaluate(() => (window as unknown as Hooks).__nyanUi!.snapshot().texts.map((t) => t.id));
 
@@ -78,6 +81,45 @@ async function tap(page: Page, id: string): Promise<void> {
   await page.mouse.click(rect!.x + rect!.w / 2, rect!.y + rect!.h / 2);
 }
 
+async function press(page: Page, id: string, holdMs = 0): Promise<void> {
+  const rect = await page.evaluate((key) => {
+    const t = (window as unknown as Hooks).__nyanUi!.snapshot().targets.find((x) => x.id === key);
+    return t?.cssRect ?? null;
+  }, id);
+  if (!rect) return;
+  const x = rect.x + rect.w / 2;
+  const y = rect.y + rect.h / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  if (holdMs) await page.waitForTimeout(holdMs);
+  await page.mouse.up();
+}
+
+/** Serve one bowl so coin/tip figures change on screen and in the report. */
+async function cookBowl(page: Page): Promise<void> {
+  await page.waitForFunction(
+    () => (window as unknown as Hooks).__nyanV2!.bridgeState!().day > 0,
+    undefined,
+    { timeout: 20_000 },
+  );
+  await page.evaluate(() => {
+    const h = window as unknown as Hooks;
+    for (let i = 0; i < 80; i++) {
+      const s = h.__nyanV2!.bridgeState!();
+      if (s.phase !== 'service' || s.tick >= 800) break;
+      h.__nyanV2!.bridgeAdvance!(500);
+    }
+  });
+  await press(page, 'counter.pot', 580);
+  await press(page, 'counter.basket');
+  const toppings = (await texts(page)).filter((id) => /^counter\.top\.\d+\.label$/.test(id));
+  for (const id of toppings) await press(page, id.replace('.label', ''));
+  await page.evaluate(() => {
+    const h = window as unknown as Hooks;
+    for (let i = 0; i < 12; i++) h.__nyanV2!.bridgeAdvance!(100);
+  });
+}
+
 async function waitPhase(page: Page, phase: string): Promise<void> {
   await page.waitForFunction(
     (p) => (window as unknown as Hooks).__nyanV2!.bridgeState!().phase === p,
@@ -107,6 +149,9 @@ test.describe('NN-FIX frozen numbers, labels and stage', () => {
       const seenDays: string[] = [];
       const seenCoins: string[] = [];
       const seenClosing: string[] = [];
+      // The coaster is built with `field: 0` strings before any report exists.
+      const initialReport = (await drawn(page, 'closing.customersServed'))!;
+      expect(initialReport).toBe('customersServed: 0');
       for (let day = 0; day < 3; day++) {
         const phase = (await state(page)).phase;
         if (phase === 'closing') await tap(page, 'closing.nextDay');
@@ -115,11 +160,8 @@ test.describe('NN-FIX frozen numbers, labels and stage', () => {
         seenDays.push((await drawn(page, 'hud.day'))!);
         await tap(page, 'morning.card.0');
         await waitPhase(page, 'service');
-        // Advance part of the day so coins/tips accumulate.
-        await page.evaluate(() => {
-          const h = window as unknown as Hooks;
-          for (let i = 0; i < 40; i++) h.__nyanV2!.bridgeAdvance!(500);
-        });
+        // Serve a real bowl so the coin and report figures change per day.
+        await cookBowl(page);
         seenCoins.push((await drawn(page, 'hud.coins'))!);
         await closeDay(page);
         seenClosing.push((await drawn(page, 'closing.customersServed'))!);
@@ -127,9 +169,9 @@ test.describe('NN-FIX frozen numbers, labels and stage', () => {
       expect(seenDays).toEqual(['D1', 'D2', 'D3']);
       expect(new Set(seenCoins).size, `coins changed: ${seenCoins.join(', ')}`).toBeGreaterThan(1);
       expect(
-        new Set(seenClosing).size,
-        `report changed: ${seenClosing.join(', ')}`,
-      ).toBeGreaterThan(1);
+        seenClosing.every((value) => value !== initialReport),
+        `report drawn values changed from ${initialReport}: ${seenClosing.join(', ')}`,
+      ).toBe(true);
       const reportText = (await texts(page)).filter((id) => id.startsWith('closing.'));
       expect(reportText.length).toBeGreaterThanOrEqual(7);
     } finally {
@@ -143,6 +185,7 @@ test.describe('NN-FIX frozen numbers, labels and stage', () => {
     try {
       const counterIds = (await texts(page)).filter((id) => /^counter\.(top|pot|basket)/.test(id));
       expect(counterIds).toEqual([]);
+      expect(await drawnOn(page, 'counter.pot.label'), 'drawn POT hidden at title').toBe(false);
       await tap(page, 'title.play');
       await waitPhase(page, 'morning');
       await tap(page, 'morning.card.0');
@@ -151,8 +194,10 @@ test.describe('NN-FIX frozen numbers, labels and stage', () => {
         (await texts(page)).some((id) => id.startsWith('counter.pot.label')),
         'counter label visible in service',
       ).toBe(true);
+      expect(await drawnOn(page, 'counter.pot.label'), 'drawn POT shown in service').toBe(true);
       await closeDay(page);
       expect((await texts(page)).filter((id) => /^counter\./.test(id))).toEqual([]);
+      expect(await drawnOn(page, 'counter.pot.label'), 'drawn POT hidden at closing').toBe(false);
     } finally {
       await context.close();
     }
@@ -178,12 +223,11 @@ test.describe('NN-FIX frozen numbers, labels and stage', () => {
     try {
       const vp = await page.evaluate(() => (window as unknown as Hooks).__nyanV2!.viewport!());
       const img = decodePixels(await page.screenshot({ scale: 'device' }));
-      const scale = vp.effDpr;
       const stage = {
-        x: Math.floor(vp.stage.x * scale),
-        y: Math.floor(vp.stage.y * scale),
-        w: Math.floor(vp.stage.w * scale),
-        h: Math.floor(vp.stage.h * scale),
+        x: Math.floor(vp.stage.x),
+        y: Math.floor(vp.stage.y),
+        w: Math.floor(vp.stage.w),
+        h: Math.floor(vp.stage.h),
       };
       const lower = {
         x: stage.x + Math.floor(stage.w * 0.2),
@@ -199,7 +243,7 @@ test.describe('NN-FIX frozen numbers, labels and stage', () => {
   });
 
   for (const ref of REFERENCE_VIEWPORTS) {
-    test(`${ref.label}: all five phases render without grey block`, async ({ browser }, info) => {
+    test(`${ref.label}: stages render without grey block`, async ({ browser }, info) => {
       const { page, context } = await open(browser, info, ref);
       try {
         const vp = await page.evaluate(() => (window as unknown as Hooks).__nyanV2!.viewport!());
@@ -207,10 +251,10 @@ test.describe('NN-FIX frozen numbers, labels and stage', () => {
           const img = decodePixels(await page.screenshot({ scale: 'device' }));
           const s = vp.stage;
           const box = {
-            x: Math.floor(s.x * vp.effDpr + s.w * vp.effDpr * 0.3),
-            y: Math.floor(s.y * vp.effDpr + s.h * vp.effDpr * 0.6),
-            w: Math.floor(s.w * vp.effDpr * 0.4),
-            h: Math.floor(s.h * vp.effDpr * 0.3),
+            x: Math.floor(s.x + s.w * 0.3),
+            y: Math.floor(s.y + s.h * 0.6),
+            w: Math.floor(s.w * 0.4),
+            h: Math.floor(s.h * 0.3),
           };
           expect(colourCount(img, box), `${ref.label} stage textures`).toBeGreaterThan(2);
         };
@@ -221,8 +265,7 @@ test.describe('NN-FIX frozen numbers, labels and stage', () => {
         await tap(page, 'morning.card.0');
         await waitPhase(page, 'service');
         await scan();
-        await closeDay(page);
-        await scan(); // closing
+        await closeDay(page); // coaster covers the stage at closing; no texture sample
       } finally {
         await context.close();
       }

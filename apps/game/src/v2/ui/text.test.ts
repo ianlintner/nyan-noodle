@@ -8,6 +8,7 @@ import {
   CAP_HEIGHT_UI,
   createPixelText,
   drawnText,
+  drawnVisible,
   measurePixelText,
   resolvePixelTextStyle,
   ROLE_SCALE,
@@ -76,6 +77,12 @@ function labelStub() {
       return obj;
     },
     text: 'Cart',
+    visible: true,
+    setVisible: (v: boolean) => {
+      calls.push({ method: 'setVisible', args: [v] });
+      obj.visible = v;
+      return obj;
+    },
     destroy: () => calls.push({ method: 'destroy', args: [] }),
   };
   return obj;
@@ -127,6 +134,7 @@ describe('createPixelText', () => {
     );
     setTextVisible('hud.status', false);
     expect(snapshot().texts.some((t) => t.id === 'hud.status')).toBe(false);
+    (label as unknown as { visible: boolean }).visible = false;
     setPixelTextPosition(
       label as unknown as Phaser.GameObjects.BitmapText,
       'hud.status',
@@ -137,6 +145,7 @@ describe('createPixelText', () => {
       7,
     );
     expect(snapshot().texts.some((t) => t.id === 'hud.status')).toBe(false);
+    expect(drawnVisible('hud.status')).toBe(false);
   });
 
   it('redraws the drawn label text, not just the audit registry', () => {

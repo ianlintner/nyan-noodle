@@ -5,7 +5,7 @@ import { computeViewport, type Insets, type ViewportModel } from './viewport';
 import { WorldScene } from '../world/WorldScene';
 import { UiScene } from '../ui/UiScene';
 import { installAuditHook, syncAuditViewport } from '../ui/audit';
-import { drawnText } from '../ui/text';
+import { drawnText, drawnVisible } from '../ui/text';
 import { KitGalleryScene } from '../ui/kit/KitGalleryScene';
 import { isReducedMotion } from '../ui/kit/motion';
 import { LiveBridge } from '../meta/liveBridge';
@@ -26,6 +26,8 @@ type V2Hook = {
   bridgeAdvance?: (deltaMs: number) => void;
   /** Exact string on the live BitmapText object (not the audit registry). */
   drawnText?: (id: string) => string | undefined;
+  /** Visibility flag on the actual BitmapText object. */
+  drawnVisible?: (id: string) => boolean;
 };
 
 const queryInsets = (search: string): Partial<Insets> => {
@@ -143,6 +145,7 @@ export async function bootV2(): Promise<void> {
     bridgeCommands: bridge ? () => bridge.getRunSnapshot().commandLog : undefined,
     bridgeAdvance: bridge ? (ms) => bridge.advance(ms) : undefined,
     drawnText: (id) => drawnText(id),
+    drawnVisible: (id) => drawnVisible(id),
   };
   (window as unknown as { __nyanV2: V2Hook }).__nyanV2 = hook;
 
