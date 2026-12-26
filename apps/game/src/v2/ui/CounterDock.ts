@@ -101,11 +101,17 @@ export function createCounterDock(
   let basketDownAt = 0;
 
   // The stacked-phone dock is 40% of the screen. A code-drawn bowl fills the
-  // blank lower half with existing palette colours (no new generated art).
+  // lower half with existing palette colours (no new generated art). It is
+  // scenery, kept painted on title/closing in portrait so the strip above Play
+  // is never a blank gap.
   const art = scene.add.graphics().setPosition(dock.x, dock.y);
+  const isStacked = (): boolean =>
+    (scene.registry.get('v2Viewport') as { family?: string } | undefined)?.family === 'stacked';
   let artKey = '';
+  let artShown = true;
   const paintArt = (r: Rect): void => {
-    const key = `${r.x}|${r.y}|${r.w}|${r.h}`;
+    const stacked = isStacked();
+    const key = `${r.x}|${r.y}|${r.w}|${r.h}|${stacked ? 's' : 'w'}`;
     if (key === artKey) return;
     artKey = key;
     art.clear();
@@ -126,10 +132,10 @@ export function createCounterDock(
       art.fillCircle(x, 10, 3);
     }
     const cx = Math.floor(r.w / 2);
-    const cy = Math.floor(r.h * 0.72);
-    const bw = Math.min(r.w - 48, 168);
+    const cy = stacked ? Math.floor(r.h * 0.66) : Math.floor(r.h * 0.72);
+    const bw = Math.min(r.w - 48, stacked ? 200 : 168);
     if (bw < 64) return;
-    const bh = Math.min(r.h - 96, Math.floor(bw * 0.42));
+    const bh = Math.min(r.h - 96, Math.floor(bw * (stacked ? 0.5 : 0.42)));
     if (bh < 24) return;
     art.fillStyle(hexToNumber(PALETTE_V2.cream), 1);
     art.fillEllipse(cx, cy, bw, bh);
@@ -336,6 +342,15 @@ export function createCounterDock(
     }
   };
 
+  /** Mirrors applyVisibility() against the drawn objects, not just flags. */
+  const widgetShown = (id: CounterSlotId): boolean => {
+    const widget = widgets.get(id);
+    if (!widget) return false;
+    const labelVisible = widget.label.visible === true;
+    const containerVisible = widget.handle.container.visible !== false;
+    return visible && activeIds.has(id) && labelVisible && containerVisible;
+  };
+
   place();
 
   return {
@@ -358,18 +373,18 @@ export function createCounterDock(
       // The dock's code-drawn bowl is scenery, not a service control. Keep it
       // painted outside service too, otherwise portrait title/closing leave a
       // blank strip immediately above Play.
-      const vp = scene.registry.get('v2Viewport') as { family?: string } | undefined;
-      art.setVisible(v || vp?.family === 'stacked');
+      artShown = v || isStacked();
+      art.setVisible(artShown);
       applyVisibility();
     },
     onViewportChange(next) {
       Object.assign(dock, next);
       art.setPosition(dock.x, dock.y);
       paintArt(dock);
+      art.setVisible(artShown);
     },
     isShown(id) {
-      const widget = widgets.get(id as CounterSlotId);
-      return !!widget && visible && activeIds.has(id as CounterSlotId);
+      return widgetShown(id as CounterSlotId);
     },
     destroy() {
       art.destroy();

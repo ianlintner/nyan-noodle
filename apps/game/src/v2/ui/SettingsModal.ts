@@ -240,7 +240,7 @@ export function createSettingsModal(
                       : id === 'settings.musInc' || id === 'settings.sfxInc'
                         ? 'icon/plus'
                         : id === 'settings.musDec' || id === 'settings.sfxDec'
-                          ? 'icon/cross'
+                          ? 'icon/minus'
                           : undefined,
         zone: 'sheet',
         group: 'settings',

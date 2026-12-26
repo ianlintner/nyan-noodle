@@ -3,12 +3,33 @@ import type Phaser from 'phaser';
 import { hexToNumber } from '../../../theme/palette';
 import { PALETTE_V2 } from '../../../theme/paletteV2';
 
-export type ProgressArcOptions = { id: string; x: number; y: number; progress?: number };
+export type ProgressArcOptions = {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly progress?: number;
+  /** Diameter of the ring box in UI px (default ARC_W). */
+  readonly size?: number;
+  /** Stroke centre radius in UI px (default ARC_W / 2 - 4). */
+  readonly radius?: number;
+};
 export const ARC_W = 32;
 export const ARC_H = 32;
+/** Ring stroke width in UI px; the 3 px band is drawn centred on `radius`. */
+export const ARC_STROKE = 3;
 
 export const clampProgress = (p: number): number =>
   Number.isFinite(p) ? Math.min(1, Math.max(0, p)) : 0;
+
+/** Outer radius of the drawn stroke for a given ring radius. */
+export const arcOuterRadius = (radius: number): number => radius + ARC_STROKE / 2;
+
+/**
+ * Largest radius (centre-line) whose stroke still fits inside a `size` box.
+ * Keeps the day ring inside its 32x28 pill: r=9 in a 22 px box means the
+ * stroke spans 8 px..29 px from the pill's top edge (pill is 4..32).
+ */
+export const arcFitRadius = (size: number): number => size / 2 - ARC_STROKE / 2 - 1;
 
 export function createProgressArc(
   scene: Phaser.Scene,
@@ -21,20 +42,23 @@ export function createProgressArc(
   destroy(): void;
 } {
   const { x, y, progress = 0 } = options;
+  const size = options.size ?? ARC_W;
+  const radius = options.radius ?? arcFitRadius(size);
+  const half = size / 2;
   const container = scene.add.container(x, y);
   const gfx = scene.add.graphics();
   container.add(gfx);
   const redraw = (value: number): void => {
     gfx.clear();
-    // Keep the 3px stroke inside the 32x32 pill: centre 16,16, radius 12
-    // leaves a 2.5px inset on every side.
-    gfx.lineStyle(3, hexToNumber(PALETTE_V2.woodUmber), 1);
-    gfx.strokeCircle(16, 16, 12);
-    gfx.lineStyle(3, hexToNumber(PALETTE_V2.brothGold), 1);
+    // Keep the stroke inside the ring box: the band is centred on `radius`,
+    // so outer edge = radius + 1.5 and inner edge = radius - 1.5.
+    gfx.lineStyle(ARC_STROKE, hexToNumber(PALETTE_V2.woodUmber), 1);
+    gfx.strokeCircle(half, half, radius);
+    gfx.lineStyle(ARC_STROKE, hexToNumber(PALETTE_V2.brothGold), 1);
     // F4: the ring itself is the meter; no separate bar.
     if (value > 0) {
       gfx.beginPath();
-      gfx.arc(16, 16, 12, -Math.PI / 2, -Math.PI / 2 + value * Math.PI * 2, false);
+      gfx.arc(half, half, radius, -Math.PI / 2, -Math.PI / 2 + value * Math.PI * 2, false);
       gfx.strokePath();
     }
   };

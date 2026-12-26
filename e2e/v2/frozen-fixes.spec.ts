@@ -228,13 +228,11 @@ test.describe('NN-FIX frozen numbers, labels and stage', () => {
       );
       expect(wallet.reportCoins, 'day tally actually contributed').toBeGreaterThan(0);
       expect(wallet.reportStars, 'stars actually moved today').toBeGreaterThan(0);
-      // The drawn closing figure is the rounded wallet, not tally + wallet:
-      // settleHud adds reportStars once, so the value must equal the banked
-      // reputation (rounding to 1 decimal) rather than exceeding it.
-      expect(settledStars, 'settled stars not equal to double-counted tally').not.toBeCloseTo(
-        Math.round((wallet.reputation + wallet.reportStars) * 10) / 10,
-        1,
-      );
+      // The coin equality above already catches double-counting: a retained
+      // day tally would add reportCoins a second time. Do NOT add a rounded
+      // "not equal" stars check here — with reputation ~0 the doubled value
+      // (2r) can round to the same one-decimal figure as r, so it flakes on
+      // correct code (r = 0.06/0.07 -> 0.1 for both; r = 0.01/0.02 -> 0.0).
       expect(inService.stars, 'HUD stars were readable before closing').not.toBeNaN();
     } finally {
       await context.close();

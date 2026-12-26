@@ -17,6 +17,7 @@ const IDS = [
   'check',
   'cross',
   'plus',
+  'minus',
   'book_album',
   'blueprint',
   'register',
@@ -158,6 +159,12 @@ const FACE = {
     c.ellipse(12, 12, 8, 8, 'tealTile');
     c.ellipse(12, 12, 6, 6, 'seafoamGlaze');
     c.rect(11, 7, 2, 10, 'cream');
+    c.rect(7, 11, 10, 2, 'cream');
+    c.set(9, 9, 'glowPale');
+  },
+  minus(c) {
+    c.ellipse(12, 12, 8, 8, 'tealTile');
+    c.ellipse(12, 12, 6, 6, 'seafoamGlaze');
     c.rect(7, 11, 10, 2, 'cream');
     c.set(9, 9, 'glowPale');
   },
