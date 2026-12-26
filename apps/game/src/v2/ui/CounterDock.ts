@@ -331,13 +331,8 @@ export function createCounterDock(
     }
   };
 
-  /**
-   * One source of truth for a single widget: the container, its label and the
-   * audit registry all flip together. A widget is shown only when the active
-   * layout and the dock flag both allow it.
-   */
-  const showWidget = (id: CounterSlotId, widget: Widget): void => {
-    const on = activeIds.has(id) && visible;
+  /** Single source of truth: container, label and audit registry flip together. */
+  const showWidget = (id: CounterSlotId, widget: Widget, on = activeIds.has(id) && visible) => {
     widget.handle.setVisible(on);
     setTargetVisible(id, on);
     widget.label.setVisible(on);
@@ -346,27 +341,18 @@ export function createCounterDock(
   const applyVisibility = (): void => {
     for (const [id, widget] of widgets) showWidget(id, widget);
   };
-
-  /** The focused cat's required toppings, indexed by slot (`counter.top.N`). */
-  const toppingFor = (day: LiveDay | null, id: string): string | undefined => {
-    const index = Number(id.slice('counter.top.'.length));
-    return focused(day)?.requiredToppings[index];
-  };
-  /** Retitle one topping widget, then re-apply its visibility so the label,
-   * container and audit registry stay in step (setText resets nothing else). */
+  /** Retitle a topping widget then re-show it (requiredToppings is by slot). */
   const refreshToppingLabel = (id: string, widget: Widget, day: LiveDay | null): void => {
-    const topping = toppingFor(day, id);
+    const topping = focused(day)?.requiredToppings[Number(id.slice('counter.top.'.length))];
     if (topping) widget.label.setText(toppingLabel(topping));
     showWidget(id as CounterSlotId, widget);
   };
-
   /** Mirrors applyVisibility() against the drawn objects, not just flags. */
   const widgetShown = (id: CounterSlotId): boolean => {
     const widget = widgets.get(id);
     if (!widget) return false;
-    const labelVisible = widget.label.visible === true;
-    const containerVisible = widget.handle.container.visible !== false;
-    return visible && activeIds.has(id) && labelVisible && containerVisible;
+    const drawn = widget.label.visible === true && widget.handle.container.visible !== false;
+    return visible && activeIds.has(id) && drawn;
   };
 
   place();
@@ -375,15 +361,13 @@ export function createCounterDock(
     sync(opts, day) {
       slots = layoutCounter(dock, opts);
       activeIds = new Set<CounterSlotId>(allCounterSlots(slots).map((s) => s.id));
-      // place() re-registers audit text (which resets visibility), so apply
-      // the visibility flags afterwards. Topping widgets are retitled and then
-      // re-shown LAST so a label set never leaves the audit registry thinking
-      // the label is visible while the drawn label is hidden.
+      // place() re-registers audit text (resetting its visibility), so apply
+      // the visibility afterwards; topping labels are retitled and re-shown
+      // LAST so the registry and the drawn label can never disagree.
       place();
       applyVisibility();
-      for (const [id, widget] of widgets) {
-        if (id.startsWith('counter.top.')) refreshToppingLabel(id, widget, day);
-      }
+      for (const [id, w] of widgets)
+        if (id.startsWith('counter.top.')) refreshToppingLabel(id, w, day);
     },
     setVisible(v) {
       visible = v;

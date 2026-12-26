@@ -121,11 +121,13 @@ export async function cookBowl(page: Page): Promise<void> {
   // sim to 2 ticks/frame. Pin it back to the default 5 so the day advances in
   // bounded wall-clock time before we drive the real holds.
   await page.evaluate(() => (window as unknown as Hooks).__nyanV2!.bridgeSetTickBudget?.(5));
-  await page.waitForFunction(
-    () => (window as unknown as Hooks).__nyanV2!.bridgeState!().phase !== 'service',
-    undefined,
-    { timeout: 2_000 },
-  ).catch(() => undefined);
+  await page
+    .waitForFunction(
+      () => (window as unknown as Hooks).__nyanV2!.bridgeState!().phase !== 'service',
+      undefined,
+      { timeout: 2_000 },
+    )
+    .catch(() => undefined);
   // Advance deterministically until a cat is actually waiting: on a busy page
   // the real-time sim may not have seated anyone within the poll window.
   await page.evaluate(() => {

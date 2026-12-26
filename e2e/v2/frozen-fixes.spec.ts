@@ -173,7 +173,8 @@ test.describe('NN-FIX frozen numbers, labels and stage', () => {
         const h = window as unknown as Hooks;
         const live: Record<string, boolean> = {};
         for (const id of keys) live[id] = h.__nyanV2!.counterVisibility!(id);
-        const audit = h.__nyanUi!.snapshot()
+        const audit = h
+          .__nyanUi!.snapshot()
           .texts.filter((t) => /^counter\.[a-z0-9.]+$/.test(t.id))
           .map((t) => t.id);
         return { live, audit, phase: h.__nyanV2!.bridgeState!().phase };
