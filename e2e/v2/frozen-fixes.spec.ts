@@ -218,7 +218,10 @@ test.describe('NN-FIX frozen numbers, labels and stage', () => {
       await waitPhase(page, 'morning');
       await tap(page, 'morning.card.0');
       await waitPhase(page, 'service');
-      for (let bowl = 0; bowl < 8; bowl++) {
+      // Two bowls is enough for the day tally to contribute a non-zero coin
+      // and star delta; more than that exceeds the 300 s budget on a loaded
+      // box (each bowl is several real mouse holds plus sim ticks).
+      for (let bowl = 0; bowl < 2; bowl++) {
         const before = (await state(page)).served;
         await cookBowl(page);
         if ((await state(page)).served === before) break;

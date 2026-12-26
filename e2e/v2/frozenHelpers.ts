@@ -173,4 +173,15 @@ export async function closeDay(page: Page): Promise<void> {
       h.__nyanV2!.bridgeAdvance!(500);
   });
   await waitPhase(page, 'closing');
+  // UiScene.syncUi runs on the next frame after the phase flips; wait until
+  // the coaster has actually drawn and audited its first report field so a
+  // reader cannot sample a half-rendered closing screen.
+  await page.waitForFunction(
+    () => {
+      const snap = (window as unknown as Hooks).__nyanUi!.snapshot();
+      return snap.texts.some((t) => t.id === 'closing.customersServed');
+    },
+    undefined,
+    { timeout: 20_000 },
+  );
 }
