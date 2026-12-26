@@ -12,6 +12,12 @@ interface TextLike {
   visible: boolean;
   scaleX: number;
   cameraFilter: number;
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  originX?: number;
+  originY?: number;
   list?: TextLike[];
   style?: { fontSize: string };
 }
@@ -59,7 +65,7 @@ const SCREENS = [
 async function openTitle(
   browser: Browser,
   baseURL: string,
-  screen: { width: number; height: number; dpr: number },
+  screen: { width: number; height: number; dpr: number; adaptive?: boolean },
 ): Promise<Page> {
   const context = await browser.newContext({
     baseURL,
@@ -68,8 +74,9 @@ async function openTitle(
   });
   const page = await context.newPage();
   await bypassCoach(page);
-  // The test machine draws in software; keep full sharpness instead of adapting to that.
-  await page.goto('/?sharp=full');
+  // The test machine draws in software; keep full sharpness except where the adaptive
+  // fallback itself is under test, which must not need ?sharp=full to be covered.
+  await page.goto(screen.adaptive ? '/' : '/?sharp=full');
   await ready(page, 'titleReady');
   return page;
 }
@@ -166,6 +173,44 @@ async function expectTicketClick(page: Page, index: number, edge: -1 | 1): Promi
   ).toBe(index);
 }
 
+async function toppingLabelOverlaps(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const names = new Set(['Chashu', 'Egg', 'Nori', 'Scallion', 'Menma', 'Corn']);
+    const texts: { name: string; left: number; right: number; top: number; bottom: number }[] = [];
+    const visit = (o: TextLike): void => {
+      if (!o.visible) return;
+      o.list?.forEach(visit);
+      if (o.type !== 'Text' || !o.text || !names.has(o.text)) return;
+      const w = o.width ?? 0;
+      const h = o.height ?? 0;
+      texts.push({
+        name: o.text,
+        left: (o.x ?? 0) - (o.originX ?? 0) * w,
+        right: (o.x ?? 0) + (1 - (o.originX ?? 0)) * w,
+        top: (o.y ?? 0) - (o.originY ?? 0) * h,
+        bottom: (o.y ?? 0) + (1 - (o.originY ?? 0)) * h,
+      });
+    };
+    for (const scene of (window as unknown as HdWindow).__nyan.scene.getScenes(true))
+      scene.children.list.forEach(visit);
+    const hits: string[] = [];
+    texts.forEach((a, i) =>
+      texts.slice(i + 1).forEach((b) => {
+        if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)
+          hits.push(`${a.name}@${Math.round(a.left)},${Math.round(a.top)}`);
+      }),
+    );
+    return hits;
+  });
+}
+
+/** No topping name may overlap another name on the kitchen pad or in the bowl. */
+async function expectToppingLabelsSeparated(page: Page): Promise<void> {
+  // The stage flag flips before the kitchen art finishes syncing: wait until the new labels
+  // have settled, not just until the sim says it moved on.
+  await expect.poll(() => toppingLabelOverlaps(page)).toEqual([]);
+}
+
 for (const screen of SCREENS) {
   test(`fills the screen, sharp and clickable: ${screen.label}`, async ({ browser, baseURL }) => {
     test.setTimeout(180_000);
@@ -180,13 +225,18 @@ for (const screen of SCREENS) {
       await expectGoodFit(page);
       await expectTicketClick(page, 0, 1);
       await expectTicketClick(page, 1, -1);
-      // The toppings stage has the most small labels.
+      // The toppings stage has the most small labels. Assert the stage really was reached
+      // before measuring, otherwise font checks can pass while still cooking the broth.
       await page.evaluate(() => {
         const kitchen = (window as unknown as HdWindow).__nyanService;
         for (let i = 0; i < 500 && kitchen.stage() === 'broth'; i++) kitchen.setBrothHeat(0.6);
         kitchen.stopNoodles();
       });
+      await expect
+        .poll(() => page.evaluate(() => (window as unknown as HdWindow).__nyanService.stage()))
+        .toBe('toppings');
       await expectGoodFit(page);
+      await expectToppingLabelsSeparated(page);
     }
     await page.context().close();
   });
@@ -238,6 +288,19 @@ test('the Full screen button enters and leaves full screen in the middle of serv
   await page.context().close();
 });
 
+test('the adaptive path stays clickable without the sharp flag', async ({ browser, baseURL }) => {
+  test.setTimeout(180_000);
+  const page = await openTitle(browser, baseURL!, {
+    width: 1440,
+    height: 790,
+    dpr: 2,
+    adaptive: true,
+  });
+  await openKitchen(page);
+  await expectTicketClick(page, 0, 1);
+  await page.context().close();
+});
+
 test('moving between a standard and a Retina display redraws at the new sharpness', async ({
   browser,
   baseURL,
@@ -255,6 +318,37 @@ test('moving between a standard and a Retina display redraws at the new sharpnes
   await expect.poll(async () => (await measure(page)).backing).toBe(1920);
   await expectGoodFit(page);
   await expectTicketClick(page, 1, -1);
+  await page.context().close();
+});
+
+test('a DPR change mid shop drag does not jump the camera', async ({ browser, baseURL }) => {
+  test.setTimeout(180_000);
+  const page = await openTitle(browser, baseURL!, { width: 1440, height: 790, dpr: 1 });
+  await page.goto('/?scene=shop&seed=2026&speed=8');
+  await page.waitForFunction(
+    () => (window as unknown as Partial<HdWindow>).__nyan?.registry.get('shopReady') === true,
+  );
+  const center = () =>
+    page.evaluate(() => {
+      const api = (
+        window as unknown as {
+          __nyanShop: { center(): { x: number; y: number } };
+        }
+      ).__nyanShop;
+      return api.center();
+    });
+  const before = await center();
+  const box = (await page.locator('canvas').boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await moveTo(page, 1440, 790, 2);
+  await expect.poll(async () => (await measure(page)).dpr).toBe(2);
+  await page.mouse.move(box.x + box.width / 2 + 2, box.y + box.height / 2);
+  const after = await center();
+  // A two-canvas-pixel move is one native pixel at 2x: no 30+ unit jump from stale coordinates.
+  expect(Math.abs(after.x - before.x)).toBeLessThan(3);
+  expect(Math.abs(after.y - before.y)).toBeLessThan(3);
+  await page.mouse.up();
   await page.context().close();
 });
 

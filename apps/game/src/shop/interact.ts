@@ -8,7 +8,7 @@ import {
   type ShopTierId,
 } from '@nyan-noodle/sim';
 import { TILE_SIZE } from '../config';
-import { renderScale } from '../display/nativeView';
+import { renderScale, renderScaleEpoch } from '../display/nativeView';
 import { isTouchDevice, FONT_FAMILY } from '../theme/hud';
 import { cellCenterX, cellFeetY } from './CatActor';
 import type { ShopDirector } from './director';
@@ -57,14 +57,18 @@ export class ShopInteraction {
   private readonly pops: Pop[] = [];
   private readonly bars: Phaser.GameObjects.Graphics;
   private seenEvents = 0;
-  private down: { id: number; x: number; y: number } | null = null;
+  private down: { id: number; x: number; y: number; epoch: number } | null = null;
   /** Pointers currently held; a second one means a pinch, never a tap. */
   private readonly held = new Set<number>();
   private readonly onDown = (p: Phaser.Input.Pointer): void => {
     // The pause overlay lives on the same scene; its buttons must not spend taps below it.
     if (this.b.scene.scene.isPaused()) return;
     this.held.add(p.id);
-    this.down = this.held.size === 1 ? { id: p.id, x: p.x, y: p.y } : null;
+    const k = renderScale(this.b.scene);
+    this.down =
+      this.held.size === 1
+        ? { id: p.id, x: p.x / k, y: p.y / k, epoch: renderScaleEpoch(this.b.scene) }
+        : null;
   };
   /** A pause discards any press that began before it, so resume cannot spend it. */
   private readonly onPause = (): void => {
@@ -85,7 +89,10 @@ export class ShopInteraction {
     if (!d || d.id !== p.id) return;
     this.down = null;
     const k = renderScale(this.b.scene);
-    if (Math.hypot(p.x - d.x, p.y - d.y) > TAP_SLOP * k) return;
+    // A new backing resolution puts the release in different coordinates: never treat it as
+    // the tap that started before the change.
+    if (renderScaleEpoch(this.b.scene) !== d.epoch) return;
+    if (Math.hypot(p.x / k - d.x, p.y / k - d.y) > TAP_SLOP) return;
     if (this.b.overUi(p.x / k, p.y / k)) return;
     const w = this.b.scene.cameras.main.getWorldPoint(p.x, p.y);
     this.tap(w.x, w.y);

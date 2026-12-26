@@ -25,8 +25,7 @@ import { ATLAS_JSON, ATLAS_PNG } from '../assets';
 import { CameraRig } from './CameraRig';
 import { ShopDirector } from './director';
 import { ShopInteraction } from './interact';
-import { buildLayout } from './layout';
-import type { ShopLayout } from './layout';
+import { buildLayout, type ShopLayout } from './layout';
 import { startSteam } from './steam';
 import { overBuildTouch, type ShopTouchUi } from './touch';
 import { cellScreenPoint, nativeScreenPoint } from './screen';
@@ -366,6 +365,7 @@ export class ShopScene extends Phaser.Scene {
     const api = {
       beat: () => this.beat,
       zoom: () => this.rig.zoom,
+      center: () => ({ x: this.cameras.main.midPoint.x, y: this.cameras.main.midPoint.y }),
       plan: () => this.plan,
       events: () => this.director?.events ?? [],
       counts: () =>

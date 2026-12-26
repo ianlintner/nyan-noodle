@@ -162,7 +162,11 @@ export function bootClassic(): void {
     const guard = new FrameGuard();
     function onFrame(): void {
       if ((window.devicePixelRatio || 1) !== fit.dpr) applyFit();
-      if (keepSharp || !guard.tick(performance.now()) || fit.renderScale <= MIN_RENDER_SCALE)
+      if (
+        keepSharp ||
+        !guard.tick(performance.now(), document.visibilityState !== 'hidden') ||
+        fit.renderScale <= MIN_RENDER_SCALE
+      )
         return;
       maxScale = Math.max(MIN_RENDER_SCALE, Math.ceil(fit.renderScale / 2));
       applyFit();

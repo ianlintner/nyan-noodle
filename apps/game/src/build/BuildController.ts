@@ -12,7 +12,7 @@ import {
 } from '@nyan-noodle/sim';
 import type { BuildResult, FurnitureKind, Rotation, SimState } from '@nyan-noodle/sim';
 import { TILE_SIZE } from '../config';
-import { renderScale } from '../display/nativeView';
+import { renderScale, renderScaleEpoch } from '../display/nativeView';
 import { color } from '../theme/palette';
 import { pixelText } from '../theme/hud';
 import { ATLAS_KEY } from '../shop/CatActor';
@@ -52,7 +52,7 @@ export class BuildController {
   hoverProblem: string | null = null;
   /** Touch build actions commit on release, never on pinch start. */
   private readonly activeTouches = new Set<number>();
-  private pendingTouch: { id: number; x: number; y: number } | null = null;
+  private pendingTouch: { id: number; x: number; y: number; epoch: number } | null = null;
 
   constructor(private readonly host: BuildHost) {
     const { scene } = host;
@@ -175,10 +175,15 @@ export class BuildController {
 
   private onMove(p: Phaser.Input.Pointer): void {
     if (!this.active) return;
-    if (
+    const k = renderScale(this.host.scene);
+    const moved =
       this.pendingTouch?.id === p.id &&
-      Math.hypot(p.x - this.pendingTouch.x, p.y - this.pendingTouch.y) >
-        8 * renderScale(this.host.scene)
+      Math.hypot(p.x / k - this.pendingTouch.x, p.y / k - this.pendingTouch.y) > 8;
+    // A backing-resolution change leaves the stored press in different coordinates; do not
+    // let it commit a build at an unrelated cell, and do not measure slop across the change.
+    if (
+      moved ||
+      (this.pendingTouch && renderScaleEpoch(this.host.scene) !== this.pendingTouch.epoch)
     ) {
       this.pendingTouch = null;
     }
@@ -195,7 +200,15 @@ export class BuildController {
       if (this.activeTouches.size > 0) this.pendingTouch = null;
       // Only a press that starts on the floor may commit a build action. A
       // short slide out of the HUD must not turn into a furniture edit.
-      else if (!overUi) this.pendingTouch = { id: p.id, x: p.x, y: p.y };
+      else if (!overUi) {
+        const k = renderScale(this.host.scene);
+        this.pendingTouch = {
+          id: p.id,
+          x: p.x / k,
+          y: p.y / k,
+          epoch: renderScaleEpoch(this.host.scene),
+        };
+      }
       this.activeTouches.add(p.id);
     }
     if (overUi) return;
@@ -212,7 +225,13 @@ export class BuildController {
     this.activeTouches.delete(p.id);
     const pending = this.pendingTouch;
     this.pendingTouch = null;
-    if (!pending || pending.id !== p.id || this.activeTouches.size > 0) return;
+    if (
+      !pending ||
+      pending.id !== p.id ||
+      this.activeTouches.size > 0 ||
+      renderScaleEpoch(this.host.scene) !== pending.epoch
+    )
+      return;
     if (this.overUi(p)) return;
     const cell = this.cellAt(p);
     if (cell) this.clickCell(cell.x, cell.y);

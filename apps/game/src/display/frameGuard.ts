@@ -6,7 +6,9 @@ const WINDOW_MS = 1000;
 
 /**
  * Notices a machine that cannot draw the current canvas size fast enough, such as a browser
- * without graphics acceleration on a 4K screen. Feed it one timestamp per frame.
+ * without graphics acceleration on a 4K screen. Feed it one timestamp per frame, together
+ * with whether the page is visible: a hidden tab stops drawing for its own reasons and must
+ * not be counted as slow rendering.
  */
 export class FrameGuard {
   private last = -1;
@@ -14,16 +16,30 @@ export class FrameGuard {
   private frames = 0;
   private slow = 0;
 
-  /** True once when the game has been slow for several seconds; it then starts counting again. */
-  tick(now: number): boolean {
+  /**
+   * True once when the game has been visibly slow for several seconds; it then starts
+   * counting again. `visible` defaults to the document's own visibility state.
+   */
+  tick(now: number, visible = pageVisible()): boolean {
     const gap = this.last < 0 ? Infinity : now - this.last;
     this.last = now;
-    // A long gap is a hidden tab or a blocked page, not slow drawing.
-    if (gap > WINDOW_MS) {
+    if (!visible) {
+      // Hidden tab: no frames were drawn, so neither a slow frame nor a fast one happened.
       this.start = now;
       this.frames = 0;
       this.slow = 0;
       return false;
+    }
+    if (gap >= WINDOW_MS) {
+      // A focused page that went this long without drawing really is that slow. Count each
+      // missed window, so a 1.1 s frame still contributes after three of them.
+      const missed = Number.isFinite(gap) ? Math.max(1, Math.floor(gap / WINDOW_MS)) : 0;
+      this.slow += missed;
+      this.start = now;
+      this.frames = 0;
+      const fire = this.slow >= SLOW_WINDOWS;
+      if (fire) this.slow = 0;
+      return fire;
     }
     this.frames += 1;
     const elapsed = now - this.start;
@@ -35,6 +51,10 @@ export class FrameGuard {
     this.slow = 0;
     return true;
   }
+}
+
+function pageVisible(): boolean {
+  return typeof document === 'undefined' || document.visibilityState !== 'hidden';
 }
 
 /** Names browsers report when no graphics chip is used and the processor draws every pixel. */

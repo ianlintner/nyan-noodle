@@ -29,10 +29,13 @@ function chainable(): Record<string, () => unknown> {
 
 function harness(overUi: (x: number, y: number) => boolean) {
   const handlers = new Map<string, (p: Pointer) => void>();
+  let scale = 480;
   const scene = {
     add: { graphics: chainable, image: chainable, text: chainable },
     input: { on: (event: string, fn: (p: Pointer) => void) => handlers.set(event, fn) },
-    scale: { width: 480 }, // canvas drawn at native size, so pointer and native units match
+    get scale() {
+      return { width: scale };
+    },
     // +16 keeps screen points on floor tiles (toGrid subtracts the wall tile).
     cameras: { main: { getWorldPoint: (x: number, y: number) => ({ x: x + 16, y: y + 16 }) } },
   } as unknown as Phaser.Scene;
@@ -52,7 +55,13 @@ function harness(overUi: (x: number, y: number) => boolean) {
     const p = { id, x, y, wasTouch, rightButtonDown: () => false } as unknown as Pointer;
     handlers.get(event)?.(p);
   };
-  return { controller, emit };
+  return {
+    controller,
+    emit,
+    setScale(width: number) {
+      scale = width;
+    },
+  };
 }
 
 describe('BuildController touch input', () => {
@@ -70,6 +79,25 @@ describe('BuildController touch input', () => {
     const click = vi.spyOn(controller, 'clickCell');
     emit('pointerdown', 30, 20);
     emit('pointerup', 30, 20);
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels a pending floor tap when the backing resolution changes mid-gesture', () => {
+    const { controller, emit, setScale } = harness(() => false);
+    const click = vi.spyOn(controller, 'clickCell');
+    emit('pointerdown', 30, 20);
+    setScale(960); // device-pixel-ratio change: the same screen point is now a different cell
+    emit('pointerup', 60, 40);
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it('measures touch slop in native pixels at any backing resolution', () => {
+    const { controller, emit, setScale } = harness(() => false);
+    const click = vi.spyOn(controller, 'clickCell');
+    setScale(960);
+    emit('pointerdown', 60, 40);
+    emit('pointermove', 74, 40); // 14 canvas px = 7 native px, inside the 8px slop
+    emit('pointerup', 74, 40);
     expect(click).toHaveBeenCalledTimes(1);
   });
 

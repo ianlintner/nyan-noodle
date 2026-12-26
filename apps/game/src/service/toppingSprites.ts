@@ -92,9 +92,10 @@ export class KitchenArt {
         .setScale(1)
         .setAlpha(i < applied.length ? 1 : 0.55);
       const label = this.scene.add
-        // Names go under the icons in two alternating lines, so neighbours never overlap.
+        // Names go under the icons in two alternating lines. Rows are 10 native px apart so
+        // the 8px glyphs never touch, even when neighbouring toppings are both named.
         // The payout text takes this place once the bowl is served.
-        .text(x - 6, y + (i % 2 === 0 ? 8 : 15), art.label, {
+        .text(x - 6, y + (i % 2 === 0 ? 8 : 18), art.label, {
           fontFamily: FONT_FAMILY,
           fontSize: '8px',
           color: i < applied.length ? PALETTE.ink : PALETTE.slate,
@@ -108,14 +109,14 @@ export class KitchenArt {
     required.forEach((id, i) => {
       const art = TOPPING_ART[id]!;
       const cx = pad.x + i * topW + topW / 2;
-      const cy = pad.y + 10;
       const image = this.scene.add
-        .image(cx - 14, cy - 5, ATLAS_KEY, art.frame)
-        .setScale(1.4)
+        // Art above the name, with the number now pushed to the pad's bottom edge: no glyph
+        // sits on top of another sprite or label in either the landscape or portrait layout.
+        .image(cx, pad.y + 12, ATLAS_KEY, art.frame)
+        .setScale(1)
         .setVisible(active && stage === 'toppings');
       const label = this.scene.add
-        // Above the pad's number, which sits in the middle of the pad.
-        .text(cx + 2, cy + 2, art.label, {
+        .text(cx, pad.y + 21, art.label, {
           fontFamily: FONT_FAMILY,
           fontStyle: 'bold',
           fontSize: '8px',

@@ -11,10 +11,34 @@ interface NativeView {
 }
 
 const views = new WeakMap<Camera, NativeView>();
+/** Changes whenever a scene's canvas resolution changes. Gestures recorded in canvas pixels
+ * are invalid across a change: their baselines and deltas must be rebased, not reused. */
+const epochs = new WeakMap<Phaser.Scene, number>();
 
 /** Canvas pixels per native pixel right now. Pointer x/y are in canvas pixels: divide by this. */
 export function renderScale(scene: Phaser.Scene): number {
-  return scene.scale.width / NATIVE_WIDTH;
+  const scale = scene.scale.width / NATIVE_WIDTH;
+  noteScale(scene, scale);
+  return scale;
+}
+
+const viewKeys = new WeakMap<Phaser.Scene, number>();
+
+/** Generation of the current pointer transform. Compare with a value captured on pointerdown. */
+export function renderScaleEpoch(scene: Phaser.Scene): number {
+  noteScale(scene, scene.scale.width / NATIVE_WIDTH);
+  return epochs.get(scene) ?? 0;
+}
+
+/** Record a new pointer transform. Called whenever the canvas resolution is read. */
+function noteScale(scene: Phaser.Scene, scale: number): void {
+  const previous = epochs.get(scene);
+  if (previous === undefined) {
+    epochs.set(scene, 0);
+  } else if (viewKeys.get(scene) !== scale) {
+    epochs.set(scene, previous + 1);
+  }
+  viewKeys.set(scene, scale);
 }
 
 /** Point a full-frame camera at a native position; the canvas resolution is applied on top. */
