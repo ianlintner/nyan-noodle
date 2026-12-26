@@ -20,34 +20,43 @@ import { uiIconFrames } from './pieces/uiIcons.mjs';
 import { stampFrames } from './pieces/stamps.mjs';
 import { crestFrames } from './pieces/crest.mjs';
 import { lightingFxFrames } from './pieces/lightingFx.mjs';
+import { tierTileFrames } from './pieces/tierTiles.mjs';
+import { remodelSkinFrames } from './pieces/remodelSkins.mjs';
 
+// Built pixel buffers are deterministic; cache them so the many atlas,
+// validation and sheet tests in one module instance do not redraw every frame.
+let built;
 /** @returns {{key:string,image:{w:number,h:number,rgba:Uint8Array}}[]} in manifest order. */
 export function buildAllManifestFrames(defs = FRAMES) {
-  const byKey = new Map(
-    [
-      ...tabbyFrames(),
-      ...bowlFrames(),
-      ...cartFrames(),
-      ...cartTrimFrames(),
-      ...cartPropFrames(),
-      ...alleyBackdropFrames(),
-      ...weatherFrames(),
-      ...coatFrames(),
-      ...expressionFrames(),
-      ...accessoryFrames(),
-      ...portraitFrames(),
-      ...vesselFrames(),
-      ...counterFoodFrames(),
-      ...ingredientIconFrames(),
-      ...nineSliceFrames(),
-      ...uiIconFrames(),
-      ...stampFrames(),
-      ...crestFrames(),
-      ...lightingFxFrames(),
-    ].map((f) => [f.key, f.image]),
-  );
+  if (!built) {
+    built = new Map(
+      [
+        ...tabbyFrames(),
+        ...bowlFrames(),
+        ...cartFrames(),
+        ...cartTrimFrames(),
+        ...cartPropFrames(),
+        ...alleyBackdropFrames(),
+        ...weatherFrames(),
+        ...coatFrames(),
+        ...expressionFrames(),
+        ...accessoryFrames(),
+        ...portraitFrames(),
+        ...vesselFrames(),
+        ...counterFoodFrames(),
+        ...ingredientIconFrames(),
+        ...nineSliceFrames(),
+        ...uiIconFrames(),
+        ...stampFrames(),
+        ...crestFrames(),
+        ...lightingFxFrames(),
+        ...tierTileFrames(),
+        ...remodelSkinFrames(),
+      ].map((f) => [f.key, f.image]),
+    );
+  }
   return defs.map((def) => {
-    const image = byKey.get(def.key);
+    const image = built.get(def.key);
     if (!image) throw new Error(`No built frame for ${def.key}`);
     if (image.w !== def.w || image.h !== def.h)
       throw new Error(`Frame ${def.key} is ${image.w}x${image.h}, expected ${def.w}x${def.h}`);

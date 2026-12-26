@@ -25,8 +25,31 @@ const atlases = buildAtlases();
 describe('v2 atlas manifest', () => {
   it('lists exactly the shared table with animation counts', () => {
     expect(ANIMATIONS).toEqual({ idle: 4, walk: 6, sit: 3, slurp: 6, happy: 4, sleepy: 4 });
-    expect(FRAMES).toHaveLength(210 + 14);
-    expect(FRAMES).toHaveLength(224);
+    // NN-A2.1 adds 52 frames to the merged NN-FIX baseline of 224, so 276.
+    expect(FRAMES).toHaveLength(224 + 52);
+    expect(FRAMES).toHaveLength(276);
+    expect(new Set(FRAMES.map((f) => f.key)).size).toBe(FRAMES.length);
+    // Frozen NN-A0/NN-A1 prefix: exact metadata and restored source pixels
+    // recorded from the merged 4ec9e6a baseline before A2 frames were added.
+    const meta = FRAMES.slice(0, 224).map((f) => [f.key, f.category, f.w, f.h, f.pivot]);
+    expect(sha(JSON.stringify(meta))).toBe(
+      '25a4dadecaa106c298777699c11015f08305594ae043a4e647dac04314ec25b5',
+    );
+    const sources = new Map(buildFrames().map((f) => [f.key, f.image]));
+    const pixelSha = (a, b) =>
+      sha(
+        Buffer.concat(
+          FRAMES.slice(a, b).map((def) =>
+            Buffer.from(sources.get(def.key).image ?? sources.get(def.key).rgba),
+          ),
+        ),
+      );
+    expect(pixelSha(0, 26)).toBe(
+      'ed983e5b89536b1fcb1efb921df6c6770d05652e13056744dbcb6b6f1e77a0c1',
+    );
+    expect(pixelSha(26, 224)).toBe(
+      '8e3ba80bc952c053cc1dd29e7106adfa1190316b0e8cbe7912f3635143bf3058',
+    );
     expect(FRAMES.slice(0, 26).map((f) => f.key)).toEqual([
       ...[
         'cat/tabby/idle_0',
