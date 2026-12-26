@@ -1,5 +1,6 @@
 import type Phaser from 'phaser';
 import { NATIVE_HEIGHT, NATIVE_WIDTH } from '../config';
+import { renderScale, setNativeView } from '../display/nativeView';
 
 export const MIN_ZOOM = 1;
 export const MAX_ZOOM = 4;
@@ -22,6 +23,7 @@ export function clampCenter(center: number, mapSize: number, viewSize: number, m
 export class CameraRig {
   private cx: number;
   private cy: number;
+  private level = MIN_ZOOM;
   private dragging = false;
   private last = { x: 0, y: 0 };
 
@@ -49,12 +51,11 @@ export class CameraRig {
   }
 
   get zoom(): number {
-    return this.scene.cameras.main.zoom;
+    return this.level;
   }
 
   setZoom(zoom: number): void {
-    const z = Math.round(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom)));
-    this.scene.cameras.main.setZoom(z);
+    this.level = Math.round(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom)));
     this.apply();
   }
 
@@ -70,12 +71,12 @@ export class CameraRig {
   }
 
   private apply(): void {
-    const cam = this.scene.cameras.main;
-    const viewW = NATIVE_WIDTH / cam.zoom;
-    const viewH = NATIVE_HEIGHT / cam.zoom;
+    const viewW = NATIVE_WIDTH / this.level;
+    const viewH = NATIVE_HEIGHT / this.level;
     this.cx = clampCenter(this.cx, this.mapWidth, viewW);
     this.cy = clampCenter(this.cy, this.mapHeight, viewH);
-    cam.centerOn(Math.round(this.cx), Math.round(this.cy));
+    const camera = this.scene.cameras.main;
+    setNativeView(camera, Math.round(this.cx), Math.round(this.cy), this.level);
   }
 
   private bindInput(): void {
@@ -121,7 +122,8 @@ export class CameraRig {
     });
     this.scene.input.on('pointermove', (p: Phaser.Input.Pointer) => {
       if (!this.dragging) return;
-      this.pan(-(p.x - this.last.x) / this.zoom, -(p.y - this.last.y) / this.zoom);
+      const k = this.zoom * renderScale(this.scene);
+      this.pan(-(p.x - this.last.x) / k, -(p.y - this.last.y) / k);
       this.last = { x: p.x, y: p.y };
     });
   }

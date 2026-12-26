@@ -12,6 +12,7 @@ import {
 } from '@nyan-noodle/sim';
 import type { BuildResult, FurnitureKind, Rotation, SimState } from '@nyan-noodle/sim';
 import { TILE_SIZE } from '../config';
+import { renderScale } from '../display/nativeView';
 import { color } from '../theme/palette';
 import { pixelText } from '../theme/hud';
 import { ATLAS_KEY } from '../shop/CatActor';
@@ -29,7 +30,7 @@ export interface BuildHost {
   commit(next: SimState): void;
   /** Hide an object from the HUD camera. */
   register(o: Phaser.GameObjects.GameObject): void;
-  /** True when a pointer is over HUD chrome, so clicks do not reach the shop floor. */
+  /** True when a native point is over HUD chrome, so clicks do not reach the shop floor. */
   overUi(x: number, y: number): boolean;
   say(text: string, good: boolean): void;
 }
@@ -167,21 +168,27 @@ export class BuildController {
     );
   }
 
+  private overUi(p: Phaser.Input.Pointer): boolean {
+    const k = renderScale(this.host.scene);
+    return this.host.overUi(p.x / k, p.y / k);
+  }
+
   private onMove(p: Phaser.Input.Pointer): void {
     if (!this.active) return;
     if (
       this.pendingTouch?.id === p.id &&
-      Math.hypot(p.x - this.pendingTouch.x, p.y - this.pendingTouch.y) > 8
+      Math.hypot(p.x - this.pendingTouch.x, p.y - this.pendingTouch.y) >
+        8 * renderScale(this.host.scene)
     ) {
       this.pendingTouch = null;
     }
-    this.hover = this.host.overUi(p.x, p.y) ? null : this.cellAt(p);
+    this.hover = this.overUi(p) ? null : this.cellAt(p);
     this.drawGhost();
   }
 
   private onDown(p: Phaser.Input.Pointer): void {
     if (!this.active) return;
-    const overUi = this.host.overUi(p.x, p.y);
+    const overUi = this.overUi(p);
     if (p.wasTouch) {
       // Track every finger, even one that lands on HUD chrome: a second finger
       // must invalidate a pending floor tap regardless of where it landed.
@@ -206,7 +213,7 @@ export class BuildController {
     const pending = this.pendingTouch;
     this.pendingTouch = null;
     if (!pending || pending.id !== p.id || this.activeTouches.size > 0) return;
-    if (this.host.overUi(p.x, p.y)) return;
+    if (this.overUi(p)) return;
     const cell = this.cellAt(p);
     if (cell) this.clickCell(cell.x, cell.y);
   }

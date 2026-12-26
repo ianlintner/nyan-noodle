@@ -1,5 +1,15 @@
 import Phaser from 'phaser';
-import { NATIVE_HEIGHT, NATIVE_WIDTH, computeViewportFit } from './config';
+import {
+  MAX_RENDER_SCALE,
+  MIN_RENDER_SCALE,
+  NATIVE_HEIGHT,
+  NATIVE_WIDTH,
+  computeViewportFit,
+  type ViewportFit,
+} from './config';
+import { FrameGuard, drawsInSoftware } from './display/frameGuard';
+import { bindFullscreenKey } from './display/fullscreen';
+import { NativeViewPlugin } from './display/nativeViewPlugin';
 import { PALETTE } from './theme/palette';
 import { BootScene } from './scenes/BootScene';
 import { ShopScene } from './shop/ShopScene';
@@ -72,26 +82,6 @@ export function bootClassic(): void {
       ];
     }
 
-    const game = new Phaser.Game({
-      type: Phaser.AUTO,
-      parent: 'game',
-      width: NATIVE_WIDTH,
-      height: NATIVE_HEIGHT,
-      backgroundColor: PALETTE.nightBlue,
-      pixelArt: true,
-      roundPixels: true,
-      antialias: false,
-      scale: {
-        mode: Phaser.Scale.NONE,
-        zoom: computeViewportFit(
-          window.innerWidth,
-          window.innerHeight,
-          window.devicePixelRatio || 1,
-        ).zoom,
-      },
-      scene: sceneList(first),
-    });
-
     const viewportSize = (): { width: number; height: number } => {
       const vv = window.visualViewport;
       return {
@@ -99,41 +89,90 @@ export function bootClassic(): void {
         height: Math.round(vv?.height ?? window.innerHeight),
       };
     };
-    let lastPortrait = computeViewportFit(
-      viewportSize().width,
-      viewportSize().height,
-      window.devicePixelRatio || 1,
-    ).portrait;
+    // Without a graphics chip every extra pixel costs frame rate, so draw as few as possible.
+    // `?sharp=full` keeps every pixel anyway, for tests that run on such a machine.
+    const keepSharp = new URLSearchParams(window.location.search).get('sharp') === 'full';
+    let maxScale = !keepSharp && drawsInSoftware() ? 1 : MAX_RENDER_SCALE;
+    const currentFit = (): ViewportFit => {
+      const { width, height } = viewportSize();
+      return computeViewportFit(width, height, window.devicePixelRatio || 1, maxScale);
+    };
+    let fit = currentFit();
+    let lastPortrait = fit.portrait;
+
+    const game = new Phaser.Game({
+      type: Phaser.AUTO,
+      parent: 'game',
+      width: NATIVE_WIDTH * fit.renderScale,
+      height: NATIVE_HEIGHT * fit.renderScale,
+      backgroundColor: PALETTE.nightBlue,
+      pixelArt: true,
+      roundPixels: true,
+      antialias: false,
+      scale: { mode: Phaser.Scale.NONE, zoom: fit.zoom / fit.renderScale },
+      plugins: { scene: [{ key: 'NativeView', plugin: NativeViewPlugin }] },
+      scene: sceneList(first),
+    });
+
+    /** Phaser maps the pointer with these; both must follow every change of the canvas box. */
+    function syncPointer(): void {
+      const { scale } = game;
+      scale.updateBounds();
+      const { width, height } = scale.canvasBounds;
+      if (width > 0 && height > 0)
+        scale.displayScale.set(scale.width / width, scale.height / height);
+    }
 
     /**
-     * Prefer a whole number of device pixels per native pixel (at least one CSS pixel);
-     * on a narrow portrait phone the exact fractional fit keeps every HUD pixel
-     * reachable. The canvas is absolutely positioned so the remaining space is a true
-     * letterbox rather than a stretched frame.
+     * Fill the window with the native frame and draw it at the display's resolution. The canvas
+     * is absolutely positioned so the remaining space is a true letterbox rather than a
+     * stretched frame.
      */
     function applyFit(): void {
-      const { width, height } = viewportSize();
-      const fit = computeViewportFit(width, height, window.devicePixelRatio || 1);
-      game.scale.setZoom(fit.zoom);
+      fit = currentFit();
+      const width = NATIVE_WIDTH * fit.renderScale;
+      const height = NATIVE_HEIGHT * fit.renderScale;
+      game.scale.setZoom(fit.zoom / fit.renderScale);
+      if (game.scale.width !== width) game.scale.resize(width, height);
       const canvas = game.canvas;
       canvas.style.position = 'absolute';
       canvas.style.left = `${fit.left}px`;
       canvas.style.top = `${fit.top}px`;
       canvas.style.width = `${fit.width}px`;
       canvas.style.height = `${fit.height}px`;
+      // The page's nearest-pixel rule is right for large blocks, but would drop or double rows
+      // when a canvas about as fine as the display is scaled a little.
+      const blocks = (fit.zoom * fit.dpr) / fit.renderScale;
+      canvas.style.imageRendering = fit.integer || blocks >= 2 ? '' : 'auto';
       // setZoom() refreshes canvasBounds before CSS left/top change; sync after positioning
       // so pointer coordinates stay aligned after rotation or iOS Safari toolbar resizes.
-      game.scale.updateBounds();
-      requestAnimationFrame(() => game.scale.updateBounds());
+      syncPointer();
+      requestAnimationFrame(syncPointer);
       (window as unknown as { __nyanFit: typeof fit }).__nyanFit = fit;
       if (fit.portrait !== lastPortrait) {
         lastPortrait = fit.portrait;
         game.events.emit('viewport-orientation', fit.portrait);
       }
     }
+    /**
+     * Once per frame: refit when the window moved to a display with another pixel ratio (browsers
+     * do not reliably send a resize for that), and draw fewer pixels on a machine that has been
+     * slow for seconds.
+     */
+    const guard = new FrameGuard();
+    function onFrame(): void {
+      if ((window.devicePixelRatio || 1) !== fit.dpr) applyFit();
+      if (keepSharp || !guard.tick(performance.now()) || fit.renderScale <= MIN_RENDER_SCALE)
+        return;
+      maxScale = Math.max(MIN_RENDER_SCALE, Math.ceil(fit.renderScale / 2));
+      applyFit();
+    }
     applyFit();
+    game.events.on(Phaser.Core.Events.POST_STEP, onFrame);
+    bindFullscreenKey();
     window.addEventListener('resize', applyFit);
     window.addEventListener('orientationchange', applyFit);
+    document.addEventListener('fullscreenchange', applyFit);
     window.visualViewport?.addEventListener('resize', applyFit);
     window.visualViewport?.addEventListener('scroll', () => game.scale.updateBounds());
 

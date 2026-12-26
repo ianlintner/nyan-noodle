@@ -26,7 +26,7 @@ interface PauseLaunchData {
 
 /**
  * Active scene hosting the dimmed backdrop, Paused panel, Resume button, audio settings and
- * the ESC listener. One 480x270 camera means no dual-camera `registerUi` workaround is needed.
+ * the ESC listener. One native-frame camera means no dual-camera `registerUi` workaround is needed.
  */
 export class PauseOverlayScene extends Phaser.Scene {
   private targetKey = '';

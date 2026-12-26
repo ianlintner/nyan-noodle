@@ -92,13 +92,14 @@ export class KitchenArt {
         .setScale(1)
         .setAlpha(i < applied.length ? 1 : 0.55);
       const label = this.scene.add
-        .text(x + 9, y + 7, art.label, {
+        // Names go under the icons in two alternating lines, so neighbours never overlap.
+        // The payout text takes this place once the bowl is served.
+        .text(x - 6, y + (i % 2 === 0 ? 8 : 15), art.label, {
           fontFamily: FONT_FAMILY,
-          fontSize: '6px',
-          color: i < applied.length ? PALETTE.cream : PALETTE.slate,
-          backgroundColor: PALETTE.nightBlue,
+          fontSize: '8px',
+          color: i < applied.length ? PALETTE.ink : PALETTE.slate,
         })
-        .setOrigin(0, 1);
+        .setVisible(active);
       this.slots.push({ image, label });
       this.objects.push(image, label);
     });
@@ -113,7 +114,8 @@ export class KitchenArt {
         .setScale(1.4)
         .setVisible(active && stage === 'toppings');
       const label = this.scene.add
-        .text(cx + 2, cy + 7, art.label, {
+        // Above the pad's number, which sits in the middle of the pad.
+        .text(cx + 2, cy + 2, art.label, {
           fontFamily: FONT_FAMILY,
           fontStyle: 'bold',
           fontSize: '8px',

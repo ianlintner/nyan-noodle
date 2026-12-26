@@ -8,6 +8,7 @@ import {
   type ShopTierId,
 } from '@nyan-noodle/sim';
 import { TILE_SIZE } from '../config';
+import { renderScale } from '../display/nativeView';
 import { isTouchDevice, FONT_FAMILY } from '../theme/hud';
 import { cellCenterX, cellFeetY } from './CatActor';
 import type { ShopDirector } from './director';
@@ -19,7 +20,7 @@ export const POP_BEATS = 16;
 const CAT_W = 16;
 const CAT_H = 22;
 const POP_SIZE = 14;
-/** A press that moved further than this was a camera drag, not a tap. */
+/** A press that moved further than this many native pixels was a camera drag, not a tap. */
 const TAP_SLOP = 5;
 
 export interface InteractBindings {
@@ -83,8 +84,9 @@ export class ShopInteraction {
     const d = this.down;
     if (!d || d.id !== p.id) return;
     this.down = null;
-    if (Math.hypot(p.x - d.x, p.y - d.y) > TAP_SLOP) return;
-    if (this.b.overUi(p.x, p.y)) return;
+    const k = renderScale(this.b.scene);
+    if (Math.hypot(p.x - d.x, p.y - d.y) > TAP_SLOP * k) return;
+    if (this.b.overUi(p.x / k, p.y / k)) return;
     const w = this.b.scene.cameras.main.getWorldPoint(p.x, p.y);
     this.tap(w.x, w.y);
   };

@@ -32,6 +32,7 @@ function harness(overUi: (x: number, y: number) => boolean) {
   const scene = {
     add: { graphics: chainable, image: chainable, text: chainable },
     input: { on: (event: string, fn: (p: Pointer) => void) => handlers.set(event, fn) },
+    scale: { width: 480 }, // canvas drawn at native size, so pointer and native units match
     // +16 keeps screen points on floor tiles (toGrid subtracts the wall tile).
     cameras: { main: { getWorldPoint: (x: number, y: number) => ({ x: x + 16, y: y + 16 }) } },
   } as unknown as Phaser.Scene;
