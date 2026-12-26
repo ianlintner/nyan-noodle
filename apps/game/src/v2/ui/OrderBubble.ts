@@ -1,8 +1,7 @@
 /** G3.2 order bubble: 3-char ASCII recipe code or '...' when the cat is sleepy. */
 import type Phaser from 'phaser';
 import type { Rect, ViewportModel } from '../boot/viewport';
-import { createBubble } from './kit/bubble';
-import { worldToStageUi } from './UiScene';
+import { createBubble, BUBBLE_H, BUBBLE_W, bubbleAt } from './kit/bubble';
 import type { LiveBridge } from '../meta/liveBridge';
 
 type CatVisit = ReturnType<LiveBridge['getState']>['day'] extends infer D
@@ -23,37 +22,43 @@ export function orderText(cat: CatVisit, yawnTicks: number): string {
   return RECIPE_CODE[cat.recipeId] ?? 'SHO';
 }
 
+/**
+ * Order bubble handle. Placement lives in kit/bubble.ts (`bubbleAt`) so unit
+ * tests exercise it without a Phaser runtime.
+ */
 export type OrderBubbleHandle = {
+  /** `anchor` is already in UI px (the cat zone centre); no re-projection. */
   sync(anchor: { x: number; y: number } | null, text: string, visible: boolean): void;
+  /** Top-left of the bubble (UI px); used by tests to assert containment. */
+  rect(): Rect | null;
   destroy(): void;
 };
 
 export function createOrderBubble(scene: Phaser.Scene, id: string): OrderBubbleHandle {
   let current = 'SHO';
+  let shown: Rect | null = null;
   let bubble = createBubble(scene, { id, x: 0, y: 0, text: current });
   return {
+    rect: () => shown,
     sync(anchor, text, visible) {
       const vp = scene.registry.get('v2Viewport') as ViewportModel | undefined;
-      const cam = scene.registry.get('v2WorldCamera') as
-        { zoom: number; scrollX: number; scrollY: number } | undefined;
-      if (!anchor || !vp || !cam || !visible) {
+      if (!anchor || !vp || !visible) {
+        shown = null;
         bubble.setVisible(false);
         return;
       }
-      const ui = worldToStageUi({ x: anchor.x, y: anchor.y - 48 }, cam, {
-        stage: vp.stage,
-        uiZoom: vp.uiZoom,
-      });
       const stageUi: Rect = {
         x: vp.stage.x / vp.uiZoom,
         y: vp.stage.y / vp.uiZoom,
         w: vp.stage.w / vp.uiZoom,
         h: vp.stage.h / vp.uiZoom,
       };
-      const at = {
-        x: Math.min(Math.max(ui.x, stageUi.x), stageUi.x + stageUi.w - 36),
-        y: Math.min(Math.max(ui.y, stageUi.y), stageUi.y + stageUi.h - 36),
-      };
+      // The bubble is 36x36 and must not touch the order text: the label sits
+      // at (8, 12) inside it (3 chars end at 8+17=25 of 36, 8px clear on the
+      // right, 12px top and 17px bottom) and the whole bubble is lifted above
+      // the zone so it clears the waiting cat's label.
+      const at = bubbleAt(anchor, stageUi);
+      shown = { x: at.x, y: at.y, w: BUBBLE_W, h: BUBBLE_H };
       if (text !== current) {
         current = text;
         bubble.destroy();

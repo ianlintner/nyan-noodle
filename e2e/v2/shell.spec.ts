@@ -8,6 +8,7 @@ import {
   type TestInfo,
 } from '@playwright/test';
 import { REFERENCE_VIEWPORTS } from './viewports';
+import { expectTexturedCartFloor } from './floorPixels';
 import { inflateSync } from 'node:zlib';
 
 const SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -181,13 +182,8 @@ async function expectRoomPixels(page: Page): Promise<void> {
   const { zoom, scroll, vp } = hook;
   const left = Math.floor(vp.stage.x - scroll.x * zoom);
   const top = Math.floor(vp.stage.y - scroll.y * zoom);
-  const floor = hexRgb('#3e4456');
   const night = hexRgb('#171b36');
-  const roomCentre = shot.pixel(
-    left + Math.floor((CART_ROOM.w * zoom) / 2),
-    top + Math.floor((CART_ROOM.h * zoom) / 2),
-  );
-  for (let i = 0; i < 3; i++) expect(Math.abs(roomCentre[i]! - floor[i]!)).toBeLessThanOrEqual(4);
+  expectTexturedCartFloor(shot, left, top, zoom, CART_ROOM.w, CART_ROOM.h);
   // Beyond the room's 2-texel border, still inside the stage: night backdrop.
   const outside = shot.pixel(Math.max(0, left - 4 * zoom - 3), Math.max(0, top + 4 * zoom + 3));
   for (let i = 0; i < 3; i++) expect(Math.abs(outside[i]! - night[i]!)).toBeLessThanOrEqual(4);
@@ -269,10 +265,15 @@ test.describe('v2 full-bleed shell', () => {
             const hook = (window as unknown as WindowHooks).__nyanV2!;
             const vvW = window.visualViewport?.width ?? window.innerWidth;
             const vvH = window.visualViewport?.height ?? window.innerHeight;
+            const canvas = document.querySelector('canvas')!.getBoundingClientRect();
+            const vp = hook.viewport();
             return (
               Math.round(vvW) === w &&
               Math.round(vvH) === h &&
-              Math.round(hook.viewport().devW) === Math.round(w * hook.viewport().effDpr)
+              Math.round(canvas.width) === w &&
+              Math.round(canvas.height) === h &&
+              Math.round(vp.devW) === Math.round(w * vp.effDpr) &&
+              Math.round(vp.devH) === Math.round(h * vp.effDpr)
             );
           },
           { w: size.width, h: size.height },

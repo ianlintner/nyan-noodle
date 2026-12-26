@@ -39,6 +39,13 @@ export type PixelTextOptions = {
   readonly parentRect: Rect;
 };
 
+/** Live BitmapText objects by audit id, for e2e checks of drawn (not just
+ * registry) text. The audit snapshot can legitimately change while the drawn
+ * label stays stale; keeping both lets the tests tell the two apart. */
+const drawn = new Map<string, Phaser.GameObjects.BitmapText>();
+export const drawnText = (id: string): string | undefined => drawn.get(id)?.text;
+export const drawnVisible = (id: string): boolean => drawn.get(id)?.visible === true;
+
 /** Pure style resolution, shared by the renderer and the unit tests. */
 export function resolvePixelTextStyle(role: PixelTextRole, color: PixelTextColor = 'ink') {
   const capHeightUi = CAP_HEIGHT_UI * ROLE_SCALE[role];
@@ -84,6 +91,7 @@ export function createPixelText(
   label.setTint(tint).setOrigin(0, 0);
   const box = measurePixelText(text, fontSize);
   registerText(id, text, fontSize, { ...box, x: px, y: py }, parentRect);
+  drawn.set(id, label);
   return label;
 }
 
@@ -100,18 +108,27 @@ export function setPixelTextPosition(
   const px = Math.round(x);
   const py = Math.round(y);
   label.setPosition(px, py);
+  // Keep the drawn bitmap label in step with the audit registry: HUD figures
+  // and the closing report reuse this widget with a new string on every sync.
+  label.setText(text);
   const box = measurePixelText(text, capHeightUi);
   // registerText resets visibility; remember the old state before replacing it.
   const ui = (
     globalThis as unknown as { __nyanUi?: { snapshot: () => { texts: Array<{ id: string }> } } }
   ).__nyanUi;
-  const wasHidden = ui ? !ui.snapshot().texts.some((t) => t.id === id) : false;
+  const wasHidden =
+    drawn.get(id)?.visible === false ||
+    (ui ? !ui.snapshot().texts.some((t) => t.id === id) : false);
   registerText(id, text, capHeightUi, { ...box, x: px, y: py }, parentRect);
-  if (wasHidden) setTextVisible(id, false);
+  if (wasHidden) {
+    label.setVisible(false);
+    setTextVisible(id, false);
+  }
 }
 
 /** Remove a text box from the audit registry when its widget is destroyed. */
 export function destroyPixelText(id: string, label: Phaser.GameObjects.BitmapText): void {
   unregisterText(id);
+  drawn.delete(id);
   label.destroy();
 }

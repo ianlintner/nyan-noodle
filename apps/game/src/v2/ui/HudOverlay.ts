@@ -36,11 +36,13 @@ export type HudData = {
 export function readHudData(bridge: LiveBridge): HudData {
   const state = bridge.getState();
   const day = state.day;
-  const tally = day?.tally;
+  // After closeDay() the settled economy is already in save.state; adding the
+  // retained day's tally a second time double-counts coins and reputation.
+  const unbanked = state.phase === 'service' ? day?.tally : undefined;
   return {
     day: state.save.state.clock.day,
-    coins: state.save.state.economy.fishCoins + (tally?.coins ?? 0) + (tally?.tips ?? 0),
-    reputation: state.save.state.economy.reputation + (tally?.repMilli ?? 0) / 1000,
+    coins: state.save.state.economy.fishCoins + (unbanked?.coins ?? 0) + (unbanked?.tips ?? 0),
+    reputation: state.save.state.economy.reputation + (unbanked?.repMilli ?? 0) / 1000,
     tick: day?.tick ?? 0,
     heatPct: day ? (day.feverTicks > 0 ? 100 : Math.floor(day.flowTenths / 10)) : 0,
     hasDay: !!day,
@@ -89,12 +91,22 @@ export function createHudOverlay(scene: Phaser.Scene, onGear: () => void): HudOv
   const dayText = putText(scene, 'hud.day', origin.x + 8, origin.y + 18, 'D1', statusRect());
   const coins = putText(scene, 'hud.coins', origin.x + 50, origin.y + 12, '0', chipRect(46, 36));
   const stars = putText(scene, 'hud.stars', origin.x + 88, origin.y + 12, '0.0', chipRect(84, 28));
-  const arc = createProgressArc(scene, { id: 'hud.dayClock', x: origin.x + 114, y: origin.y + 2 });
+  // The day pill is 32x28 at (+114, +4). A 22 px ring box centred on the pill
+  // (origin + 119, origin + 7) with a 3 px stroke at r=8.5 spans 8..27.5 from
+  // the pill top: 4 px clear of every pill edge, stroke never touches it.
+  const ARC = { dx: 5, dy: 3, size: 22 };
+  const arc = createProgressArc(scene, {
+    id: 'hud.dayClock',
+    x: origin.x + 114 + ARC.dx,
+    y: origin.y + 4 + ARC.dy,
+    size: ARC.size,
+  });
   const heat = scene.add.graphics().setPosition(origin.x + 150, origin.y + 7);
   const gear = createToolButton(scene, {
     id: 'hud.gear',
     x: initial.gearBtn.x,
     y: initial.gearBtn.y,
+    iconKey: 'icon/gear',
     zone: 'hud',
     group: 'hud',
     onClick: onGear,
@@ -160,7 +172,7 @@ export function createHudOverlay(scene: Phaser.Scene, onGear: () => void): HudOv
           s.setPosition(s.x + dx, s.y + dy);
         origin.x = top.x;
         origin.y = top.y;
-        arc.setPosition(origin.x + 114, origin.y + 2);
+        arc.setPosition(origin.x + 114 + ARC.dx, origin.y + 4 + ARC.dy);
         heat.setPosition(origin.x + 150, origin.y + 7);
         gear.setPosition(layout(vp).gearBtn.x, layout(vp).gearBtn.y);
       }

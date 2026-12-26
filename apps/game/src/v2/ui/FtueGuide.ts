@@ -85,6 +85,9 @@ export function createFtueGuide(scene: Phaser.Scene, deps: FtueDeps): FtueGuideH
   let persistStarted = false;
   const paw = scene.add.graphics().setDepth(9000);
   const promptId = 'ftue.prompt';
+  // Dark plate under cream prompt text; created before the label so it stays
+  // behind it without needing an explicit depth on the bitmap text.
+  const plate = scene.add.graphics();
   const prompt = createPixelText(scene, {
     id: promptId,
     x: 0,
@@ -106,6 +109,7 @@ export function createFtueGuide(scene: Phaser.Scene, deps: FtueDeps): FtueGuideH
   const place = (rect: Rect | null): void => {
     if (!rect) {
       paw.setVisible(false);
+      plate.setVisible(false);
       prompt.setVisible(false);
       setTextVisible(promptId, false);
       setCopyVisible('ftue.copy', false);
@@ -129,6 +133,10 @@ export function createFtueGuide(scene: Phaser.Scene, deps: FtueDeps): FtueGuideH
     setPixelTextPosition(prompt, promptId, px, py, parent, text, 7);
     setTextVisible(promptId, true);
     prompt.setVisible(true).setText(text);
+    plate.clear();
+    plate.fillStyle(hexToNumber(PALETTE_V2.nightDeep), 0.82);
+    plate.fillRect(px - 3, py - 2, box.w + 6, box.h + 4);
+    plate.setVisible(true);
     registerCopy('ftue.copy', 'toast', text.split(/\s+/).length, parent);
     setCopyVisible('ftue.copy', true);
   };
@@ -141,6 +149,7 @@ export function createFtueGuide(scene: Phaser.Scene, deps: FtueDeps): FtueGuideH
       step = advanced;
       if (step === FTUE_DONE) {
         paw.setVisible(false);
+        plate.setVisible(false);
         prompt.setVisible(false);
         setTextVisible(promptId, false);
         setCopyVisible('ftue.copy', false);
@@ -160,6 +169,7 @@ export function createFtueGuide(scene: Phaser.Scene, deps: FtueDeps): FtueGuideH
     sync(active) {
       if (!active) {
         paw.setVisible(false);
+        plate.setVisible(false);
         prompt.setVisible(false);
         setTextVisible(promptId, false);
         setCopyVisible('ftue.copy', false);
@@ -175,6 +185,7 @@ export function createFtueGuide(scene: Phaser.Scene, deps: FtueDeps): FtueGuideH
       destroyed = true;
       tween.stop();
       paw.destroy();
+      plate.destroy();
       destroyPixelText(promptId, prompt);
       unregisterCopy('ftue.copy');
     },

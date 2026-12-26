@@ -59,6 +59,17 @@ const FIELDS = [
   'perfectBowls',
 ] as const;
 
+/** Human-readable names on the coaster (ids stay stable for the audit hook). */
+export const REPORT_LABELS: Readonly<Record<(typeof FIELDS)[number], string>> = {
+  customersServed: 'SERVED',
+  revenue: 'SALES',
+  tips: 'TIPS',
+  profit: 'PROFIT',
+  reputation: 'STARS',
+  stockLeft: 'STOCK',
+  perfectBowls: 'PERFECT',
+};
+
 export function createCoasterModal(
   scene: Phaser.Scene,
   bridge: LiveBridge,
@@ -80,7 +91,7 @@ export function createCoasterModal(
       id: `closing.${field}`,
       x: at.panel.x + 12,
       y: at.panel.y + 16 + i * 18,
-      text: `${field}: 0`,
+      text: `${REPORT_LABELS[field]}: 0`,
       role: 'body',
       color: 'ink',
       parentRect: at.panel,
@@ -113,6 +124,7 @@ export function createCoasterModal(
     id: 'closing.settings',
     x: at.settings.x,
     y: at.settings.y,
+    iconKey: 'icon/gear',
     zone: 'counter',
     group: 'closing',
     onClick: onSettings,
@@ -166,7 +178,7 @@ export function createCoasterModal(
           r.panel.x + 12,
           r.panel.y + 16 + i * 18,
           r.panel,
-          `${field}: ${value}`,
+          `${REPORT_LABELS[field]}: ${value}`,
           7,
         );
       }

@@ -144,7 +144,7 @@ for (const id of [
 ])
   frames.push({ key: `icon/ing_${id}`, category: 'icon', w: 32, h: 32, pivot: null });
 
-// NN-A1.4 appended rows: 10 nine-slices, 18 UI icons, 3 stamps, 1 crest.
+// NN-A1.4 appended rows: 10 nine-slices, 19 UI icons, 3 stamps, 1 crest.
 const SLICE_SIZES = [
   ['pill_hud', 24, 16],
   ['btn_hero', 24, 24],
@@ -179,6 +179,7 @@ for (const id of [
   'check',
   'cross',
   'plus',
+  'minus',
   'book_album',
   'blueprint',
   'register',
