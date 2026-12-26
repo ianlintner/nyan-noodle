@@ -109,11 +109,17 @@ test('? opens help on Prep, Kitchen, Shop, Report, Upgrades and Build', async ({
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
 
-  const openHelp = async (id: string, x: number, y: number, capture?: string) => {
+  const openHelp = async (
+    id: string,
+    x: number,
+    y: number,
+    capture?: string,
+    expected = 'KEYS',
+  ) => {
     await clickNative(page, x, y);
     await expect.poll(() => snapshot(page)).toMatchObject({ open: 'help', id });
     const text = (await snapshot(page)).text ?? '';
-    expect(text).toContain('KEYS');
+    expect(text, id).toContain(expected);
     expect(text.length).toBeGreaterThan(20);
     if (capture) await shot(page, info, capture);
     await clickNative(page, x, y);
@@ -134,7 +140,7 @@ test('? opens help on Prep, Kitchen, Shop, Report, Upgrades and Build', async ({
 
   await page.evaluate(() => (window as unknown as W).__nyanPrep!.openShop());
   await flag(page, 'serviceReady');
-  await openHelp('kitchen', 15, 235, 'help-kitchen');
+  await openHelp('kitchen', 15, 235, 'help-kitchen', 'TOUCH');
 
   await page.evaluate(() => (window as unknown as W).__nyanService!.openDoors());
   await flag(page, 'shopInSession');

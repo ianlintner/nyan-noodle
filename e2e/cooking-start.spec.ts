@@ -168,7 +168,7 @@ test.describe('phones', () => {
       // A leftover tap from the broth must not stop raw noodles, and the button
       // must not stay painted as pressed after the finger lifts.
       // Freeze the noodle arm near zero so the ignored STOP is deterministic.
-      await page.evaluate(() => (window as unknown as W).__nyanService!.setNoodleSweep(0.01));
+      await page.evaluate(() => (window as unknown as W).__nyanService!.setNoodleSweep(-1));
       await hold(true);
       await hold(false);
       expect(await stage(page)).toBe('noodles');
