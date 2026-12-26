@@ -34,8 +34,8 @@ export interface ServiceDebugView {
   readonly layout: ServiceLayout;
   readonly toppingSequence: readonly ToppingId[];
   brothHold: typeof emptyBrothHold;
-  brothHeat: number;
-  noodleSweep: number;
+  /** Broth needle and noodle bar positions, writable for the debug drivers. */
+  readonly gauges: { heat: number; sweep: number };
   readonly railButtons: readonly Phaser.GameObjects.Container[];
   /** Native-space bounds for the art/layout e2e gate. */
   readonly stageArt: () => {
@@ -130,8 +130,8 @@ export function exposeServiceDebugApi(host: Phaser.Scene, s: ServiceDebugView): 
     layout: () => s.layout,
     stageArt: () => s.stageArt(),
     toppingSequence: () => [...s.toppingSequence],
-    broth: () => ({ ...s.brothHold, heat: s.brothHeat }),
-    noodleSweep: () => s.noodleSweep,
+    broth: () => ({ ...s.brothHold, heat: s.gauges.heat }),
+    noodleSweep: () => s.gauges.sweep,
     select: (i: number) => s.select(i),
     ticketScreen: (i: number) => {
       const b = s.railButtons[i]!;
@@ -143,9 +143,10 @@ export function exposeServiceDebugApi(host: Phaser.Scene, s: ServiceDebugView): 
     serve: () => s.serve(),
     openDoors: () => s.openDoors(),
     /** DEBUG: drive the broth needle directly, one sample per call. */
-    setBrothHeat: (h: number) => void ((s.brothHeat = Phaser.Math.Clamp(h, 0, 1)), s.sampleBroth()),
+    setBrothHeat: (h: number) =>
+      void ((s.gauges.heat = Phaser.Math.Clamp(h, 0, 1)), s.sampleBroth()),
     /** DEBUG: set the noodle sweep position directly (before/after stop). */
-    setNoodleSweep: (sweep: number) => void (s.noodleSweep = sweep % 1),
+    setNoodleSweep: (sweep: number) => void (s.gauges.sweep = sweep % 1),
   };
   (window as unknown as { __nyanService: typeof api }).__nyanService = api;
 }

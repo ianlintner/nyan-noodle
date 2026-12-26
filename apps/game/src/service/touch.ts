@@ -36,6 +36,7 @@ export class ServiceTouchControls {
   private stage: CookStage = 'broth';
   private active = true;
   private holdOn = false;
+  private pressed = false;
   private required = 0;
 
   constructor(
@@ -91,6 +92,7 @@ export class ServiceTouchControls {
       screen: (name: string) => this.screenPoint(name),
       rects: () => ({ action: this.action.rect, toppings: this.toppings.map((b) => b.rect) }),
       stage: () => this.stage,
+      pressed: () => this.pressed,
     };
   }
 
@@ -127,6 +129,7 @@ export class ServiceTouchControls {
   private onActionDown(): void {
     if (!this.active) return;
     this.paint(this.action.face, this.action.rect, true);
+    this.pressed = true;
     if (this.stage === 'broth') {
       this.holdOn = true;
       this.handlers.hold(true);
@@ -135,12 +138,16 @@ export class ServiceTouchControls {
     } else if (this.stage === 'serve') {
       this.handlers.serve();
     }
+    // STOP/SERVE do not set holdOn, but the face was painted pressed. The shared
+    // pointerup handler now repaints unconditionally, so an ignored early STOP
+    // never stays lit after the finger lifts.
   }
 
   private releaseHold(): void {
+    this.paint(this.action.face, this.action.rect, false);
+    this.pressed = false;
     if (!this.holdOn) return;
     this.holdOn = false;
-    this.paint(this.action.face, this.action.rect, false);
     this.handlers.hold(false);
   }
 
