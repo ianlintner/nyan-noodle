@@ -26,13 +26,15 @@ export function createProgressArc(
   container.add(gfx);
   const redraw = (value: number): void => {
     gfx.clear();
+    // Keep the 3px stroke inside the 32x32 pill: centre 16,16, radius 12
+    // leaves a 2.5px inset on every side.
     gfx.lineStyle(3, hexToNumber(PALETTE_V2.woodUmber), 1);
-    gfx.strokeCircle(16, 16, 13);
+    gfx.strokeCircle(16, 16, 12);
     gfx.lineStyle(3, hexToNumber(PALETTE_V2.brothGold), 1);
     // F4: the ring itself is the meter; no separate bar.
     if (value > 0) {
       gfx.beginPath();
-      gfx.arc(16, 16, 13, -Math.PI / 2, -Math.PI / 2 + value * Math.PI * 2, false);
+      gfx.arc(16, 16, 12, -Math.PI / 2, -Math.PI / 2 + value * Math.PI * 2, false);
       gfx.strokePath();
     }
   };

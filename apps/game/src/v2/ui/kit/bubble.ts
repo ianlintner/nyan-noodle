@@ -1,5 +1,6 @@
 /** G1.5 speech bubble (36x36). Non-interactive visual; no target registration. */
 import type Phaser from 'phaser';
+import type { Rect } from '../../boot/viewport';
 import { SLICE_SKINS, makeSlice } from './nineSlice';
 import { setTextVisible } from '../audit';
 import { createPixelText, destroyPixelText, setPixelTextPosition } from '../text';
@@ -7,6 +8,46 @@ import { createPixelText, destroyPixelText, setPixelTextPosition } from '../text
 export type BubbleOptions = { id: string; x: number; y: number; text: string };
 export const BUBBLE_W = 36;
 export const BUBBLE_H = 36;
+/** Top-left of the bubble label inside its 36x36 slice (UI px). */
+export const BUBBLE_LABEL_INSET = { x: 8, y: 12 } as const;
+
+/** Label box for the longest order code ('SHO', 3 chars, 17 UI px wide). */
+export const bubbleLabelAt = (x: number, y: number): Rect => ({
+  x: x + BUBBLE_LABEL_INSET.x,
+  y: y + BUBBLE_LABEL_INSET.y,
+  w: 3 * 6 - 1,
+  h: 7,
+});
+
+/** True when the label box sits fully inside the bubble with a clear margin. */
+export const bubbleLabelFits = (x: number, y: number): boolean => {
+  const r = bubbleLabelAt(x, y);
+  return (
+    r.x - x >= 4 && r.y - y >= 4 && r.x + r.w <= x + BUBBLE_W - 4 && r.y + r.h <= y + BUBBLE_H - 4
+  );
+};
+
+/** Clearance between the bubble's bottom edge and the 30x30 cat zone top. */
+export const BUBBLE_ZONE_GAP = 4;
+
+/**
+ * Pure placement for a 36x36 order bubble above a 30x30 zone whose centre is
+ * `anchor` (UI px). The bubble is clamped into the stage frame and lifted so
+ * its bottom edge sits `BUBBLE_ZONE_GAP` px above the zone top (anchor.y - 15),
+ * keeping its label clear of the cat area.
+ */
+export function bubbleAt(
+  anchor: { readonly x: number; readonly y: number },
+  stageUi: Rect,
+): { x: number; y: number } {
+  const maxX = Math.max(stageUi.x, stageUi.x + stageUi.w - BUBBLE_W);
+  const maxY = Math.max(stageUi.y, stageUi.y + stageUi.h - BUBBLE_H);
+  const lift = 15 + BUBBLE_H + BUBBLE_ZONE_GAP;
+  return {
+    x: Math.min(Math.max(anchor.x - BUBBLE_W / 2, stageUi.x), maxX),
+    y: Math.min(Math.max(anchor.y - lift, stageUi.y), maxY),
+  };
+}
 
 export function createBubble(
   scene: Phaser.Scene,
@@ -18,12 +59,13 @@ export function createBubble(
   destroy(): void;
 } {
   const { id, x, y, text } = options;
+  const current = text;
   const container = scene.add.container(x, y);
   container.add(makeSlice(scene, SLICE_SKINS.bubble_cream, BUBBLE_W, BUBBLE_H));
   const label = createPixelText(scene, {
     id: `${id}.label`,
-    x: x + 8,
-    y: y + 12,
+    x: x + BUBBLE_LABEL_INSET.x,
+    y: y + BUBBLE_LABEL_INSET.y,
     text,
     role: 'body',
     color: 'ink',
@@ -41,10 +83,10 @@ export function createBubble(
       setPixelTextPosition(
         label,
         `${id}.label`,
-        nx + 8,
-        ny + 12,
+        nx + BUBBLE_LABEL_INSET.x,
+        ny + BUBBLE_LABEL_INSET.y,
         { x: nx, y: ny, w: BUBBLE_W, h: BUBBLE_H },
-        text,
+        current,
         7,
       );
     },

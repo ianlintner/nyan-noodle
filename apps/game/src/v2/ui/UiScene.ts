@@ -120,6 +120,13 @@ export class UiScene extends Phaser.Scene {
     if (!this.bridge) return;
     const bridge = this.bridge;
     this.counter = createCounterDock(this, bridge, { ...r.counterDock });
+    const hook = (
+      window as unknown as { __nyanV2?: { counterVisibility?: (id: string) => boolean } }
+    ).__nyanV2;
+    if (hook) {
+      const dock = this.counter;
+      hook.counterVisibility = (id: string) => dock.isShown(id);
+    }
     this.liveAudio = createLiveAudio();
     void this.liveAudio.init().then(() => {
       this.liveAudio?.setMusicMode(musicModeForPhase(bridge.getState().phase));

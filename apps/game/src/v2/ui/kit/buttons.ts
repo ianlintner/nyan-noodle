@@ -9,6 +9,7 @@ import { setTextVisible } from '../audit';
 import { motionTokensForScene, type MotionTokens } from './motion';
 import { SLICE_SKINS, makeSlice } from './nineSlice';
 import { createPixelText, destroyPixelText, setPixelTextPosition } from '../text';
+import { V2_UI_ATLAS_KEY } from '../../boot/preload';
 import type { Rect, ViewportModel } from '../../boot/viewport';
 
 /** Pure gallery geometry shared by the scene and the unit tests. */
@@ -52,6 +53,8 @@ export type BaseButtonHandle = {
   setVisible(v: boolean): void;
   /** Move the whole widget (incl. audit rects) after a viewport change. */
   setPosition(x: number, y: number): void;
+  /** Swap the icon frame in place (e.g. mute toggling sound_on/sound_off). */
+  setIcon?(key: string): void;
   destroy(): void;
 };
 
@@ -294,8 +297,8 @@ export function createToolButton(
   scene: Phaser.Scene,
   options: ToolButtonOptions,
 ): BaseButtonHandle {
-  const { id = 'kit.a.tool', x, y, zone = 'hud', group = 'kit.a', onClick } = options;
-  return buildHandle({
+  const { id = 'kit.a.tool', x, y, zone = 'hud', group = 'kit.a', iconKey, onClick } = options;
+  const handle = buildHandle({
     scene,
     id,
     x,
@@ -308,4 +311,30 @@ export function createToolButton(
     words: 1,
     onClick,
   });
+  // Icons live inside the button container, so they move and hide with it and
+  // never enlarge the audited hit box. Missing atlas frames degrade to a plain
+  // cream square, the same fallback as before.
+  let icon: Phaser.GameObjects.Image | null = null;
+  const frameExists = (key: string): boolean =>
+    !!scene.textures?.exists(V2_UI_ATLAS_KEY) && !!scene.textures.get(V2_UI_ATLAS_KEY)?.has?.(key);
+  if (iconKey && frameExists(iconKey)) {
+    icon = scene.add
+      .image(16, 16, V2_UI_ATLAS_KEY, iconKey)
+      .setOrigin(0.5, 0.5)
+      .setDisplaySize(24, 24);
+    handle.container.add(icon);
+  }
+  handle.setIcon = (key: string): void => {
+    if (!frameExists(key)) return;
+    if (!icon) {
+      icon = scene.add
+        .image(16, 16, V2_UI_ATLAS_KEY, key)
+        .setOrigin(0.5, 0.5)
+        .setDisplaySize(24, 24);
+      handle.container.add(icon);
+      return;
+    }
+    icon.setTexture(V2_UI_ATLAS_KEY, key).setDisplaySize(24, 24);
+  };
+  return handle;
 }

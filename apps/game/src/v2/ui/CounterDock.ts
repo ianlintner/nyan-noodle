@@ -19,6 +19,8 @@ import {
 import type { Rect } from '../boot/viewport';
 import type { LiveBridge } from '../meta/liveBridge';
 import { audio } from '../../audio/manager';
+import { hexToNumber } from '../../theme/palette';
+import { PALETTE_V2 } from '../../theme/paletteV2';
 
 type Command = Parameters<LiveBridge['enqueue']>[0];
 type LiveDay = ReturnType<LiveBridge['getState']>['day'];
@@ -81,6 +83,8 @@ export type CounterDockHandle = {
   sync(opts: CounterLayoutOpts, day: LiveDay | null): void;
   setVisible(v: boolean): void;
   onViewportChange(dock: Rect): void;
+  /** Drawn + hit-target visibility of one widget id (debug hook for e2e). */
+  isShown(id: string): boolean;
   destroy(): void;
 };
 
@@ -93,7 +97,58 @@ export function createCounterDock(
   const widgets = new Map<CounterSlotId, Widget>();
   let slots: CounterSlots = { row1: [], row2: [] };
   let visible = true;
+  let activeIds = new Set<CounterSlotId>();
   let basketDownAt = 0;
+
+  // The stacked-phone dock is 40% of the screen. A code-drawn bowl fills the
+  // blank lower half with existing palette colours (no new generated art).
+  const art = scene.add.graphics().setPosition(dock.x, dock.y);
+  let artKey = '';
+  const paintArt = (r: Rect): void => {
+    const key = `${r.x}|${r.y}|${r.w}|${r.h}`;
+    if (key === artKey) return;
+    artKey = key;
+    art.clear();
+    art.fillStyle(hexToNumber(PALETTE_V2.woodDark), 1);
+    art.fillRect(0, 0, r.w, r.h);
+    art.lineStyle(1, hexToNumber(PALETTE_V2.woodUmber), 0.35);
+    for (let y = 8; y < r.h; y += 16) art.lineBetween(0, y, r.w, y);
+    // The upper dock is visible on title/closing in portrait. A low-contrast
+    // tile frieze keeps that strip painted instead of an empty plank field.
+    for (let y = 4; y < Math.min(r.h, 84); y += 12) {
+      for (let x = (y / 12) % 2 ? 0 : 12; x < r.w; x += 24) {
+        art.fillStyle(hexToNumber(PALETTE_V2.woodUmber), 0.22);
+        art.fillRect(x, y, 10, 6);
+      }
+    }
+    for (let x = 16; x < r.w - 8; x += 48) {
+      art.fillStyle(hexToNumber(PALETTE_V2.lanternYellow), 0.18);
+      art.fillCircle(x, 10, 3);
+    }
+    const cx = Math.floor(r.w / 2);
+    const cy = Math.floor(r.h * 0.72);
+    const bw = Math.min(r.w - 48, 168);
+    if (bw < 64) return;
+    const bh = Math.min(r.h - 96, Math.floor(bw * 0.42));
+    if (bh < 24) return;
+    art.fillStyle(hexToNumber(PALETTE_V2.cream), 1);
+    art.fillEllipse(cx, cy, bw, bh);
+    art.fillStyle(hexToNumber(PALETTE_V2.brothGold), 1);
+    art.fillEllipse(cx, cy - 2, bw - 10, bh - 10);
+    art.lineStyle(2, hexToNumber(PALETTE_V2.woodUmber), 0.8);
+    art.strokeEllipse(cx, cy, bw, bh);
+    for (let i = -2; i <= 2; i++)
+      art.lineBetween(cx + i * 14 - 6, cy - 6, cx + i * 14 + 6, cy - 10);
+    art.fillStyle(hexToNumber(PALETTE_V2.cream), 1);
+    art.fillCircle(cx - bw / 5, cy - 4, 7);
+    art.fillCircle(cx + bw / 5, cy - 4, 7);
+    art.fillStyle(hexToNumber(PALETTE_V2.lanternYellow), 1);
+    art.fillCircle(cx - bw / 5, cy - 4, 3);
+    art.fillCircle(cx + bw / 5, cy - 4, 3);
+    art.fillStyle(hexToNumber(PALETTE_V2.nightDeep), 1);
+    art.fillRect(cx - 8, cy - bh / 2 - 2, 16, 10);
+  };
+  paintArt(dock);
 
   const focused = (day: LiveDay | null) =>
     day?.cats.find((c) => c.id === day.counter.focusCatId) ?? null;
@@ -270,19 +325,27 @@ export function createCounterDock(
     }
   };
 
+  /** One source of truth: a widget is shown only when both flags allow it. */
+  const applyVisibility = (): void => {
+    for (const [id, widget] of widgets) {
+      const on = activeIds.has(id) && visible;
+      widget.handle.setVisible(on);
+      setTargetVisible(id, on);
+      widget.label.setVisible(on);
+      setTextVisible(`${id}.label`, on);
+    }
+  };
+
   place();
 
   return {
     sync(opts, day) {
       slots = layoutCounter(dock, opts);
-      const active = new Set<CounterSlotId>(allCounterSlots(slots).map((s) => s.id));
-      for (const [id, widget] of widgets) {
-        const on = active.has(id) && visible;
-        widget.handle.setVisible(on);
-        setTargetVisible(id, on);
-        setTextVisible(`${id}.label`, on);
-      }
+      activeIds = new Set<CounterSlotId>(allCounterSlots(slots).map((s) => s.id));
+      // place() re-registers audit text (which resets visibility), so apply
+      // the visibility flags afterwards or drawn and audited state diverge.
       place();
+      applyVisibility();
       for (const [id, widget] of widgets) {
         if (!id.startsWith('counter.top.')) continue;
         const index = Number(id.slice('counter.top.'.length));
@@ -292,16 +355,24 @@ export function createCounterDock(
     },
     setVisible(v) {
       visible = v;
-      for (const [id, widget] of widgets) {
-        widget.handle.setVisible(v);
-        setTargetVisible(id, v);
-        setTextVisible(`${id}.label`, v);
-      }
+      // The dock's code-drawn bowl is scenery, not a service control. Keep it
+      // painted outside service too, otherwise portrait title/closing leave a
+      // blank strip immediately above Play.
+      const vp = scene.registry.get('v2Viewport') as { family?: string } | undefined;
+      art.setVisible(v || vp?.family === 'stacked');
+      applyVisibility();
     },
     onViewportChange(next) {
       Object.assign(dock, next);
+      art.setPosition(dock.x, dock.y);
+      paintArt(dock);
+    },
+    isShown(id) {
+      const widget = widgets.get(id as CounterSlotId);
+      return !!widget && visible && activeIds.has(id as CounterSlotId);
     },
     destroy() {
+      art.destroy();
       for (const [id, widget] of widgets) {
         widget.detach?.();
         destroyPixelText(`${id}.label`, widget.label);

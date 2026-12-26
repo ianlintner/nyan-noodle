@@ -165,7 +165,8 @@ describe('createCartStage (NN-G3.1 geometry and depth)', () => {
     const floors = images.filter((o) => o.frame?.startsWith('tile/cart_floor_'));
     const walls = images.filter((o) => o.frame?.startsWith('tile/cart_wall_'));
     const props = images.filter((o) => o.frame?.startsWith('prop/'));
-    const bands = s.objects.filter((o) => o.kind === 'tileSprite');
+    const bands = s.objects.filter((o) => o.kind === 'tileSprite' && o.w === 1024);
+    const floorPlate = s.objects.find((o) => o.kind === 'tileSprite' && o.w === 224);
 
     expect(floors).toHaveLength(20);
     expect(walls).toHaveLength(5);
@@ -185,10 +186,11 @@ describe('createCartStage (NN-G3.1 geometry and depth)', () => {
       expect(wall.depth).toBe(DEPTH.WALL);
     }
 
-    // Full-room shadowSlate plate sits strictly below every floor tile.
-    const plate = s.objects.find((o) => o.kind === 'rectangle' && o.w === 224 && o.h === 256);
-    expect(plate?.depth).toBe(DEPTH.FLOOR - 1);
-    expect(plate?.colour).toBe(Number.parseInt(PALETTE_V2.shadowSlate.slice(1), 16));
+    // Full-room tiled floor plate sits strictly below the sim grid; it is a
+    // tileSprite, not the old flat slate rectangle, so no grey block remains.
+    expect(floorPlate?.depth).toBe(DEPTH.FLOOR - 1);
+    expect([floorPlate?.w, floorPlate?.h]).toEqual([224, 256]);
+    expect(s.objects.some((o) => o.kind === 'rectangle' && o.w === 224 && o.h === 256)).toBe(false);
 
     // Alley covers both room bands at the four ordered sky/far/mid/near depths.
     expect(bands.map((o) => o.y)).toEqual([0, 0, 0, 128]);
@@ -255,7 +257,7 @@ describe('createCartStage (NN-G3.1 geometry and depth)', () => {
     const handle = createCartStage(s as never);
     const camera = { scrollX: 1234, width: 3440, zoom: 1 };
     handle.updateLayout(camera as never);
-    const bands = s.objects.filter((o) => o.kind === 'tileSprite');
+    const bands = s.objects.filter((o) => o.kind === 'tileSprite' && o.w === 1024);
     for (const band of bands) {
       expect(band.x).toBe(1234 - 256);
       expect(band.w).toBeGreaterThanOrEqual(3440 + 512);

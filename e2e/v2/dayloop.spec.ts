@@ -191,7 +191,20 @@ test.describe('v2 three-day loop', () => {
         if (ref.label === 'phone-portrait') await shot(page, 'phone-portrait--v2-morning.png');
 
         for (let day = 1; day <= 3; day++) {
-          if (day > 1) await waitPhase(page, 'morning');
+          if (day > 1) {
+            await waitPhase(page, 'morning');
+            // Cards register on the next UI frame; avoid a race under parallel load.
+            await expect
+              .poll(() =>
+                page.evaluate(
+                  () =>
+                    (window as unknown as Hooks)
+                      .__nyanUi!.snapshot()
+                      .targets.filter((t) => t.id.startsWith('morning.card.')).length,
+                ),
+              )
+              .toBe(3);
+          }
           await tap(page, 'morning.card.0');
           await waitPhase(page, 'service');
           await page.waitForFunction(
@@ -210,10 +223,10 @@ test.describe('v2 three-day loop', () => {
                 .map((t) => [t.id, t.text]),
             );
           });
-          expect(report['closing.customersServed']).toMatch(/^customersServed: \d+$/);
-          expect(report['closing.revenue']).toMatch(/^revenue: \d+$/);
-          expect(report['closing.profit']).toMatch(/^profit: -?\d+$/);
-          expect(report['closing.stockLeft']).toMatch(/^stockLeft: \d+$/);
+          expect(report['closing.customersServed']).toMatch(/^SERVED: \d+$/);
+          expect(report['closing.revenue']).toMatch(/^SALES: \d+$/);
+          expect(report['closing.profit']).toMatch(/^PROFIT: -?\d+$/);
+          expect(report['closing.stockLeft']).toMatch(/^STOCK: \d+$/);
           // settle() advances the persisted clock when the day closes.
           expect((await state(page)).day).toBe(day + 1);
           if (ref.label === 'phone-portrait' && day === 1)

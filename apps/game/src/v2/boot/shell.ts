@@ -5,6 +5,7 @@ import { computeViewport, type Insets, type ViewportModel } from './viewport';
 import { WorldScene } from '../world/WorldScene';
 import { UiScene } from '../ui/UiScene';
 import { installAuditHook, syncAuditViewport } from '../ui/audit';
+import { drawnText, drawnVisible } from '../ui/text';
 import { KitGalleryScene } from '../ui/kit/KitGalleryScene';
 import { isReducedMotion } from '../ui/kit/motion';
 import { LiveBridge } from '../meta/liveBridge';
@@ -23,6 +24,19 @@ type V2Hook = {
   bridgeCommands?: () => ReturnType<LiveBridge['getRunSnapshot']>['commandLog'];
   /** G3.2 test hook: drive the accumulator deterministically in e2e. */
   bridgeAdvance?: (deltaMs: number) => void;
+  /** Exact string on the live BitmapText object (not the audit registry). */
+  drawnText?: (id: string) => string | undefined;
+  /** Visibility flag on the actual BitmapText object. */
+  drawnVisible?: (id: string) => boolean;
+  /** Settled wallet and report, for HUD double-count regressions. */
+  bridgeWallet?: () => {
+    coins: number;
+    reputation: number;
+    reportCoins: number;
+    reportStars: number;
+  };
+  /** Drawn visibility of the counter widgets, for layout-change assertions. */
+  counterVisibility?: (id: string) => boolean;
 };
 
 const queryInsets = (search: string): Partial<Insets> => {
@@ -139,6 +153,20 @@ export async function bootV2(): Promise<void> {
     bridgeState: bridge ? () => bridge.getDebugState() : undefined,
     bridgeCommands: bridge ? () => bridge.getRunSnapshot().commandLog : undefined,
     bridgeAdvance: bridge ? (ms) => bridge.advance(ms) : undefined,
+    drawnText: (id) => drawnText(id),
+    drawnVisible: (id) => drawnVisible(id),
+    bridgeWallet: bridge
+      ? () => {
+          const s = bridge.getState();
+          const e = s.save.state.economy;
+          return {
+            coins: e.fishCoins,
+            reputation: e.reputation,
+            reportCoins: (s.lastReport?.revenue ?? 0) + (s.lastReport?.tips ?? 0),
+            reportStars: s.lastReport?.reputationDelta ?? 0,
+          };
+        }
+      : undefined,
   };
   (window as unknown as { __nyanV2: V2Hook }).__nyanV2 = hook;
 
