@@ -343,9 +343,10 @@ test('Kitchen: portrait hints are touch-first and follow the active order', asyn
     () => (window as unknown as { __nyanService: Art }).__nyanService!.stageArt().hint.text,
   );
   expect(hint).toContain(`1-${required.length} toppings`);
-  expect(hint).toContain('Tap pot');
-  expect(hint).toContain('Tap basket');
-  expect(hint).toContain('Tap Serve');
+  // The words printed on the on-screen buttons, not the (untappable) pot and basket art.
+  expect(hint).toContain('HOLD');
+  expect(hint).toContain('STOP');
+  expect(hint).toContain('SERVE');
   expect(hint).not.toContain('SPACE');
   expect(errors).toEqual([]);
 });

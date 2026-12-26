@@ -1,11 +1,5 @@
 import Phaser from 'phaser';
-import {
-  MIN_ACCEPT_QUALITY,
-  settleBowl,
-  traitQualityBar,
-  type CookMeasurements,
-  type ToppingId,
-} from '@nyan-noodle/sim';
+import { MIN_ACCEPT_QUALITY, settleBowl, traitQualityBar, type ToppingId } from '@nyan-noodle/sim';
 import { isPortrait } from '../config';
 import { PALETTE, PANEL_TEXT } from '../theme/palette';
 import { session } from '../meta/session';
@@ -17,9 +11,11 @@ import { backdrop } from '../meta/ui';
 import { SHOP_SCENE_KEY } from '../shop/ShopScene';
 import { ATLAS_KEY } from '../shop/CatActor';
 import { ATLAS_JSON, ATLAS_PNG } from '../assets';
+import { CookGauges } from './gauges';
 import { emptyBrothHold, requiredToppings, sampleBroth, toMeasurements } from './measure';
 import { serviceRail, drawServiceRail, type ServiceTicket } from './tickets';
-import { buildServiceHud, hintCopy } from './hud';
+import { buildServiceHud } from './hud';
+import { hintCopy, stageCopy, usesTouchWords } from './hint';
 import { KitchenArt } from './toppingSprites';
 import { exposeServiceDebugApi, readStageArt, type ServiceDebugView } from './debugApi';
 import { serviceLayout, stageBar, type ServiceLayout } from './layout';
@@ -65,9 +61,8 @@ export class ServiceScene extends Phaser.Scene {
   };
 
   brothHold = emptyBrothHold;
-  brothHeat = 0.5;
-  noodleSweep = 0;
-  private noodleStopped = false;
+  readonly gauges = new CookGauges();
+  private touchWords = false;
   toppingSequence: ToppingId[] = [];
   required: readonly ToppingId[] = [];
 
@@ -146,6 +141,7 @@ export class ServiceScene extends Phaser.Scene {
 
   private buildUi(): void {
     this.layout = serviceLayout(isPortrait());
+    this.touchWords = usesTouchWords(this.layout.portrait);
     const intro = this.inSession
       ? `Day ${session.state.clock.day}: cook the first cats'\nbowls by hand, or just\nopen the doors.`
       : 'Click a ticket on the rail.';
@@ -157,7 +153,7 @@ export class ServiceScene extends Phaser.Scene {
       intro,
       required: this.required,
       onHold: (on) => (this.touchHolding = on),
-      onStop: () => this.stopNoodles(),
+      onStop: () => this.pressStop(),
       onTopping: (i) => this.addToppingByIndex(i),
       onServe: () => this.serve(),
       onOpenDoors: () => this.openDoors(),
@@ -183,7 +179,7 @@ export class ServiceScene extends Phaser.Scene {
     this.kitchenArt.destroy();
     this.uiObjects.forEach((o) => o.destroy());
     this.buildUi();
-    this.hintText.setText(hintCopy(this.layout.portrait, this.required.length));
+    this.hintText.setText(hintCopy(this.touchWords, this.required.length));
     this.stageText.setText(hint);
     this.statusText.setText(status).setColor(statusColor);
     this.drawStage();
@@ -194,9 +190,10 @@ export class ServiceScene extends Phaser.Scene {
     this.stageVessels.basket.setVisible(this.activeIdx >= 0 && this.stage === 'noodles');
     if (this.activeIdx < 0) return;
     const bar = stageBar(this.layout.cooking);
-    if (this.stage === 'broth') drawBroth(this.stageG, this.brothHeat, this.brothHold.samples, bar);
+    if (this.stage === 'broth')
+      drawBroth(this.stageG, this.gauges.heat, this.brothHold.samples, bar);
     else if (this.stage === 'noodles')
-      drawNoodles(this.stageG, this.tickets[this.activeIdx]!.doneness, this.noodleSweep, bar);
+      drawNoodles(this.stageG, this.tickets[this.activeIdx]!.doneness, this.gauges.sweep, bar);
     else drawToppings(this.stageG, this.required.length, this.toppingSequence.length, bar);
     const ticket = this.tickets[this.activeIdx];
     this.kitchenArt.sync(
@@ -232,15 +229,13 @@ export class ServiceScene extends Phaser.Scene {
     this.activeIdx = i;
     this.stage = 'broth';
     this.brothHold = emptyBrothHold;
-    this.brothHeat = 0.5;
-    this.noodleSweep = 0;
-    this.noodleStopped = false;
+    this.gauges.reset();
     this.toppingSequence = [];
     const ticket = this.tickets[i]!;
     this.required = requiredToppings(ticket.order.recipeId, ticket.order.extraToppings);
-    this.hintText.setText(hintCopy(this.layout.portrait, this.required.length));
+    this.hintText.setText(hintCopy(this.touchWords, this.required.length));
     this.beats = 0;
-    this.stageText.setText('Broth: hold SPACE to heat.\nKeep the needle in the green band.');
+    this.say('broth');
     this.statusText.setText('');
     this.drawRail();
   }
@@ -270,31 +265,29 @@ export class ServiceScene extends Phaser.Scene {
       if (Phaser.Input.Keyboard.JustDown(key)) this.addToppingByIndex(i);
     });
     if (Phaser.Input.Keyboard.JustDown(k.SPACE)) {
-      if (this.stage === 'noodles') this.stopNoodles();
+      if (this.stage === 'noodles') this.pressStop();
       else if (this.stage === 'serve') this.serve();
     }
     if (this.stage === 'broth') this.updateBroth(deltaMs);
-    else if (this.stage === 'noodles') this.updateNoodles(deltaMs);
+    else if (this.stage === 'noodles') {
+      this.gauges.sweepFor(deltaMs);
+      this.drawStage();
+    }
   }
 
   private updateBroth(deltaMs: number): void {
     const heating = this.keys.SPACE.isDown || this.keys.W.isDown || this.touchHolding;
-    const dt = deltaMs / 16;
-    const drift = (Math.sin(this.beats * 0.6) * 0.3 + 0.5 - this.brothHeat) * 0.02 * dt;
-    const push = (heating ? 0.02 : -0.012) * dt;
-    this.brothHeat = Phaser.Math.Clamp(this.brothHeat + push + drift, 0, 1);
-    this.sampleBroth();
+    this.gauges.heatFor(deltaMs, heating, this.beats, () => {
+      this.sampleBroth();
+      return this.stage === 'broth';
+    });
+    this.drawStage();
   }
 
   sampleBroth(): void {
-    this.brothHold = sampleBroth(this.brothHold, this.brothHeat, BROTH_LO, BROTH_HI);
+    this.brothHold = sampleBroth(this.brothHold, this.gauges.heat, BROTH_LO, BROTH_HI);
     if (this.brothHold.samples >= BROTH_SAMPLES) this.advanceBroth();
     else this.drawStage();
-  }
-
-  private updateNoodles(deltaMs: number): void {
-    if (!this.noodleStopped) this.noodleSweep = (this.noodleSweep + deltaMs / 1000 / 2.4) % 1;
-    this.drawStage();
   }
 
   // --- input handlers (mouse + keyboard + e2e share these) -----------------
@@ -312,26 +305,34 @@ export class ServiceScene extends Phaser.Scene {
     if (this.toppingSequence.length >= this.required.length) {
       this.stage = 'serve';
       this.drawStage();
-      this.stageText.setText('Bowl ready.\nPress SPACE to serve to the seat.');
+      this.say('serve');
     }
+  }
+
+  /** Player input only: a heat pulse that outlives the broth must not stop raw noodles. */
+  private pressStop(): void {
+    if (this.gauges.canStop) this.stopNoodles();
+  }
+
+  private say(stage: Stage): void {
+    this.stageText.setText(stageCopy(stage, this.touchWords, this.required.length));
   }
 
   stopNoodles(): void {
     if (this.stage !== 'noodles') return;
-    this.noodleStopped = true;
+    this.gauges.stopped = true;
     this.stage = 'toppings';
     audio.play('boil');
     this.toppingSequence = [];
     this.drawStage();
-    this.stageText.setText(`Toppings: tap 1..${this.required.length} in order.`);
+    this.say('toppings');
   }
 
   private advanceBroth(): void {
     this.stage = 'noodles';
     audio.play('sizzle');
-    this.noodleSweep = 0;
-    this.noodleStopped = false;
-    this.stageText.setText('Noodles: press SPACE when the\nbar hits the thick band.');
+    this.gauges.startNoodles();
+    this.say('noodles');
     this.drawStage();
   }
 
@@ -339,11 +340,17 @@ export class ServiceScene extends Phaser.Scene {
     const ticket = this.tickets[this.activeIdx];
     if (!ticket || this.completed.has(this.activeIdx)) return;
     if (this.stage !== 'serve' && this.toppingSequence.length < this.required.length) return;
+    const cooked = toMeasurements(
+      this.brothHold,
+      { stoppedAt: this.gauges.stopped ? this.gauges.sweep : 0 },
+      { applied: this.toppingSequence },
+      ticket.doneness,
+    );
     const payout = settleBowl(
       ticket.order.recipeId,
       ticket.order.extraToppings,
       ticket.order.price,
-      this.metrics(),
+      cooked,
       this.streak,
       Math.floor(this.beats),
       RUSH_THRESHOLD_BEATS,
@@ -375,16 +382,6 @@ export class ServiceScene extends Phaser.Scene {
     const next = this.inSession ? 'Next ticket,\nor Open doors!' : 'Pick another ticket.';
     this.stageText.setText(`Quality ${payout.quality}/100. ${next}`);
     this.drawRail();
-  }
-
-  private metrics(): CookMeasurements {
-    const ticket = this.tickets[this.activeIdx]!;
-    return toMeasurements(
-      this.brothHold,
-      { stoppedAt: this.noodleStopped ? this.noodleSweep : 0 },
-      { applied: this.toppingSequence },
-      ticket.doneness,
-    );
   }
 
   /** Native-space text/sprite bounds used by the kitchen-stage art e2e gate. */

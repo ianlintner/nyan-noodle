@@ -37,8 +37,8 @@ describe('topping sprite mapping', () => {
   it('derives footer copy from the required count and orientation', () => {
     expect(hintCopy(false, 2)).toContain('1-2 toppings');
     expect(hintCopy(true, 4)).toContain('1-4 toppings');
-    expect(hintCopy(true, 3)).toContain('Tap pot');
-    expect(hintCopy(true, 3)).toContain('Tap Serve');
-    expect(hintCopy(false, 3)).not.toContain('Tap pot');
+    expect(hintCopy(true, 3)).toContain('HOLD');
+    expect(hintCopy(true, 3)).toContain('SERVE');
+    expect(hintCopy(false, 3)).not.toContain('HOLD');
   });
 });

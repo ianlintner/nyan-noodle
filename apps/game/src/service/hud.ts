@@ -4,7 +4,7 @@ import { NATIVE_WIDTH } from '../config';
 import { color, PANEL_TEXT } from '../theme/palette';
 import { createButton, drawPanel, pixelText } from '../theme/hud';
 import { ATLAS_KEY } from '../shop/CatActor';
-import { hintCopy } from './hint';
+import { hintCopy, usesTouchWords } from './hint';
 import type { ServiceLayout } from './layout';
 import { stageBar, stageVessels } from './layout';
 import { drawTodayPanel } from './stageView';
@@ -35,8 +35,6 @@ export interface ServiceHud {
   hintText: Phaser.GameObjects.Text;
   touch: ServiceTouchControls;
 }
-
-export { hintCopy } from './hint';
 
 /** Build the HUD for one orientation; the scene owns state and the ticket rail. */
 export function buildServiceHud(s: ServiceHudState): ServiceHud {
@@ -89,7 +87,7 @@ export function buildServiceHud(s: ServiceHudState): ServiceHud {
     s.scene,
     4,
     hintY,
-    hintCopy(s.layout.portrait, s.required.length || 3),
+    hintCopy(usesTouchWords(s.layout.portrait), s.required.length || 3),
     { token: 'cream' },
   );
   hintText.setName('serviceHint');
