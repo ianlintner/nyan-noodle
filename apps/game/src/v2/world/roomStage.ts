@@ -1,7 +1,7 @@
 /** Shared room renderer and anchor source for every v2 shop footprint. Cart
  * delegates to the frozen cartStage so existing pixel probes stay exact; tiers
  * 2-5 are drawn from A2 tiles when present with clean A1 fallbacks. */
-import Phaser from 'phaser';
+import type Phaser from 'phaser';
 import {
   activeSeats,
   cookSpot,

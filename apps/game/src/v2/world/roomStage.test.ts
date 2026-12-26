@@ -1,17 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+vi.mock('phaser', () => ({ default: {} }));
 import { activeSeats, defaultItems, entryCell, getTier, type ShopTierId } from '@nyan-noodle/sim';
 import { CART_ANCHORS, roomAnchorsFor } from './roomStage';
 
-const TIERS: readonly ShopTierId[] = [
-  'cart',
-  'stall',
-  'small-shop',
-  'ramen-bar',
-  'grand-hall',
-];
+const TIERS: readonly ShopTierId[] = ['cart', 'stall', 'small-shop', 'ramen-bar', 'grand-hall'];
 
 describe('shared room anchors', () => {
-  it('keeps Cart's frozen anchors', () => {
+  it('keeps Cart frozen anchors', () => {
     expect(CART_ANCHORS.seatFeet(0)).toEqual({ x: 80, y: 160 });
     expect(CART_ANCHORS.seatFeet(1)).toEqual({ x: 144, y: 160 });
     expect(CART_ANCHORS.doorFeet()).toEqual({ x: 112, y: 224 });

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { live } from '@nyan-noodle/sim';
+import { live, stockCap } from '@nyan-noodle/sim';
 import {
   DEFAULT_CHOICE,
   DEFAULT_TICK_BUDGET,
@@ -369,15 +369,15 @@ describe('preview room & save import', () => {
     const b = new LiveBridge(flags(), { previewRoom: 'grand-hall' });
     const st = b.getState().save.state;
     expect(st.tierId).toBe('grand-hall');
-    expect(st.stock).toBe(live.stockCap('grand-hall'));
+    expect(st.stock).toBe(stockCap('grand-hall'));
   });
 
   it('no-ops attachStore in preview mode', async () => {
     const b = new LiveBridge(flags(), { previewRoom: 'grand-hall' });
-    const store = store();
-    await b.attachStore(store);
-    expect(store.writes).toEqual([]);
-    expect(b.getState().save.state.stock).toBe(live.stockCap('grand-hall'));
+    const stub = store();
+    await b.attachStore(stub);
+    expect(stub.writes).toEqual([]);
+    expect(b.getState().save.state.stock).toBe(stockCap('grand-hall'));
   });
 
   it('aborts an in-progress service day into morning on the imported tier', () => {
