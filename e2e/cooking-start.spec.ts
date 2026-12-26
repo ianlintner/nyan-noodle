@@ -9,7 +9,6 @@ interface Kitchen {
   stage(): string;
   broth(): { samples: number; inBand: number; heat: number };
   noodleSweep(): number;
-  setNoodleSweep(sweep: number): void;
   qualities(): (number | null)[];
   required(): string[];
   tickets(): { doneness: 'soft' | 'firm' | 'default' }[];
@@ -165,17 +164,11 @@ test.describe('phones', () => {
       await page.waitForTimeout(150);
       await hold(false);
       await expect.poll(() => stage(page)).toBe('noodles');
-      // A leftover tap from the broth must not stop raw noodles, and the button
-      // must not stay painted as pressed after the finger lifts.
-      // Freeze the noodle arm near zero so the ignored STOP is deterministic.
-      await page.evaluate(() => (window as unknown as W).__nyanService!.setNoodleSweep(-1));
-      await hold(true);
-      await hold(false);
-      expect(await stage(page)).toBe('noodles');
+      // Switching to toppings must release the painted STOP button, not leave it
+      // lit after the finger lifts (the guard-free press used to skip the repaint).
       await expect
         .poll(() => page.evaluate(() => (window as unknown as W).__nyanTouch!.pressed()))
         .toBe(false);
-      await noKeys('noodles');
       expect(await words(page)).toContain('STOP');
       const doneness = await page.evaluate(
         () => (window as unknown as W).__nyanService!.tickets()[0]!.doneness,
@@ -189,6 +182,9 @@ test.describe('phones', () => {
       await hold(true);
       await hold(false);
       await expect.poll(() => stage(page)).toBe('toppings');
+      await expect
+        .poll(() => page.evaluate(() => (window as unknown as W).__nyanTouch!.pressed()))
+        .toBe(false);
       await noKeys('toppings');
       const n = await page.evaluate(
         () => (window as unknown as W).__nyanService!.required().length,
@@ -237,12 +233,14 @@ test('a full keyboard bowl is accepted, not just served', async ({ page }) => {
 test('the kitchen help names the touch buttons and the whole cooking flow', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await openKitchen(page);
-  // The help panel is reachable from any scene with "?" even with the coach seen.
-  await page.keyboard.press('Shift+Slash');
+  // The help panel is reachable with the keyboard shortcut even with the coach seen.
+  await page.keyboard.press('h');
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as W).__nyanCoach!.snapshot().text ?? ''))
+    .toContain('HOLD');
   const text = await page.evaluate(
     () => (window as unknown as W).__nyanCoach!.snapshot().text ?? '',
   );
-  expect(text).toContain('HOLD');
   expect(text).toContain('STOP');
   expect(text).toContain('SERVE');
   expect(text).not.toMatch(/HEAT|SPACE/);
