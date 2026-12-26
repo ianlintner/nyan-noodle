@@ -53,6 +53,8 @@ export type BaseButtonHandle = {
   setVisible(v: boolean): void;
   /** Move the whole widget (incl. audit rects) after a viewport change. */
   setPosition(x: number, y: number): void;
+  /** Swap the icon frame in place (e.g. mute toggling sound_on/sound_off). */
+  setIcon?(key: string): void;
   destroy(): void;
 };
 
@@ -312,15 +314,27 @@ export function createToolButton(
   // Icons live inside the button container, so they move and hide with it and
   // never enlarge the audited hit box. Missing atlas frames degrade to a plain
   // cream square, the same fallback as before.
-  if (iconKey && scene.textures?.exists(V2_UI_ATLAS_KEY)) {
-    const texture = scene.textures.get(V2_UI_ATLAS_KEY);
-    if (texture?.has?.(iconKey)) {
-      const icon = scene.add
-        .image(16, 16, V2_UI_ATLAS_KEY, iconKey)
+  let icon: Phaser.GameObjects.Image | null = null;
+  const frameExists = (key: string): boolean =>
+    !!scene.textures?.exists(V2_UI_ATLAS_KEY) && !!scene.textures.get(V2_UI_ATLAS_KEY)?.has?.(key);
+  if (iconKey && frameExists(iconKey)) {
+    icon = scene.add
+      .image(16, 16, V2_UI_ATLAS_KEY, iconKey)
+      .setOrigin(0.5, 0.5)
+      .setDisplaySize(24, 24);
+    handle.container.add(icon);
+  }
+  handle.setIcon = (key: string): void => {
+    if (!frameExists(key)) return;
+    if (!icon) {
+      icon = scene.add
+        .image(16, 16, V2_UI_ATLAS_KEY, key)
         .setOrigin(0.5, 0.5)
         .setDisplaySize(24, 24);
       handle.container.add(icon);
+      return;
     }
-  }
+    icon.setTexture(V2_UI_ATLAS_KEY, key).setDisplaySize(24, 24);
+  };
   return handle;
 }

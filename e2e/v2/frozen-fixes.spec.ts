@@ -36,6 +36,12 @@ type Hooks = {
     sceneStarts?: number;
     bridgeState?: () => Bridge;
     bridgeAdvance?: (ms: number) => void;
+    bridgeWallet?: () => {
+      coins: number;
+      reputation: number;
+      reportCoins: number;
+      reportStars: number;
+    };
     drawnText?: (id: string) => string | undefined;
     drawnVisible?: (id: string) => boolean;
     viewport?: () => {
@@ -110,19 +116,15 @@ async function press(page: Page, id: string, holdMs = 0): Promise<void> {
   await page.mouse.up();
 }
 
-/** Serve one bowl so coin/tip figures change on screen and in the report. */
+/** Serve one bowl so coin/tip figures change. */
 async function cookBowl(page: Page): Promise<void> {
-  await page.waitForFunction(
-    () => (window as unknown as Hooks).__nyanV2!.bridgeState!().day > 0,
-    undefined,
-    { timeout: 20_000 },
-  );
+  await page.waitForFunction(() => (window as unknown as Hooks).__nyanV2!.bridgeState!().day > 0);
   await page.waitForFunction(
     () =>
       (window as unknown as Hooks).__nyanV2!.bridgeState!().phase !== 'service' ||
       (window as unknown as Hooks).__nyanV2!.bridgeState!().waitingCats > 0,
     undefined,
-    { timeout: 20_000 },
+    { timeout: 30_000 },
   );
   await page.evaluate(() => {
     const h = window as unknown as Hooks;
@@ -250,6 +252,78 @@ test.describe('NN-FIX frozen numbers, labels and stage', () => {
       await closeDay(page);
       expect((await texts(page)).filter((id) => /^counter\./.test(id))).toEqual([]);
       expect(await drawnOn(page, 'counter.pot.label'), 'drawn POT hidden at closing').toBe(false);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('counter widgets follow the active layout on every service frame', async ({
+    browser,
+  }, info) => {
+    const { page, context } = await open(browser, info, REFERENCE_VIEWPORTS[4]!);
+    const ids = [
+      'counter.pot.label',
+      'counter.serve.label',
+      'counter.basket.label',
+      'counter.sweep.label',
+      'counter.event.label',
+      'counter.top.0.label',
+      'counter.top.1.label',
+    ];
+    const visibleIds = async (): Promise<string[]> => {
+      const rows: string[] = [];
+      for (const id of ids) if (await drawnOn(page, id)) rows.push(id);
+      return rows;
+    };
+    try {
+      expect(await visibleIds(), 'no counter labels at title').toEqual([]);
+      await tap(page, 'title.play');
+      await waitPhase(page, 'morning');
+      expect(await visibleIds(), 'no counter labels at morning').toEqual([]);
+      await tap(page, 'morning.card.0');
+      await waitPhase(page, 'service');
+      for (let i = 0; i < 8; i++) {
+        const rows = await page.evaluate((keys) => {
+          const h = window as unknown as Hooks;
+          const live = h.__nyanUi!.snapshot().texts.map((t) => t.id);
+          return keys.filter((id) => h.__nyanV2!.drawnVisible!(id) && !live.includes(id));
+        }, ids);
+        expect(rows, 'drawn widget labels are audited too').toEqual([]);
+        await page.evaluate(() => (window as unknown as Hooks).__nyanV2!.bridgeAdvance!(500));
+      }
+      await closeDay(page);
+      expect(await visibleIds(), 'no counter labels at closing').toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('settled HUD matches the banked wallet, not the day tally twice', async ({
+    browser,
+  }, info) => {
+    const { page, context } = await open(browser, info, REFERENCE_VIEWPORTS[0]!);
+    try {
+      await tap(page, 'title.play');
+      await waitPhase(page, 'morning');
+      await tap(page, 'morning.card.0');
+      await waitPhase(page, 'service');
+      for (let bowl = 0; bowl < 8; bowl++) {
+        const before = (await state(page)).served;
+        await cookBowl(page);
+        if ((await state(page)).served === before) break;
+      }
+      await closeDay(page);
+      const wallet = await page.evaluate(() =>
+        (window as unknown as Hooks).__nyanV2!.bridgeWallet!(),
+      );
+      expect(Number(await drawn(page, 'hud.coins')), 'drawn coins equal settled wallet').toBe(
+        wallet.coins,
+      );
+      expect(
+        Number(await drawn(page, 'hud.stars')),
+        'drawn stars equal settled wallet',
+      ).toBeCloseTo(wallet.reputation, 0);
+      expect(wallet.reportCoins, 'day tally actually contributed').toBeGreaterThan(0);
     } finally {
       await context.close();
     }

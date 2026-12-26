@@ -8,6 +8,7 @@ import type { Rect, ViewportModel } from '../boot/viewport';
 import { layout } from './layout/table';
 import { createCard, CARD_W, CARD_H } from './kit/card';
 import { createPixelText, setPixelTextPosition, destroyPixelText } from './text';
+import { setTextVisible } from './audit';
 import { registerTarget, setTargetBounds, setTargetVisible, unregisterTarget } from './hit';
 import { attachTap } from './gesture';
 import type { LiveBridge } from '../meta/liveBridge';
@@ -128,6 +129,7 @@ export function createMorningTray(scene: Phaser.Scene, bridge: LiveBridge): Morn
         7,
       );
       tags[i]!.setVisible(visible);
+      setTextVisible(`morning.card.${i}.tag`, visible);
       cards[i]!.setVisible(visible);
       zones[i]!.zone.setVisible(visible);
       setTargetVisible(zones[i]!.id, visible);

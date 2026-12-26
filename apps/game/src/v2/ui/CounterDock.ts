@@ -95,6 +95,7 @@ export function createCounterDock(
   const widgets = new Map<CounterSlotId, Widget>();
   let slots: CounterSlots = { row1: [], row2: [] };
   let visible = true;
+  let activeIds = new Set<CounterSlotId>();
   let basketDownAt = 0;
 
   // The stacked-phone dock is 40% of the screen. A code-drawn bowl fills the
@@ -110,6 +111,18 @@ export function createCounterDock(
     art.fillRect(0, 0, r.w, r.h);
     art.lineStyle(1, hexToNumber(PALETTE_V2.woodUmber), 0.35);
     for (let y = 8; y < r.h; y += 16) art.lineBetween(0, y, r.w, y);
+    // The upper dock is visible on title/closing in portrait. A low-contrast
+    // tile frieze keeps that strip painted instead of an empty plank field.
+    for (let y = 4; y < Math.min(r.h, 84); y += 12) {
+      for (let x = (y / 12) % 2 ? 0 : 12; x < r.w; x += 24) {
+        art.fillStyle(hexToNumber(PALETTE_V2.woodUmber), 0.22);
+        art.fillRect(x, y, 10, 6);
+      }
+    }
+    for (let x = 16; x < r.w - 8; x += 48) {
+      art.fillStyle(hexToNumber(PALETTE_V2.lanternYellow), 0.18);
+      art.fillCircle(x, 10, 3);
+    }
     const cx = Math.floor(r.w / 2);
     const cy = Math.floor(r.h * 0.72);
     const bw = Math.min(r.w - 48, 168);
@@ -310,22 +323,27 @@ export function createCounterDock(
     }
   };
 
+  /** One source of truth: a widget is shown only when both flags allow it. */
+  const applyVisibility = (): void => {
+    for (const [id, widget] of widgets) {
+      const on = activeIds.has(id) && visible;
+      widget.handle.setVisible(on);
+      setTargetVisible(id, on);
+      widget.label.setVisible(on);
+      setTextVisible(`${id}.label`, on);
+    }
+  };
+
   place();
 
   return {
     sync(opts, day) {
       slots = layoutCounter(dock, opts);
-      const active = new Set<CounterSlotId>(allCounterSlots(slots).map((s) => s.id));
-      for (const [id, widget] of widgets) {
-        const on = active.has(id) && visible;
-        widget.handle.setVisible(on);
-        setTargetVisible(id, on);
-        // Hide the drawn BitmapText as well as its audit entry: the audit hook
-        // cannot make a Phaser object invisible on its own.
-        widget.label.setVisible(on);
-        setTextVisible(`${id}.label`, on);
-      }
+      activeIds = new Set<CounterSlotId>(allCounterSlots(slots).map((s) => s.id));
+      // place() re-registers audit text (which resets visibility), so apply
+      // the visibility flags afterwards or drawn and audited state diverge.
       place();
+      applyVisibility();
       for (const [id, widget] of widgets) {
         if (!id.startsWith('counter.top.')) continue;
         const index = Number(id.slice('counter.top.'.length));
@@ -335,13 +353,12 @@ export function createCounterDock(
     },
     setVisible(v) {
       visible = v;
-      art.setVisible(v);
-      for (const [id, widget] of widgets) {
-        widget.handle.setVisible(v);
-        setTargetVisible(id, v);
-        widget.label.setVisible(v);
-        setTextVisible(`${id}.label`, v);
-      }
+      // The dock's code-drawn bowl is scenery, not a service control. Keep it
+      // painted outside service too, otherwise portrait title/closing leave a
+      // blank strip immediately above Play.
+      const vp = scene.registry.get('v2Viewport') as { family?: string } | undefined;
+      art.setVisible(v || vp?.family === 'stacked');
+      applyVisibility();
     },
     onViewportChange(next) {
       Object.assign(dock, next);

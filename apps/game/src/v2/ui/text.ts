@@ -116,9 +116,14 @@ export function setPixelTextPosition(
   const ui = (
     globalThis as unknown as { __nyanUi?: { snapshot: () => { texts: Array<{ id: string }> } } }
   ).__nyanUi;
-  const wasHidden = ui ? !ui.snapshot().texts.some((t) => t.id === id) : false;
+  const wasHidden =
+    drawn.get(id)?.visible === false ||
+    (ui ? !ui.snapshot().texts.some((t) => t.id === id) : false);
   registerText(id, text, capHeightUi, { ...box, x: px, y: py }, parentRect);
-  if (wasHidden) setTextVisible(id, false);
+  if (wasHidden) {
+    label.setVisible(false);
+    setTextVisible(id, false);
+  }
 }
 
 /** Remove a text box from the audit registry when its widget is destroyed. */

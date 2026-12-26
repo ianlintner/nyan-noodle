@@ -158,8 +158,9 @@ export function createSettingsModal(
     const settings = liveAudio.settings;
     const state = bridge.getState().save;
     statusText.setText(
-      `MUS ${Math.round(settings.music * 100)} SFX ${Math.round(settings.sfx * 100)} ${state.pace} ${state.manualServe ? 'TAP' : 'AUTO'}`,
+      `MUS ${Math.round(settings.music * 100)} SFX ${Math.round(settings.sfx * 100)} ${state.pace} ${state.manualServe ? 'TAP' : 'AUTO'}${settings.muted ? ' MUTE' : ''}`,
     );
+    controls.get('settings.mute')?.setIcon?.(settings.muted ? 'icon/sound_off' : 'icon/sound_on');
   };
 
   const actions: Record<SettingsId, () => void> = {
@@ -223,7 +224,9 @@ export function createSettingsModal(
         y: rect.y,
         iconKey:
           id === 'settings.mute'
-            ? 'icon/sound_on'
+            ? liveAudio.settings.muted
+              ? 'icon/sound_off'
+              : 'icon/sound_on'
             : id === 'settings.save'
               ? 'icon/book_album'
               : id === 'settings.close'
@@ -234,7 +237,11 @@ export function createSettingsModal(
                     ? 'icon/clock'
                     : id === 'settings.serve'
                       ? 'icon/check'
-                      : undefined,
+                      : id === 'settings.musInc' || id === 'settings.sfxInc'
+                        ? 'icon/plus'
+                        : id === 'settings.musDec' || id === 'settings.sfxDec'
+                          ? 'icon/cross'
+                          : undefined,
         zone: 'sheet',
         group: 'settings',
         onClick: actions[id],

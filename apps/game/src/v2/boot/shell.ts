@@ -28,6 +28,13 @@ type V2Hook = {
   drawnText?: (id: string) => string | undefined;
   /** Visibility flag on the actual BitmapText object. */
   drawnVisible?: (id: string) => boolean;
+  /** Settled wallet and report, for HUD double-count regressions. */
+  bridgeWallet?: () => {
+    coins: number;
+    reputation: number;
+    reportCoins: number;
+    reportStars: number;
+  };
 };
 
 const queryInsets = (search: string): Partial<Insets> => {
@@ -146,6 +153,18 @@ export async function bootV2(): Promise<void> {
     bridgeAdvance: bridge ? (ms) => bridge.advance(ms) : undefined,
     drawnText: (id) => drawnText(id),
     drawnVisible: (id) => drawnVisible(id),
+    bridgeWallet: bridge
+      ? () => {
+          const s = bridge.getState();
+          const e = s.save.state.economy;
+          return {
+            coins: e.fishCoins,
+            reputation: e.reputation,
+            reportCoins: (s.lastReport?.revenue ?? 0) + (s.lastReport?.tips ?? 0),
+            reportStars: s.lastReport?.reputationDelta ?? 0,
+          };
+        }
+      : undefined,
   };
   (window as unknown as { __nyanV2: V2Hook }).__nyanV2 = hook;
 

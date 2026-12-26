@@ -36,11 +36,13 @@ export type HudData = {
 export function readHudData(bridge: LiveBridge): HudData {
   const state = bridge.getState();
   const day = state.day;
-  const tally = day?.tally;
+  // After closeDay() the settled economy is already in save.state; adding the
+  // retained day's tally a second time double-counts coins and reputation.
+  const unbanked = state.phase === 'service' ? day?.tally : undefined;
   return {
     day: state.save.state.clock.day,
-    coins: state.save.state.economy.fishCoins + (tally?.coins ?? 0) + (tally?.tips ?? 0),
-    reputation: state.save.state.economy.reputation + (tally?.repMilli ?? 0) / 1000,
+    coins: state.save.state.economy.fishCoins + (unbanked?.coins ?? 0) + (unbanked?.tips ?? 0),
+    reputation: state.save.state.economy.reputation + (unbanked?.repMilli ?? 0) / 1000,
     tick: day?.tick ?? 0,
     heatPct: day ? (day.feverTicks > 0 ? 100 : Math.floor(day.flowTenths / 10)) : 0,
     hasDay: !!day,

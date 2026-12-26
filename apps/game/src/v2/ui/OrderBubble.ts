@@ -2,7 +2,6 @@
 import type Phaser from 'phaser';
 import type { Rect, ViewportModel } from '../boot/viewport';
 import { createBubble } from './kit/bubble';
-import { worldToStageUi } from './UiScene';
 import type { LiveBridge } from '../meta/liveBridge';
 
 type CatVisit = ReturnType<LiveBridge['getState']>['day'] extends infer D
@@ -24,6 +23,7 @@ export function orderText(cat: CatVisit, yawnTicks: number): string {
 }
 
 export type OrderBubbleHandle = {
+  /** `anchor` is already in UI px (the cat zone centre); no re-projection. */
   sync(anchor: { x: number; y: number } | null, text: string, visible: boolean): void;
   destroy(): void;
 };
@@ -34,25 +34,22 @@ export function createOrderBubble(scene: Phaser.Scene, id: string): OrderBubbleH
   return {
     sync(anchor, text, visible) {
       const vp = scene.registry.get('v2Viewport') as ViewportModel | undefined;
-      const cam = scene.registry.get('v2WorldCamera') as
-        { zoom: number; scrollX: number; scrollY: number } | undefined;
-      if (!anchor || !vp || !cam || !visible) {
+      if (!anchor || !vp || !visible) {
         bubble.setVisible(false);
         return;
       }
-      const ui = worldToStageUi({ x: anchor.x, y: anchor.y - 48 }, cam, {
-        stage: vp.stage,
-        uiZoom: vp.uiZoom,
-      });
       const stageUi: Rect = {
         x: vp.stage.x / vp.uiZoom,
         y: vp.stage.y / vp.uiZoom,
         w: vp.stage.w / vp.uiZoom,
         h: vp.stage.h / vp.uiZoom,
       };
+      // Zone centre is at (15,15) inside a 30x30 hit target. Place the 36px
+      // bubble above it with an 18px horizontal inset so it never overlaps
+      // the preceding label on narrow phone layouts.
       const at = {
-        x: Math.min(Math.max(ui.x, stageUi.x), stageUi.x + stageUi.w - 36),
-        y: Math.min(Math.max(ui.y, stageUi.y), stageUi.y + stageUi.h - 36),
+        x: Math.min(Math.max(anchor.x - 18, stageUi.x + 2), stageUi.x + stageUi.w - 36),
+        y: Math.min(Math.max(anchor.y - 46, stageUi.y), stageUi.y + stageUi.h - 36),
       };
       if (text !== current) {
         current = text;

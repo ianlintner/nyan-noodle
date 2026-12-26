@@ -6,9 +6,12 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { REFERENCE_VIEWPORTS } from './viewports';
+import { colourCount, decodePixels } from './pngPixels';
 
 const BASE = process.env.E2E_BASE_PATH ?? '/';
-const SHOTS = process.env.NN_FIX_SHOT_DIR ?? path.resolve('test-results/nn-fix-shots');
+const SHOTS =
+  process.env.NN_FIX_SHOT_DIR ??
+  path.join('/home/lane/lab/artifacts/nyan-noodle-nn-fix', 'screenshots-review-fix');
 type Ref = (typeof REFERENCE_VIEWPORTS)[number];
 type Phase = 'title' | 'morning' | 'service' | 'counter' | 'closing';
 type Rect = { x: number; y: number; w: number; h: number };
@@ -69,9 +72,43 @@ async function closeDay(page: Page): Promise<void> {
 async function shot(page: Page, ref: Ref, phase: Phase): Promise<string> {
   await fs.mkdir(SHOTS, { recursive: true });
   const file = path.join(SHOTS, `${ref.label}--v2-${phase}.png`);
-  await page.locator('canvas').first().screenshot({ path: file });
+  const buf = await page.locator('canvas').first().screenshot({ path: file });
   expect((await fs.stat(file)).size).toBeGreaterThan(100);
+  // Real pixels, not just a file: every non-report phase must show textured
+  // art mid-scene (a flat block would collapse to one colour).
+  if (phase !== 'closing') {
+    const img = decodePixels(buf);
+    const middle = {
+      x: Math.floor(img.width * 0.32),
+      y: Math.floor(img.height * 0.32),
+      w: Math.floor(img.width * 0.3),
+      h: Math.floor(img.height * 0.3),
+    };
+    expect(colourCount(img, middle), `${ref.label} ${phase} painted scene`).toBeGreaterThan(5);
+  }
   return file;
+}
+
+/** Portrait title: the dock strip above Play must not be blank. */
+async function paintedDockStrip(page: Page, ref: Ref): Promise<void> {
+  const play = await page.evaluate(() => {
+    const h = window as unknown as Hooks;
+    return (
+      h
+        .__nyanUi!.snapshot()
+        .targets.find((t) => t.id === 'title.play' || t.id === 'closing.nextDay')?.cssRect ?? null
+    );
+  });
+  expect(play, 'play button present').not.toBeNull();
+  const img = decodePixels(await page.locator('canvas').first().screenshot());
+  const s = ref.deviceScaleFactor;
+  const band = {
+    x: Math.floor((play!.x - 40) * s),
+    y: Math.floor((play!.y - 72) * s),
+    w: Math.floor(120 * s),
+    h: Math.floor(56 * s),
+  };
+  expect(colourCount(img, band), `${ref.label} dock strip above Play`).toBeGreaterThan(2);
 }
 
 test.describe('NN-FIX visual evidence', () => {
@@ -97,6 +134,7 @@ test.describe('NN-FIX visual evidence', () => {
       );
       try {
         const files = [await shot(page, ref, 'title')];
+        if (ref.viewport.height > ref.viewport.width) await paintedDockStrip(page, ref);
         await tap(page, 'title.play');
         await waitPhase(page, 'morning');
         files.push(await shot(page, ref, 'morning'));
