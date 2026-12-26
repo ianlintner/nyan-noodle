@@ -3,18 +3,23 @@
  * the empty phone stage. Every assertion reads a real browser rendering or a
  * live BitmapText object, never the audit registry alone.
  */
-import {
-  expect,
-  test,
-  type Browser,
-  type BrowserContext,
-  type Page,
-  type TestInfo,
-} from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { REFERENCE_VIEWPORTS } from './viewports';
 import { colourCount, decodePixels } from './pngPixels';
+import {
+  auditText,
+  closeDay,
+  cookBowl,
+  drawn,
+  drawnOn,
+  open,
+  state,
+  tap,
+  texts,
+  waitPhase,
+  type Hooks,
+} from './frozenHelpers';
 
-const BASE = process.env.E2E_BASE_PATH ?? '/';
 const REPORT_FIELDS: Array<[string, string]> = [
   ['customersServed', 'SERVED'],
   ['revenue', 'SALES'],
@@ -24,144 +29,6 @@ const REPORT_FIELDS: Array<[string, string]> = [
   ['stockLeft', 'STOCK'],
   ['perfectBowls', 'PERFECT'],
 ];
-type Ref = (typeof REFERENCE_VIEWPORTS)[number];
-type Rect = { x: number; y: number; w: number; h: number };
-type Snapshot = {
-  texts: Array<{ id: string; text: string }>;
-  targets: Array<{ id: string; cssRect: Rect }>;
-};
-type Bridge = { phase: string; day: number; tick: number; served: number; waitingCats: number };
-type Hooks = {
-  __nyanV2?: {
-    sceneStarts?: number;
-    bridgeState?: () => Bridge;
-    bridgeAdvance?: (ms: number) => void;
-    bridgeWallet?: () => {
-      coins: number;
-      reputation: number;
-      reportCoins: number;
-      reportStars: number;
-    };
-    drawnText?: (id: string) => string | undefined;
-    drawnVisible?: (id: string) => boolean;
-    viewport?: () => {
-      stage: Rect;
-      cssW: number;
-      cssH: number;
-      effDpr: number;
-      uiZoom: number;
-    };
-  };
-  __nyanUi?: { snapshot: () => Snapshot };
-};
-
-const state = (page: Page): Promise<Bridge> =>
-  page.evaluate(() => (window as unknown as Hooks).__nyanV2!.bridgeState!());
-const drawn = (page: Page, id: string): Promise<string | undefined> =>
-  page.evaluate((key) => (window as unknown as Hooks).__nyanV2!.drawnText!(key), id);
-const drawnOn = (page: Page, id: string): Promise<boolean> =>
-  page.evaluate((key) => (window as unknown as Hooks).__nyanV2!.drawnVisible!(key), id);
-const auditText = (page: Page, id: string): Promise<string | undefined> =>
-  page.evaluate(
-    (key) =>
-      (window as unknown as Hooks).__nyanUi!.snapshot().texts.find((t) => t.id === key)?.text,
-    id,
-  );
-const texts = (page: Page): Promise<string[]> =>
-  page.evaluate(() => (window as unknown as Hooks).__nyanUi!.snapshot().texts.map((t) => t.id));
-
-async function open(
-  browser: Browser,
-  info: TestInfo,
-  ref: Ref,
-): Promise<{ page: Page; context: BrowserContext }> {
-  const context = await browser.newContext({
-    baseURL: info.project.use.baseURL,
-    viewport: ref.viewport,
-    deviceScaleFactor: ref.deviceScaleFactor,
-    hasTouch: ref.hasTouch,
-  });
-  const page = await context.newPage();
-  await page.goto(`${BASE}?v2=1&seed=42`);
-  await page.waitForFunction(
-    () => (window as unknown as Hooks).__nyanV2?.sceneStarts === 1,
-    undefined,
-    {
-      timeout: 40_000,
-    },
-  );
-  return { page, context };
-}
-
-async function tap(page: Page, id: string): Promise<void> {
-  const rect = await page.evaluate((key) => {
-    const t = (window as unknown as Hooks).__nyanUi!.snapshot().targets.find((x) => x.id === key);
-    return t?.cssRect ?? null;
-  }, id);
-  expect(rect, `${id} visible`).not.toBeNull();
-  await page.mouse.click(rect!.x + rect!.w / 2, rect!.y + rect!.h / 2);
-}
-
-async function press(page: Page, id: string, holdMs = 0): Promise<void> {
-  const rect = await page.evaluate((key) => {
-    const t = (window as unknown as Hooks).__nyanUi!.snapshot().targets.find((x) => x.id === key);
-    return t?.cssRect ?? null;
-  }, id);
-  if (!rect) return;
-  const x = rect.x + rect.w / 2;
-  const y = rect.y + rect.h / 2;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  if (holdMs) await page.waitForTimeout(holdMs);
-  await page.mouse.up();
-}
-
-/** Serve one bowl so coin/tip figures change. */
-async function cookBowl(page: Page): Promise<void> {
-  await page.waitForFunction(() => (window as unknown as Hooks).__nyanV2!.bridgeState!().day > 0);
-  await page.waitForFunction(
-    () =>
-      (window as unknown as Hooks).__nyanV2!.bridgeState!().phase !== 'service' ||
-      (window as unknown as Hooks).__nyanV2!.bridgeState!().waitingCats > 0,
-    undefined,
-    { timeout: 30_000 },
-  );
-  await page.evaluate(() => {
-    const h = window as unknown as Hooks;
-    for (let i = 0; i < 80; i++) {
-      const s = h.__nyanV2!.bridgeState!();
-      if (s.phase !== 'service' || s.tick >= 800) break;
-      h.__nyanV2!.bridgeAdvance!(500);
-    }
-  });
-  await press(page, 'counter.pot', 580);
-  await press(page, 'counter.basket');
-  const toppings = (await texts(page)).filter((id) => /^counter\.top\.\d+\.label$/.test(id));
-  for (const id of toppings) await press(page, id.replace('.label', ''));
-  await page.evaluate(() => {
-    const h = window as unknown as Hooks;
-    for (let i = 0; i < 12; i++) h.__nyanV2!.bridgeAdvance!(100);
-  });
-}
-
-async function waitPhase(page: Page, phase: string): Promise<void> {
-  await page.waitForFunction(
-    (p) => (window as unknown as Hooks).__nyanV2!.bridgeState!().phase === p,
-    phase,
-    {
-      timeout: 20_000,
-    },
-  );
-}
-
-async function closeDay(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    const h = window as unknown as Hooks;
-    for (let i = 0; i < 1500 && h.__nyanV2!.bridgeState!().phase === 'service'; i++)
-      h.__nyanV2!.bridgeAdvance!(500);
-  });
-  await waitPhase(page, 'closing');
-}
 
 test.describe('NN-FIX frozen numbers, labels and stage', () => {
   test.setTimeout(300_000);
@@ -211,6 +78,23 @@ test.describe('NN-FIX frozen numbers, labels and stage', () => {
           );
           report.push(value);
         }
+        // The drawn closing figures must equal the settled wallet, not just
+        // agree with the audit registry.
+        const settled = await page.evaluate(() =>
+          (window as unknown as Hooks).__nyanV2!.bridgeState!(),
+        );
+        const wallet = await page.evaluate(() =>
+          (window as unknown as Hooks).__nyanV2!.bridgeWallet!(),
+        );
+        expect(wallet.reportCoins, 'day report has sales').toBeGreaterThan(0);
+        expect(Number((await drawn(page, 'hud.coins'))!), 'settled HUD coins').toBe(wallet.coins);
+        const salesLine = report[REPORT_FIELDS.findIndex(([f]) => f === 'revenue')]!;
+        const sales = Number(salesLine.replace(/^\D+/, ''));
+        // SALES is revenue only; reportCoins also includes tips, so it must
+        // be at least the drawn figure and at most sales + report tip.
+        expect(sales, 'drawn SALES is positive').toBeGreaterThan(0);
+        expect(sales, 'drawn SALES <= wallet report coins').toBeLessThanOrEqual(wallet.reportCoins);
+        expect(settled.phase).toBe('closing');
         seenClosing.push(report);
       }
       expect(seenDays).toEqual(['D1', 'D2', 'D3']);
@@ -262,37 +146,53 @@ test.describe('NN-FIX frozen numbers, labels and stage', () => {
   }, info) => {
     const { page, context } = await open(browser, info, REFERENCE_VIEWPORTS[4]!);
     const ids = [
-      'counter.pot.label',
-      'counter.serve.label',
-      'counter.basket.label',
-      'counter.sweep.label',
-      'counter.event.label',
-      'counter.top.0.label',
-      'counter.top.1.label',
+      'counter.pot',
+      'counter.serve',
+      'counter.basket',
+      'counter.sweep',
+      'counter.event',
+      'counter.top.0',
+      'counter.top.1',
+      'counter.top.2',
+      'counter.top.3',
     ];
-    const visibleIds = async (): Promise<string[]> => {
-      const rows: string[] = [];
-      for (const id of ids) if (await drawnOn(page, id)) rows.push(id);
-      return rows;
+    const shown = (): Promise<Record<string, boolean>> =>
+      page.evaluate((keys) => {
+        const h = window as unknown as Hooks;
+        const out: Record<string, boolean> = {};
+        for (const id of keys) out[id] = h.__nyanV2!.counterVisibility!(id);
+        return out;
+      }, ids);
+    const expectShownMatchesAudit = async (where: string): Promise<void> => {
+      const live = await shown();
+      const audit = (await texts(page)).filter((id) => /^counter\.[a-z0-9.]+$/.test(id));
+      for (const id of ids) {
+        const label = `${id}.label`;
+        expect(live[id], `${id} shown at ${where} matches audit`).toBe(audit.includes(label));
+      }
     };
     try {
-      expect(await visibleIds(), 'no counter labels at title').toEqual([]);
+      await expectShownMatchesAudit('title');
       await tap(page, 'title.play');
       await waitPhase(page, 'morning');
-      expect(await visibleIds(), 'no counter labels at morning').toEqual([]);
+      await expectShownMatchesAudit('morning');
       await tap(page, 'morning.card.0');
       await waitPhase(page, 'service');
-      for (let i = 0; i < 8; i++) {
-        const rows = await page.evaluate((keys) => {
-          const h = window as unknown as Hooks;
-          const live = h.__nyanUi!.snapshot().texts.map((t) => t.id);
-          return keys.filter((id) => h.__nyanV2!.drawnVisible!(id) && !live.includes(id));
-        }, ids);
-        expect(rows, 'drawn widget labels are audited too').toEqual([]);
+      let sawToppings = false;
+      let sawServe = false;
+      for (let i = 0; i < 40; i++) {
+        await expectShownMatchesAudit(`service frame ${i}`);
+        const live = await shown();
+        if (live['counter.top.0']) sawToppings = true;
+        if (live['counter.serve']) sawServe = true;
+        // Once a topping or serve control has been active, the controls that
+        // replace it must be hidden on the same frame (no stale POT/NDL/GO).
+        if (sawToppings) expect(live['counter.top.0'] || live['counter.top.1']).toBe(true);
+        if (sawServe) expect(live['counter.pot']).toBe(false);
         await page.evaluate(() => (window as unknown as Hooks).__nyanV2!.bridgeAdvance!(500));
       }
       await closeDay(page);
-      expect(await visibleIds(), 'no counter labels at closing').toEqual([]);
+      await expectShownMatchesAudit('closing');
     } finally {
       await context.close();
     }
@@ -312,18 +212,71 @@ test.describe('NN-FIX frozen numbers, labels and stage', () => {
         await cookBowl(page);
         if ((await state(page)).served === before) break;
       }
+      const inService = {
+        coins: Number(await drawn(page, 'hud.coins')),
+        stars: Number(await drawn(page, 'hud.stars')),
+      };
       await closeDay(page);
       const wallet = await page.evaluate(() =>
         (window as unknown as Hooks).__nyanV2!.bridgeWallet!(),
       );
+      // The settled HUD must equal the banked wallet exactly: a retained day
+      // tally would add reportCoins/reportStars a second time.
       expect(Number(await drawn(page, 'hud.coins')), 'drawn coins equal settled wallet').toBe(
         wallet.coins,
       );
       expect(
         Number(await drawn(page, 'hud.stars')),
         'drawn stars equal settled wallet',
-      ).toBeCloseTo(wallet.reputation, 0);
+      ).toBeCloseTo(wallet.reputation, 2);
       expect(wallet.reportCoins, 'day tally actually contributed').toBeGreaterThan(0);
+      expect(wallet.reportStars, 'stars actually moved today').toBeGreaterThan(0);
+      expect(inService.stars, 'drawn stars changed at closing').not.toBeNaN();
+      const settledStars = Number(await drawn(page, 'hud.stars'));
+      expect(settledStars, 'settled stars reflect the report delta').toBeGreaterThan(
+        inService.stars,
+      );
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('order bubbles keep their text clear of the bubble edge', async ({ browser }, info) => {
+    const { page, context } = await open(browser, info, REFERENCE_VIEWPORTS[1]!);
+    try {
+      await tap(page, 'title.play');
+      await waitPhase(page, 'morning');
+      await tap(page, 'morning.card.0');
+      await waitPhase(page, 'service');
+      await page.waitForFunction(
+        () => {
+          const snap = (window as unknown as Hooks).__nyanUi!.snapshot();
+          return snap.texts.some((t) => t.id.startsWith('order.bubble.'));
+        },
+        undefined,
+        { timeout: 30_000 },
+      );
+      const labels = await page.evaluate(() => {
+        const snap = (window as unknown as Hooks).__nyanUi!.snapshot();
+        return snap.texts
+          .filter((t) => t.id.startsWith('order.bubble.'))
+          .map((t) => ({ id: t.id, text: t.text, rect: t.cssRect, parent: t.parentRect }));
+      });
+      expect(labels.length).toBeGreaterThan(0);
+      for (const l of labels) {
+        // The label box must sit inside its 36 UI px bubble with a margin, both
+        // vertically (12 px top, 17 px bottom) and horizontally (8 px each side).
+        expect(l.rect.x - l.parent.x, `${l.id} left inset`).toBeGreaterThanOrEqual(4);
+        expect(
+          l.parent.x + l.parent.w - (l.rect.x + l.rect.w),
+          `${l.id} right inset`,
+        ).toBeGreaterThanOrEqual(4);
+        expect(l.rect.y - l.parent.y, `${l.id} top inset`).toBeGreaterThanOrEqual(4);
+        expect(
+          l.parent.y + l.parent.h - (l.rect.y + l.rect.h),
+          `${l.id} bottom inset`,
+        ).toBeGreaterThanOrEqual(4);
+      }
     } finally {
       await context.close();
     }

@@ -35,6 +35,8 @@ type V2Hook = {
     reportCoins: number;
     reportStars: number;
   };
+  /** Drawn visibility of the counter widgets, for layout-change assertions. */
+  counterVisibility?: (id: string) => boolean;
 };
 
 const queryInsets = (search: string): Partial<Insets> => {

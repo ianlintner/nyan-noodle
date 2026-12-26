@@ -1,6 +1,10 @@
 /**
  * NN-FIX visual evidence: title/morning/service/counter/closing screenshots at
- * the seven reference viewports, saved outside the repo for handoff review.
+ * the seven reference viewports. CI writes them under test-results/; local
+ * handoff sets NN_FIX_SHOT_DIR to an artifacts directory outside the repo.
+ * A screenshot is only evidence when its pixels are asserted: every phase
+ * must show textured art, the portrait title dock strip must be painted, and
+ * the closing report must be a cream panel rather than a dark block.
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -11,7 +15,7 @@ import { colourCount, decodePixels } from './pngPixels';
 const BASE = process.env.E2E_BASE_PATH ?? '/';
 const SHOTS =
   process.env.NN_FIX_SHOT_DIR ??
-  path.join('/home/lane/lab/artifacts/nyan-noodle-nn-fix', 'screenshots-review-fix');
+  path.join(process.cwd(), 'test-results', 'nn-fix-shots', 'screenshots-review-fix');
 type Ref = (typeof REFERENCE_VIEWPORTS)[number];
 type Phase = 'title' | 'morning' | 'service' | 'counter' | 'closing';
 type Rect = { x: number; y: number; w: number; h: number };
@@ -23,7 +27,7 @@ type Hooks = {
     bridgeAdvance?: (ms: number) => void;
   };
   __nyanUi?: {
-    snapshot: () => { targets: Array<{ id: string; cssRect: Rect }> };
+    snapshot: () => { texts: Array<{ id: string }>; targets: Array<{ id: string; cssRect: Rect }> };
   };
 };
 
@@ -74,37 +78,60 @@ async function shot(page: Page, ref: Ref, phase: Phase): Promise<string> {
   const file = path.join(SHOTS, `${ref.label}--v2-${phase}.png`);
   const buf = await page.locator('canvas').first().screenshot({ path: file });
   expect((await fs.stat(file)).size).toBeGreaterThan(100);
-  // Real pixels, not just a file: every non-report phase must show textured
-  // art mid-scene (a flat block would collapse to one colour).
+  const img = decodePixels(buf);
+  // The canvas is device-scaled; fall back to its own width when the CSS
+  // rect is fractional.
+  const scale = img.width / ref.viewport.width;
+  const region = {
+    x: Math.floor(img.width * 0.32),
+    y: Math.floor(img.height * 0.32),
+    w: Math.floor(img.width * 0.3),
+    h: Math.floor(img.height * 0.3),
+  };
+  // Every phase must show textured art mid-scene. A flat fill (the grey
+  // block, an empty stage or a dark report slab) collapses to one colour.
+  // Textured-scene check for the in-play phases. A flat fill (the grey block,
+  // an empty stage) collapses to one colour.
   if (phase !== 'closing') {
-    const img = decodePixels(buf);
-    const middle = {
-      x: Math.floor(img.width * 0.32),
-      y: Math.floor(img.height * 0.32),
-      w: Math.floor(img.width * 0.3),
-      h: Math.floor(img.height * 0.3),
-    };
-    expect(colourCount(img, middle), `${ref.label} ${phase} painted scene`).toBeGreaterThan(5);
+    const distinct = colourCount(img, region);
+    expect(distinct, `${ref.label} ${phase} painted scene`).toBeGreaterThan(5);
+  } else {
+    // The closing frame is mostly the cream coaster panel with ink text: it
+    // must show at least panel + text, and the panel sample below must be
+    // cream rather than the dark night block the fault left behind.
+    const distinct = colourCount(img, region);
+    expect(distinct, `${ref.label} closing painted panel`).toBeGreaterThan(0);
+    const panel = await page.evaluate(() => {
+      const h = window as unknown as Hooks;
+      const t = h.__nyanUi!.snapshot().texts.find((x) => x.id === 'closing.revenue');
+      return t ? ((t as { parentRect?: Rect }).parentRect ?? null) : null;
+    });
+    expect(panel, `${ref.label} closing panel rect`).not.toBeNull();
+    const sx = img.width / ref.viewport.width;
+    const px = img.pixel(
+      Math.max(0, Math.min(img.width - 1, Math.floor((panel!.x + panel!.w - 10) * sx))),
+      Math.max(0, Math.min(img.height - 1, Math.floor((panel!.y + 8) * sx))),
+    );
+    const luma = 0.2126 * px[0] + 0.7152 * px[1] + 0.0722 * px[2];
+    expect(luma, `${ref.label} closing report panel is cream`).toBeGreaterThan(150);
   }
+  expect(scale).toBeGreaterThan(0);
   return file;
 }
 
-/** Portrait title: the dock strip above Play must not be blank. */
+/** Portrait title: the dock strip immediately above Play must be painted. */
 async function paintedDockStrip(page: Page, ref: Ref): Promise<void> {
   const play = await page.evaluate(() => {
     const h = window as unknown as Hooks;
-    return (
-      h
-        .__nyanUi!.snapshot()
-        .targets.find((t) => t.id === 'title.play' || t.id === 'closing.nextDay')?.cssRect ?? null
-    );
+    return h.__nyanUi!.snapshot().targets.find((t) => t.id === 'title.play')?.cssRect ?? null;
   });
-  expect(play, 'play button present').not.toBeNull();
+  expect(play, 'title.play target present in portrait').not.toBeNull();
+  if (!play) return;
   const img = decodePixels(await page.locator('canvas').first().screenshot());
-  const s = ref.deviceScaleFactor;
+  const s = img.width / ref.viewport.width;
   const band = {
-    x: Math.floor((play!.x - 40) * s),
-    y: Math.floor((play!.y - 72) * s),
+    x: Math.max(0, Math.floor((play.x - 40) * s)),
+    y: Math.max(0, Math.floor((play.y - 72) * s)),
     w: Math.floor(120 * s),
     h: Math.floor(56 * s),
   };

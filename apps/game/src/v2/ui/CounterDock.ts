@@ -83,6 +83,8 @@ export type CounterDockHandle = {
   sync(opts: CounterLayoutOpts, day: LiveDay | null): void;
   setVisible(v: boolean): void;
   onViewportChange(dock: Rect): void;
+  /** Drawn + hit-target visibility of one widget id (debug hook for e2e). */
+  isShown(id: string): boolean;
   destroy(): void;
 };
 
@@ -364,6 +366,10 @@ export function createCounterDock(
       Object.assign(dock, next);
       art.setPosition(dock.x, dock.y);
       paintArt(dock);
+    },
+    isShown(id) {
+      const widget = widgets.get(id as CounterSlotId);
+      return !!widget && visible && activeIds.has(id as CounterSlotId);
     },
     destroy() {
       art.destroy();
