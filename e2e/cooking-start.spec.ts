@@ -9,16 +9,22 @@ interface Kitchen {
   stage(): string;
   broth(): { samples: number; inBand: number; heat: number };
   noodleSweep(): number;
+  setNoodleSweep(sweep: number): void;
   qualities(): (number | null)[];
   required(): string[];
   tickets(): { doneness: 'soft' | 'firm' | 'default' }[];
   ticketScreen(i: number): { x: number; y: number };
-  stageArt(): { stage: { text: string }; hint: { text: string } };
+  stageArt(): { stage: { text: string }; hint: { text: string }; status: { text: string } };
 }
 type W = {
   __nyan?: { registry: { get(k: string): unknown } };
   __nyanService?: Kitchen;
-  __nyanTouch?: { screen(name: string): { x: number; y: number } };
+  __nyanTouch?: {
+    screen(name: string): { x: number; y: number };
+    stage(): string;
+    pressed(): boolean;
+  };
+  __nyanCoach?: { snapshot(): { text: string | null } };
 };
 
 async function openKitchen(page: Page): Promise<void> {
@@ -103,6 +109,28 @@ test('tapping the heat in pulses cannot stop the noodles while they are raw', as
   await expect.poll(() => stage(page)).toBe('toppings');
 });
 
+async function aimAndStopNoodles(page: Page): Promise<void> {
+  const doneness = await page.evaluate(
+    () => (window as unknown as W).__nyanService!.tickets()[0]!.doneness,
+  );
+  const target = { soft: 0.55, firm: 0.7, default: 0.62 }[doneness];
+  await page.waitForFunction(
+    (t) => Math.abs((window as unknown as W).__nyanService!.noodleSweep() - t) < 0.02,
+    target,
+    { polling: 'raf' },
+  );
+  await page.keyboard.press('Space', { delay: 60 });
+  await expect.poll(() => stage(page)).toBe('toppings');
+}
+
+/** Apply every required topping with real keys, then serve. */
+async function finishByKeyboard(page: Page): Promise<void> {
+  const n = await page.evaluate(() => (window as unknown as W).__nyanService!.required().length);
+  for (let i = 0; i < n; i++) await page.keyboard.press(String(i + 1), { delay: 30 });
+  await expect.poll(() => stage(page)).toBe('serve');
+  await page.keyboard.press('Space', { delay: 60 });
+}
+
 test.describe('phones', () => {
   test.use({ hasTouch: true, isMobile: true });
   for (const size of [
@@ -137,11 +165,25 @@ test.describe('phones', () => {
       await page.waitForTimeout(150);
       await hold(false);
       await expect.poll(() => stage(page)).toBe('noodles');
+      // A leftover tap from the broth must not stop raw noodles, and the button
+      // must not stay painted as pressed after the finger lifts.
+      // Freeze the noodle arm near zero so the ignored STOP is deterministic.
+      await page.evaluate(() => (window as unknown as W).__nyanService!.setNoodleSweep(0.01));
+      await hold(true);
+      await hold(false);
+      expect(await stage(page)).toBe('noodles');
+      await expect
+        .poll(() => page.evaluate(() => (window as unknown as W).__nyanTouch!.pressed()))
+        .toBe(false);
       await noKeys('noodles');
       expect(await words(page)).toContain('STOP');
+      const doneness = await page.evaluate(
+        () => (window as unknown as W).__nyanService!.tickets()[0]!.doneness,
+      );
+      const target = { soft: 0.55, firm: 0.7, default: 0.62 }[doneness];
       await page.waitForFunction(
-        () => (window as unknown as W).__nyanService!.noodleSweep() > 0.5,
-        undefined,
+        (t) => Math.abs((window as unknown as W).__nyanService!.noodleSweep() - t) < 0.02,
+        target,
         { polling: 'raf' },
       );
       await hold(true);
@@ -161,8 +203,60 @@ test.describe('phones', () => {
       const serve = await button('action');
       await page.touchscreen.tap(serve.x, serve.y);
       await expect
-        .poll(() => page.evaluate(() => (window as unknown as W).__nyanService!.qualities()[0]))
-        .toBeGreaterThan(0);
+        .poll(() =>
+          page.evaluate(() => (window as unknown as W).__nyanService!.qualities()[0] ?? -1),
+        )
+        .toBeGreaterThanOrEqual(40);
+      const status = await page.evaluate(
+        () => (window as unknown as W).__nyanService!.stageArt().status.text,
+      );
+      expect(status).not.toMatch(/FAILED/);
     });
   }
+});
+
+test('a full keyboard bowl is accepted, not just served', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await openKitchen(page);
+  const spot = await ticket(page, 0);
+  await page.mouse.click(spot.x, spot.y);
+  await page.keyboard.down('Space');
+  await expect.poll(() => stage(page)).toBe('noodles');
+  await page.keyboard.up('Space');
+  await aimAndStopNoodles(page);
+  await finishByKeyboard(page);
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as W).__nyanService!.qualities()[0] ?? -1))
+    .toBeGreaterThanOrEqual(40);
+  const status = await page.evaluate(
+    () => (window as unknown as W).__nyanService!.stageArt().status.text,
+  );
+  expect(status).not.toMatch(/FAILED/);
+});
+
+test('the kitchen help names the touch buttons and the whole cooking flow', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await openKitchen(page);
+  // The help panel is reachable from any scene with "?" even with the coach seen.
+  await page.keyboard.press('Shift+Slash');
+  const text = await page.evaluate(
+    () => (window as unknown as W).__nyanCoach!.snapshot().text ?? '',
+  );
+  expect(text).toContain('HOLD');
+  expect(text).toContain('STOP');
+  expect(text).toContain('SERVE');
+  expect(text).not.toMatch(/HEAT|SPACE/);
+});
+
+test('rotating an active bowl rewords both the stage and the footer', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await openKitchen(page);
+  const spot = await ticket(page, 0);
+  await page.mouse.click(spot.x, spot.y);
+  expect(await words(page)).toMatch(/hold SPACE/);
+  await page.setViewportSize({ width: 390, height: 664 });
+  await expect.poll(() => words(page)).toMatch(/HOLD button/);
+  expect(await words(page)).not.toMatch(/SPACE|press/i);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect.poll(() => words(page)).toMatch(/hold SPACE/);
 });

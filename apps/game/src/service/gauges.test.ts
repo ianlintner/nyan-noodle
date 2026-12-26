@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CookGauges, NOODLE_ARM_SWEEP } from './gauges';
+import { CookGauges, frameElapsedMs, NOODLE_ARM_SWEEP } from './gauges';
 
 /** Heat samples taken over one second of holding, on a display running at `fps`. */
 function samplesInOneSecond(fps: number): number {
@@ -52,6 +52,76 @@ describe('broth hold', () => {
     let samples = 0;
     gauges.heatFor(100, true, 0, () => ++samples < 2);
     expect(samples).toBe(2);
+  });
+});
+
+/**
+ * Phaser 4 smooths `Scene.update`'s delta over the last ten frames: a 2500 ms
+ * reading pause is spread over the following frames instead of arriving at once.
+ * `TimeStep.rawDelta` is the unsmoothed elapsed time for the same frame.
+ */
+function smoothedFrames(fps: number, pauseMs: number): number[] {
+  const frame = 1000 / fps;
+  const history = Array(10).fill(frame) as number[];
+  let idx = 0;
+  const raw = [frame, pauseMs, ...Array(fps).fill(frame)];
+  return raw.map((delta) => {
+    history[idx] = delta;
+    idx = (idx + 1) % history.length;
+    return history.reduce((a, b) => a + b, 0) / history.length;
+  });
+}
+
+describe('Phaser-to-scene timing boundary', () => {
+  it('keeps the hold wall-clock length on every refresh rate after a reading pause', () => {
+    const counts: number[] = [];
+    for (const fps of [30, 60, 120]) {
+      const gauges = new CookGauges();
+      const smoothed = smoothedFrames(fps, 2500);
+      let samples = 0;
+      for (let i = 0; i < smoothed.length; i++) {
+        const elapsed = frameElapsedMs(i === 1 ? 2500 : 1000 / fps, smoothed[i]!);
+        gauges.heatFor(elapsed, true, 0, () => {
+          samples += 1;
+          return true;
+        });
+      }
+      // One second of wall clock gives ~60 samples plus at most one capped
+      // 100 ms frame for the pause, however long the reading pause lasted.
+      expect(samples, `${fps} fps`).toBeGreaterThanOrEqual(64);
+      expect(samples, `${fps} fps`).toBeLessThanOrEqual(69);
+      counts.push(samples);
+    }
+    expect(Math.max(...counts) - Math.min(...counts)).toBeLessThanOrEqual(2);
+  });
+
+  it('caps a stalled raw frame instead of spreading it into extra samples', () => {
+    const fps = 60;
+    const smoothed = smoothedFrames(fps, 500);
+    const counts: Record<string, number> = {};
+    for (const useRaw of [true, false]) {
+      const gauges = new CookGauges();
+      let samples = 0;
+      for (let i = 0; i < smoothed.length; i++) {
+        const raw = i === 1 ? 500 : 1000 / fps;
+        const elapsed = frameElapsedMs(useRaw ? raw : NaN, smoothed[i]!);
+        gauges.heatFor(elapsed, true, 0, () => {
+          samples += 1;
+          return true;
+        });
+      }
+      counts[useRaw ? 'raw' : 'smoothed'] = samples;
+    }
+    // The 500 ms stall is capped to 100 ms by heatFor: six samples in that frame,
+    // not the extra ones the smoothed average spreads into the following frames.
+    expect(counts.raw).toBeLessThanOrEqual(67);
+    expect(counts.smoothed!).toBeGreaterThan(counts.raw!);
+  });
+
+  it('falls back to the scene delta when a loop has no raw elapsed time', () => {
+    expect(frameElapsedMs(16.7, 33)).toBe(16.7);
+    expect(frameElapsedMs(NaN, 33)).toBe(33);
+    expect(frameElapsedMs(-1, 33)).toBe(33);
   });
 });
 

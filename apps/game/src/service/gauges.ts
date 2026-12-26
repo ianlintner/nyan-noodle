@@ -18,6 +18,16 @@ export const NOODLE_ARM_SWEEP = 0.25;
 
 const clamp01 = (n: number): number => Math.max(0, Math.min(1, n));
 
+/**
+ * Elapsed frame time as seen at the Phaser-to-scene boundary. `Scene.update` receives
+ * Phaser's delta-smoothed average, which stretches a 2.5 s reading pause over later
+ * frames (a 30 Hz screen then cooks for nearly two seconds instead of one). The
+ * TimeStep's raw elapsed time is the wall clock the player actually waited.
+ */
+export function frameElapsedMs(rawDelta: number, smoothedDelta: number): number {
+  return Number.isFinite(rawDelta) && rawDelta >= 0 ? rawDelta : smoothedDelta;
+}
+
 export class CookGauges {
   /** Broth needle, 0..1. */
   heat = 0.5;

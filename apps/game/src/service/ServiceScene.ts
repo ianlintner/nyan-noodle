@@ -11,11 +11,11 @@ import { backdrop } from '../meta/ui';
 import { SHOP_SCENE_KEY } from '../shop/ShopScene';
 import { ATLAS_KEY } from '../shop/CatActor';
 import { ATLAS_JSON, ATLAS_PNG } from '../assets';
-import { CookGauges } from './gauges';
+import { CookGauges, frameElapsedMs } from './gauges';
 import { emptyBrothHold, requiredToppings, sampleBroth, toMeasurements } from './measure';
 import { serviceRail, drawServiceRail, type ServiceTicket } from './tickets';
 import { buildServiceHud } from './hud';
-import { hintCopy, stageCopy, usesTouchWords } from './hint';
+import { hintCopy, introCopy, stageCopy, usesTouchWords } from './hint';
 import { KitchenArt } from './toppingSprites';
 import { exposeServiceDebugApi, readStageArt, type ServiceDebugView } from './debugApi';
 import { serviceLayout, stageBar, type ServiceLayout } from './layout';
@@ -142,15 +142,12 @@ export class ServiceScene extends Phaser.Scene {
   private buildUi(): void {
     this.layout = serviceLayout(isPortrait());
     this.touchWords = usesTouchWords(this.layout.portrait);
-    const intro = this.inSession
-      ? `Day ${session.state.clock.day}: cook the first cats'\nbowls by hand, or just\nopen the doors.`
-      : 'Click a ticket on the rail.';
     const hud = buildServiceHud({
       scene: this,
       layout: this.layout,
       inSession: this.inSession,
       todayLines: this.todayLines,
-      intro,
+      intro: introCopy(this.inSession, this.touchWords, () => session.state.clock.day),
       required: this.required,
       onHold: (on) => (this.touchHolding = on),
       onStop: () => this.pressStop(),
@@ -172,15 +169,20 @@ export class ServiceScene extends Phaser.Scene {
 
   /** Rebuild HUD for the new orientation while keeping tickets and cooking progress. */
   private relayout(): void {
-    const hint = this.stageText.text;
     const status = this.statusText.text;
     const statusColor = this.statusText.style.color;
+    // Rebuild every stage prompt in the new wording; keep only a served result.
+    const result =
+      this.activeIdx >= 0 && this.completed.has(this.activeIdx) ? this.stageText.text : null;
     this.touch?.destroy();
     this.kitchenArt.destroy();
     this.uiObjects.forEach((o) => o.destroy());
     this.buildUi();
-    this.hintText.setText(hintCopy(this.touchWords, this.required.length));
-    this.stageText.setText(hint);
+    this.hintText.setText(hintCopy(this.touchWords, this.required.length || 3));
+    this.stageText.setText(
+      result ?? introCopy(this.inSession, this.touchWords, () => session.state.clock.day),
+    );
+    if (!result && this.activeIdx >= 0) this.say(this.stage);
     this.statusText.setText(status).setColor(statusColor);
     this.drawStage();
   }
@@ -253,13 +255,16 @@ export class ServiceScene extends Phaser.Scene {
   // --- per-frame update ----------------------------------------------------
 
   override update(_time: number, deltaMs: number): void {
+    // Phaser gives Scene.update a smoothed delta; rawDelta is the elapsed frame
+    // time, so the broth and noodle timings do not depend on refresh rate.
+    const elapsedMs = frameElapsedMs(this.game.loop.rawDelta, deltaMs);
     this.touch?.update(
       this.stage,
       this.required.length,
       this.activeIdx >= 0 && !this.completed.has(this.activeIdx),
     );
     if (this.activeIdx < 0) return;
-    this.beats += deltaMs / 250;
+    this.beats += elapsedMs / 250;
     const k = this.keys;
     [k.ONE, k.TWO, k.THREE, k.FOUR, k.FIVE, k.SIX].forEach((key, i) => {
       if (Phaser.Input.Keyboard.JustDown(key)) this.addToppingByIndex(i);
@@ -268,9 +273,9 @@ export class ServiceScene extends Phaser.Scene {
       if (this.stage === 'noodles') this.pressStop();
       else if (this.stage === 'serve') this.serve();
     }
-    if (this.stage === 'broth') this.updateBroth(deltaMs);
+    if (this.stage === 'broth') this.updateBroth(elapsedMs);
     else if (this.stage === 'noodles') {
-      this.gauges.sweepFor(deltaMs);
+      this.gauges.sweepFor(elapsedMs);
       this.drawStage();
     }
   }

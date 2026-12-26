@@ -157,9 +157,9 @@ const CONTENT: Record<CoachScene, CoachContent> = {
   kitchen: {
     callout: 'Tap a ticket to start cooking',
     help: [
-      'TOUCH: tap tickets, hold HEAT, tap topping pads',
-      'KEYS: SPACE advance/stop, W heat, 1-6 toppings',
-      'Serve before the customer loses patience.',
+      'TOUCH: ticket, HOLD the heat, STOP the noodles,',
+      'tap 1-6 pads in order, then SERVE.',
+      'Keep the needle green; stop on the green bar.',
     ],
   },
   shop: {

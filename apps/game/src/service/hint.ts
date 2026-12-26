@@ -6,6 +6,13 @@ export function usesTouchWords(portrait: boolean): boolean {
   return portrait || isTouchDevice();
 }
 
+/** The first line shown before a ticket is picked, in the current wording. */
+export function introCopy(inSession: boolean, touch: boolean, day: () => number): string {
+  if (inSession)
+    return `Day ${day()}: cook the first cats'\nbowls by hand, or just\nopen the doors.`;
+  return touch ? 'Tap a ticket on the rail.' : 'Click a ticket on the rail.';
+}
+
 /** The instruction above the gauge for the step the player is on. */
 export function stageCopy(stage: CookStage, touch: boolean, required: number): string {
   switch (stage) {

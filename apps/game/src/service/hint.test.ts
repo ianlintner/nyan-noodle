@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hintCopy, stageCopy } from './hint';
+import { hintCopy, introCopy, stageCopy } from './hint';
 
 const STAGES = ['broth', 'noodles', 'toppings', 'serve'] as const;
 
@@ -32,5 +32,17 @@ describe('kitchen instructions', () => {
         expect(lines.length).toBeLessThanOrEqual(2);
         for (const line of lines) expect(line.length, line).toBeLessThanOrEqual(34);
       }
+  });
+
+  it('name the right action in the pre-ticket message for each input', () => {
+    expect(introCopy(false, true, () => 1)).toContain('Tap');
+    expect(introCopy(false, false, () => 1)).toContain('Click');
+    expect(introCopy(true, false, () => 3)).toContain('Day 3');
+    // Free-play has no session at all; reading the day must not be attempted.
+    expect(
+      introCopy(false, false, () => {
+        throw new Error('no session');
+      }),
+    ).toContain('Click');
   });
 });
