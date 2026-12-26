@@ -25,9 +25,9 @@ export const clampProgress = (p: number): number =>
 export const arcOuterRadius = (radius: number): number => radius + ARC_STROKE / 2;
 
 /**
- * Largest radius (centre-line) whose stroke still fits inside a `size` box.
- * Keeps the day ring inside its 32x28 pill: r=9 in a 22 px box means the
- * stroke spans 8 px..29 px from the pill's top edge (pill is 4..32).
+ * Largest centre-line radius whose 3 px stroke still fits inside a `size` box.
+ * Keeps the day ring inside its 32x28 pill: for a 22 px box r = 8.5, so the
+ * stroke spans 8..27.5 from the pill top (pill is 4..32) and never touches it.
  */
 export const arcFitRadius = (size: number): number => size / 2 - ARC_STROKE / 2 - 1;
 

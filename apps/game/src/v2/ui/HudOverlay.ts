@@ -92,15 +92,14 @@ export function createHudOverlay(scene: Phaser.Scene, onGear: () => void): HudOv
   const coins = putText(scene, 'hud.coins', origin.x + 50, origin.y + 12, '0', chipRect(46, 36));
   const stars = putText(scene, 'hud.stars', origin.x + 88, origin.y + 12, '0.0', chipRect(84, 28));
   // The day pill is 32x28 at (+114, +4). A 22 px ring box centred on the pill
-  // (origin + 119, origin + 7) with a 3 px stroke at r=9 spans 7.5..28.5 from
-  // the pill top: 3.5 px clear of every pill edge, stroke never touches it.
-  const ARC = { dx: 5, dy: 3, size: 22, radius: 9 };
+  // (origin + 119, origin + 7) with a 3 px stroke at r=8.5 spans 8..27.5 from
+  // the pill top: 4 px clear of every pill edge, stroke never touches it.
+  const ARC = { dx: 5, dy: 3, size: 22 };
   const arc = createProgressArc(scene, {
     id: 'hud.dayClock',
     x: origin.x + 114 + ARC.dx,
     y: origin.y + 4 + ARC.dy,
     size: ARC.size,
-    radius: ARC.radius,
   });
   const heat = scene.add.graphics().setPosition(origin.x + 150, origin.y + 7);
   const gear = createToolButton(scene, {
