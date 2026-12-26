@@ -2,8 +2,11 @@
 // Themes are palette-swapped variants of the same silhouette so players can
 // recognise the remodel at a glance. All pixels come from PALETTE_V2.
 import { CanvasV2 } from '../canvas.mjs';
+import { REMODEL_THEME_IDS } from '../manifestA2.mjs';
 
-export const REMODEL_THEMES = ['warm_cedar', 'sakura_teahouse', 'midnight_izakaya', 'golden_hall'];
+// Exact key suffixes are pinned by NN-A2.1; the stylebook's display name for
+// golden_hall is "Golden Lantern Hall".
+export const REMODEL_THEMES = REMODEL_THEME_IDS;
 
 const THEME = {
   warm_cedar: {

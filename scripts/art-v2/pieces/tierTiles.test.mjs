@@ -107,9 +107,14 @@ describe('NN-A2.1 tier architecture tiles', () => {
       // Each colourway's cloth is visibly different.
       expect(isToken(noren, 6, 10, 'ink')).toBe(false);
     }
-    expect(
-      new Set(REMODEL_THEMES.map((t) => hash(byKey.get(`prop/remodel_${t}_noren`)))).size,
-    ).toBe(4);
+    const clothColours = REMODEL_THEMES.map((t) =>
+      pixel(byKey.get(`prop/remodel_${t}_noren`), 6, 10).join(','),
+    );
+    expect(new Set(clothColours).size).toBe(4);
+    expect(clothColours.slice(1)).not.toContain(clothColours[0]); // warm_cedar
+    const sig = (t) =>
+      hash(byKey.get(`prop/remodel_${t}_noren`)) + hash(byKey.get(`tile/remodel_${t}_wall`));
+    expect(new Set(REMODEL_THEMES.map(sig)).size).toBe(4);
   });
 
   it('writes a four-venue seamless tiling proof PNG', () => {

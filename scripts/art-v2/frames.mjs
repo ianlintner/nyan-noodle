@@ -23,13 +23,17 @@ import { lightingFxFrames } from './pieces/lightingFx.mjs';
 import { tierTileFrames } from './pieces/tierTiles.mjs';
 import { remodelSkinFrames } from './pieces/remodelSkins.mjs';
 
-// Built pixel buffers are deterministic; share them across module instances in
-// the same worker so atlas, validation and sheet tests don't redraw every frame.
-const CACHE = Symbol.for('nyan.v2.frames.cache');
+// Built pixel buffers are deterministic, but callers may mutate the frames they
+// receive (tests do). Cache the immutable builder output privately per manifest
+// and hand out a fresh rgba copy on every call. No global symbol: a manifest
+// change is detected by identity, and no other module can reach in and poison
+// the cache.
+let cachedManifest;
+let built;
 /** @returns {{key:string,image:{w:number,h:number,rgba:Uint8Array}}[]} in manifest order. */
 export function buildAllManifestFrames(defs = FRAMES) {
-  let built = globalThis[CACHE];
-  if (!built) {
+  if (!built || cachedManifest !== FRAMES) {
+    cachedManifest = FRAMES;
     built = new Map(
       [
         ...tabbyFrames(),
@@ -55,13 +59,12 @@ export function buildAllManifestFrames(defs = FRAMES) {
         ...remodelSkinFrames(),
       ].map((f) => [f.key, f.image]),
     );
-    globalThis[CACHE] = built;
   }
   return defs.map((def) => {
     const image = built.get(def.key);
     if (!image) throw new Error(`No built frame for ${def.key}`);
     if (image.w !== def.w || image.h !== def.h)
       throw new Error(`Frame ${def.key} is ${image.w}x${image.h}, expected ${def.w}x${def.h}`);
-    return { key: def.key, image };
+    return { key: def.key, image: { w: image.w, h: image.h, rgba: image.rgba.slice() } };
   });
 }

@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { buildAtlases, buildPages, buildFrames, OUT_DIR } from './build.mjs';
 import { FRAMES, CATEGORIES, ANIMATIONS } from './manifest.mjs';
 import { packPage } from './pack-atlas.mjs';
+import { buildAllManifestFrames } from './frames.mjs';
 import { checkProvenance } from './provenance.mjs';
 
 const sha = (buf) => createHash('sha256').update(buf).digest('hex');
@@ -101,6 +102,19 @@ describe('v2 atlas manifest', () => {
 });
 
 describe('v2 atlas build', () => {
+  it('hands every caller independent frame buffers', () => {
+    const first = buildFrames()[0];
+    const before = Buffer.from(first.image.rgba);
+    first.image.rgba[0] ^= 0xff; // a caller may mutate what it receives
+    const next = buildFrames()[0];
+    expect(next.key).toBe(first.key);
+    expect(Buffer.from(next.image.rgba).equals(before)).toBe(true);
+    const custom = buildAllManifestFrames([FRAMES[0], FRAMES[26]]);
+    expect(custom.map((f) => f.key)).toEqual([FRAMES[0].key, FRAMES[26].key]);
+    expect(custom.every((f) => f.image.rgba.length > 0)).toBe(true);
+    expect(globalThis[Symbol.for('nyan.v2.frames.cache')]).toBeUndefined();
+  });
+
   it('declares the six topping overlays without importing sim TypeScript types', () => {
     const toppings = ['chashu', 'egg', 'nori', 'scallion', 'menma', 'corn'];
     for (const id of toppings)

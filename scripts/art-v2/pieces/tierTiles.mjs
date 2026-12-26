@@ -3,8 +3,9 @@
 // share identical edge bands (x=0..1 / x=30..31, y=0..1 / y=30..31) so any
 // variant can be laid beside any other without a visible seam.
 import { CanvasV2 } from '../canvas.mjs';
+import { TIER_IDS } from '../manifestA2.mjs';
 
-export const TIERS = ['stall', 'small_shop', 'ramen_bar', 'grand_hall'];
+export const TIERS = TIER_IDS;
 
 // Deterministic hash noise, no Math.random: texture must be byte-identical.
 function noise(x, y, seed) {
