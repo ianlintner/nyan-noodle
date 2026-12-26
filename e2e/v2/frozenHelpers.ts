@@ -92,6 +92,13 @@ export async function open(
 }
 
 export async function tap(page: Page, id: string): Promise<void> {
+  // The target appears on the frame after the phase flips; under load that can
+  // be a beat after waitPhase returns, so poll instead of sampling once.
+  await page.waitForFunction(
+    (key) => (window as unknown as Hooks).__nyanUi!.snapshot().targets.some((x) => x.id === key),
+    id,
+    { timeout: 20_000 },
+  );
   const rect = await page.evaluate((key) => {
     const t = (window as unknown as Hooks).__nyanUi!.snapshot().targets.find((x) => x.id === key);
     return t?.cssRect ?? null;
