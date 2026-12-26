@@ -23,11 +23,12 @@ import { lightingFxFrames } from './pieces/lightingFx.mjs';
 import { tierTileFrames } from './pieces/tierTiles.mjs';
 import { remodelSkinFrames } from './pieces/remodelSkins.mjs';
 
-// Built pixel buffers are deterministic; cache them so the many atlas,
-// validation and sheet tests in one module instance do not redraw every frame.
-let built;
+// Built pixel buffers are deterministic; share them across module instances in
+// the same worker so atlas, validation and sheet tests don't redraw every frame.
+const CACHE = Symbol.for('nyan.v2.frames.cache');
 /** @returns {{key:string,image:{w:number,h:number,rgba:Uint8Array}}[]} in manifest order. */
 export function buildAllManifestFrames(defs = FRAMES) {
+  let built = globalThis[CACHE];
   if (!built) {
     built = new Map(
       [
@@ -54,6 +55,7 @@ export function buildAllManifestFrames(defs = FRAMES) {
         ...remodelSkinFrames(),
       ].map((f) => [f.key, f.image]),
     );
+    globalThis[CACHE] = built;
   }
   return defs.map((def) => {
     const image = built.get(def.key);
