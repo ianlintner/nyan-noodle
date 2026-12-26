@@ -27,11 +27,13 @@ describe('v2 atlas manifest', () => {
   it('lists exactly the shared table with animation counts', () => {
     expect(ANIMATIONS).toEqual({ idle: 4, walk: 6, sit: 3, slurp: 6, happy: 4, sleepy: 4 });
     // NN-A2.1 adds 52 frames to the merged NN-FIX baseline of 224, so 276.
+    // The ticket's 4ec9e6a snapshot predates merged #61 (which added an icon
+    // frame); merged code wins, so the frozen prefix covers 224 frames.
     expect(FRAMES).toHaveLength(224 + 52);
     expect(FRAMES).toHaveLength(276);
     expect(new Set(FRAMES.map((f) => f.key)).size).toBe(FRAMES.length);
     // Frozen NN-A0/NN-A1 prefix: exact metadata and restored source pixels
-    // recorded from the merged 4ec9e6a baseline before A2 frames were added.
+    // recorded from the merged 5e32622 baseline before A2 frames were added.
     const meta = FRAMES.slice(0, 224).map((f) => [f.key, f.category, f.w, f.h, f.pivot]);
     expect(sha(JSON.stringify(meta))).toBe(
       '25a4dadecaa106c298777699c11015f08305594ae043a4e647dac04314ec25b5',

@@ -14,30 +14,23 @@ function noise(x, y, seed) {
   return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
 }
 
-const pick = (v, a, b) => (v < 0.38 ? a : v < 0.72 ? b : null);
-
-function planks(c, seed, palette, spacing) {
+function planks(c, seed, palette) {
   c.rect(0, 0, 32, 32, palette[0]);
-  // Vertical boards with long, flat grain bands: low visual entropy keeps the
-  // deterministic contact-sheet PNG compact while still reading as wood.
-  for (let x = 0; x < 32; x++) {
-    if (x % spacing === 0) {
-      c.rect(x, 2, 1, 28, palette[3]);
-      c.rect(x + 1, 2, 1, 28, palette[2]);
+  // Fine grain fibres across the whole plate. They never form a full-width
+  // band, so a tiled floor reads as one continuous surface.
+  for (let y = 2; y < 30; y++)
+    for (let x = 2; x < 30; x++) {
+      const n = noise(Math.floor(x / 4), y, seed);
+      if (n > 0.86) c.set(x, y, palette[1]);
+      else if (n < 0.08) c.set(x, y, palette[2]);
     }
-    if (x % spacing === spacing - 1) c.rect(x, 2, 1, 28, palette[4]);
-    for (let y = 2; y < 30; y += 4) {
-      const n = noise(Math.floor(x / spacing), Math.floor(y / 4), seed);
-      const t = pick(n, palette[1], palette[2]);
-      if (t) c.rect(x, y, 1, Math.min(4, 30 - y), t);
-    }
-  }
-  // Horizontal butt joints at staggered positions, never on an edge.
-  for (let b = 0; b < 32 / spacing; b++) {
-    const x0 = b * spacing + 1;
-    const joint = 6 + ((b * 11 + seed * 7) % 19);
-    c.rect(x0, joint, spacing - 2, 1, palette[3]);
-    c.rect(x0, joint + 1, spacing - 2, 1, palette[2]);
+  // Short staggered butt joints, strictly inside the safe interior (x=4..27,
+  // y=5..26) so no tile boundary ever doubles a joint.
+  for (let b = 0; b < 4; b++) {
+    const x0 = b * 8 + 4;
+    const y = 6 + ((b * 5 + seed * 3) % 18);
+    c.rect(x0, y, 3, 1, palette[3]);
+    c.rect(x0, y + 1, 3, 1, palette[4]);
   }
 }
 
@@ -105,37 +98,57 @@ function floorMotif(c, tier, variant, p) {
       for (let x = 5; x < 28; x += 4) c.rect(x, 24, 2, 1, p[4]);
     }
   } else {
-    if (variant === 1) {
-      // Tatami island with a cedar border.
-      c.rect(6, 6, 20, 20, p[5]);
-      c.rect(7, 7, 18, 18, p[6]);
-      for (let x = 8; x < 25; x += 3) c.rect(x, 8, 1, 16, p[4]);
-      c.rect(7, 15, 18, 1, p[4]);
+    // Flagship floor: woven tatami dining islands, a cedar border and a
+    // cool slate kitchen slab. Every variant carries all three materials,
+    // but their arrangement differs so the four tiles stay distinct.
+    if (variant === 0) {
+      c.rect(6, 5, 20, 9, p[4]);
+      c.rect(7, 6, 18, 7, p[1]);
+      c.rect(10, 18, 12, 8, p[5]);
+      c.rect(11, 19, 10, 6, p[6]);
+    } else if (variant === 1) {
+      c.rect(5, 5, 20, 12, p[4]);
+      c.rect(6, 6, 18, 10, p[1]);
+      for (let x = 7; x < 24; x += 3) c.rect(x, 7, 1, 8, p[2]);
+      c.rect(7, 19, 18, 7, p[5]);
+      c.rect(8, 20, 16, 5, p[6]);
     } else if (variant === 2) {
-      c.rect(4, 9, 24, 3, p[5]);
-      c.rect(5, 10, 22, 1, p[6]);
-      c.rect(9, 20, 14, 4, p[5]);
-      c.rect(10, 21, 12, 2, p[6]);
-    } else if (variant === 3) {
-      for (let x = 4; x < 29; x += 4) c.rect(x, 5, 2, 22, p[5]);
-      for (let x = 5; x < 29; x += 4) c.rect(x, 6, 1, 20, p[6]);
+      c.rect(5, 6, 8, 18, p[4]);
+      c.rect(6, 7, 6, 16, p[1]);
+      c.rect(16, 6, 11, 10, p[5]);
+      c.rect(17, 7, 9, 8, p[6]);
+      c.rect(16, 18, 11, 6, p[2]);
+    } else {
+      c.rect(6, 6, 20, 19, p[4]);
+      c.rect(7, 7, 18, 17, p[1]);
+      for (let x = 8; x < 25; x += 3) c.rect(x, 8, 1, 15, p[2]);
+      c.rect(9, 11, 8, 6, p[5]);
+      c.rect(10, 12, 6, 4, p[6]);
     }
   }
 }
 
-// Shared edge bands for each tier: the edge pixels are a uniform band, so any
-// two variants of a tier abut without a stripe or colour discontinuity.
-function floorEdges(c, p) {
-  // Periodic plank joints. The joint at x=30..31 is the same joint as at
-  // x=0..1, so it reads as an ordinary board seam, not a decorative border.
-  // Interior joints use the same treatment at every 8px.
-  for (const x of [0, 8, 16, 24, 30]) {
-    c.rect(x, 0, 1, 32, p.edge);
-    c.rect(x + 1, 0, 1, 32, p.hi);
+// Shared edge bands for each tier. A joint is painted at x/y = 0, 8, 16 and
+// 24 ONLY. The next tile's x=0 joint therefore continues the 8px rhythm
+// across the boundary (24 -> 32 = 8px) instead of doubling into a 4px stripe.
+// No joint ever touches y=30..31 or x=30..31, so both axes tile cleanly.
+function floorEdges(c, f) {
+  // Shared border grain on all four sides: two pixels wide, identical for
+  // every variant so any two tiles abut without a colour discontinuity.
+  for (let y = 0; y < 32; y++) {
+    const edgeY = y >= 30 ? y - 30 : y; // wrap so A rows 30/31 == B rows 0/1
+    for (const x of [2, 30, 31])
+      c.set(x, y, noise(Math.floor(x / 4), edgeY, 77) > 0.72 ? f.palette[1] : f.palette[0]);
   }
-  for (const y of [0, 8, 16, 24, 30]) {
-    c.rect(0, y, 32, 1, p.edge);
-    c.rect(0, y + 1, 32, 1, p.hi);
+  for (const y of [0, 1, 30, 31]) {
+    const edgeY = y >= 30 ? y - 30 : y;
+    for (let x = 2; x < 30; x++)
+      c.set(x, y, noise(Math.floor(x / 4), edgeY, 77) > 0.72 ? f.palette[1] : f.palette[0]);
+  }
+  // Vertical board separators, two pixels wide, every 8px.
+  for (const x of [0, 8, 16, 24]) {
+    c.rect(x, 0, 1, 32, f.edge);
+    c.rect(x + 1, 0, 1, 32, f.hi);
   }
 }
 
@@ -144,8 +157,6 @@ const FLOOR = {
     palette: ['woodLight', 'woodMid', 'caramelFur', 'woodDark', 'shoyuDark', 'slate', 'stone'],
     edge: 'woodMid',
     hi: 'woodLight',
-    lo: 'woodDark',
-    spacing: 6,
   },
   small_shop: {
     palette: [
@@ -159,29 +170,23 @@ const FLOOR = {
     ],
     edge: 'shoyuDark',
     hi: 'caramelFur',
-    lo: 'woodDark',
-    spacing: 8,
   },
   ramen_bar: {
     palette: ['woodDark', 'woodUmber', 'shoyuDark', 'ink', 'charcoalFur', 'slate', 'shadowSlate'],
     edge: 'woodUmber',
     hi: 'woodDark',
-    lo: 'ink',
-    spacing: 8,
   },
   grand_hall: {
-    palette: ['tatami', 'parchment', 'warmIvory', 'woodDark', 'woodMid', 'mossDeep', 'noriGreen'],
+    palette: ['tatami', 'parchment', 'warmIvory', 'woodDark', 'woodMid', 'slate', 'shadowSlate'],
     edge: 'woodDark',
     hi: 'woodMid',
-    lo: 'shoyuDark',
-    spacing: 8,
   },
 };
 
 function floor(tier, variant) {
   const f = FLOOR[tier];
   const c = new CanvasV2(32, 32);
-  planks(c, variant + TIERS.indexOf(tier) * 10 + 1, f.palette, f.spacing);
+  planks(c, variant + TIERS.indexOf(tier) * 10 + 1, f.palette);
   floorMotif(c, tier, variant, f.palette);
   floorEdges(c, f);
   return c.toImage();

@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { encodePng } from '../../art/core.mjs';
+import { decodePng, encodePng } from '../../art/core.mjs';
 import { CanvasV2, PALETTE_V2, tokenColor } from '../canvas.mjs';
 import { offPalettePixels } from '../palette-check.mjs';
 import { TIERS, tierTileFrames } from './tierTiles.mjs';
@@ -21,6 +21,18 @@ const isToken = (image, x, y, token) => {
   const [r, g, b] = tokenColor(token);
   const p = pixel(image, x, y);
   return p[0] === r && p[1] === g && p[2] === b && p[3] === 255;
+};
+
+const mosaic = (tier, cols, rows) => {
+  const sheet = new CanvasV2(cols * 32, rows * 32);
+  for (let ty = 0; ty < rows; ty++)
+    for (let tx = 0; tx < cols; tx++)
+      sheet.blit(
+        CanvasV2.from(byKey.get(`tile/${tier}_floor_${(tx + ty * 2) % 4}`)),
+        tx * 32,
+        ty * 32,
+      );
+  return sheet;
 };
 
 describe('NN-A2.1 tier architecture tiles', () => {
@@ -59,27 +71,100 @@ describe('NN-A2.1 tier architecture tiles', () => {
     }
   });
 
-  it('tiles seamlessly with matching edge bands and no border stripe', () => {
+  it('tiles seamlessly: shared edges, 8px joint rhythm and no doubled border stripe', () => {
     for (const tier of TIERS) {
       const variants = [0, 1, 2, 3].map((i) => byKey.get(`tile/${tier}_floor_${i}`));
       for (let i = 0; i < 4; i++) {
         const a = variants[i];
         const b = variants[(i + 1) % 4];
-        // The last two columns of a match the first two of b, for every row.
+        // Every variant must paint the same two-pixel side band. Adjacent
+        // tiles then meet at a single 2px joint (the next tile's x=0/1),
+        // not at the doubled 4px joint the old edge treatment produced.
         for (let y = 0; y < 32; y++)
           for (let k = 0; k < 2; k++)
-            expect(pixel(a, 30 + k, y), `${tier} ${i}->${i + 1} row ${y}`).toEqual(pixel(b, k, y));
+            for (const other of variants)
+              expect(pixel(a, 30 + k, y), `${tier} side band row ${y}`).toEqual(
+                pixel(other, 30 + k, y),
+              );
+        for (let y = 0; y < 32; y++)
+          for (let k = 0; k < 2; k++)
+            for (const other of variants)
+              expect(pixel(b, k, y), `${tier} joint band row ${y}`).toEqual(pixel(other, k, y));
         // Vertical seam: bottom two rows of a match top two of b.
         for (let x = 0; x < 32; x++)
           for (let k = 0; k < 2; k++)
             expect(pixel(a, x, 30 + k), `${tier} v${i} row ${x}`).toEqual(pixel(b, x, k));
       }
-      // No border stripe: the interior must not be uniform near the edge.
+      // Assemble four tiles side by side and top to bottom. A seam defect
+      // shows up as a doubled 4px joint band at x=32/64/96 or y=32/64/96;
+      // interior joints are exactly 2px wide. Compare the assembled band
+      // against the interior band on every row/column instead of only
+      // comparing matching edge pixels in isolation.
+      const strip = mosaic(tier, 4, 1);
+      for (let y = 0; y < 32; y++) {
+        const joint = pixel(strip, 0, y).join(',');
+        const hi = pixel(strip, 1, y).join(',');
+        expect(joint).not.toBe(hi);
+        for (let x = 0; x < strip.w; x += 8) {
+          expect(pixel(strip, x, y).join(','), `${tier} x=${x} y=${y} joint`).toBe(joint);
+          expect(pixel(strip, x + 1, y).join(','), `${tier} x=${x + 1} y=${y} hi`).toBe(hi);
+        }
+        // A doubled boundary joint repeats the (joint, highlight) pattern at
+        // every row; ordinary grain only coincides occasionally. Count the
+        // coincidences across all rows instead of testing one row at a time.
+        for (const bx of [32, 64, 96]) {
+          let beforeMatches = 0;
+          let afterMatches = 0;
+          for (let y = 0; y < 32; y++) {
+            const seam = pixel(strip, bx, y).join(',') + '/' + pixel(strip, bx + 1, y).join(',');
+            const before =
+              pixel(strip, bx - 2, y).join(',') + '/' + pixel(strip, bx - 1, y).join(',');
+            const after =
+              pixel(strip, bx + 2, y).join(',') + '/' + pixel(strip, bx + 3, y).join(',');
+            if (before === seam) beforeMatches++;
+            if (after === seam) afterMatches++;
+          }
+          expect(beforeMatches, `${tier} pre-seam ${bx}`).toBeLessThan(16);
+          expect(afterMatches, `${tier} post-seam ${bx}`).toBeLessThan(16);
+        }
+      }
+      const column = mosaic(tier, 1, 4);
+      // No full-width horizontal joint band at the vertical seam: each
+      // border row carries fine grain (more than one colour), and the
+      // bottom two rows wrap to the top two rows of the next tile.
+      for (let y = 0; y < 32; y++) {
+        const distinct = new Set();
+        for (let x = 2; x < 30; x++) distinct.add(pixel(column, x, y).join(','));
+        expect(distinct.size, `${tier} row ${y} border grain`).toBeGreaterThan(1);
+      }
+      for (const by of [32, 64, 96])
+        for (let x = 2; x < 30; x++)
+          for (let k = 0; k < 2; k++)
+            expect(pixel(column, x, by - 2 + k).join(','), `${tier} wrap ${by} x=${x}`).toBe(
+              pixel(column, x, k).join(','),
+            );
+      // Every edge row/col is identical across the four variants, and the
+      // interior still contains more than one colour (not a border stripe).
       for (const im of variants) {
         let distinct = new Set();
         for (let x = 3; x < 29; x++) distinct.add(pixel(im, x, 3).join(','));
         expect(distinct.size, tier).toBeGreaterThan(1);
       }
+    }
+  });
+
+  it('paints a slate kitchen slab into every Grand Hall floor variant', () => {
+    for (let i = 0; i < 4; i++) {
+      const floor = byKey.get(`tile/grand_hall_floor_${i}`);
+      let slate = 0;
+      let tatami = 0;
+      for (let y = 4; y < 28; y++)
+        for (let x = 4; x < 28; x++) {
+          if (isToken(floor, x, y, 'slate') || isToken(floor, x, y, 'shadowSlate')) slate++;
+          if (isToken(floor, x, y, 'tatami')) tatami++;
+        }
+      expect(slate, `variant ${i} slate`).toBeGreaterThan(20);
+      expect(tatami, `variant ${i} tatami`).toBeGreaterThan(20);
     }
   });
 
@@ -137,8 +222,25 @@ describe('NN-A2.1 tier architecture tiles', () => {
       sheet.rect(0, y0 + venueH, sheet.w, separator, tier === 'stall' ? 'woodMid' : 'brothGold');
     });
     mkdirSync('test-results', { recursive: true });
-    writeFileSync(TARGET, encodePng(sheet.w, sheet.h, sheet.rgba));
+    const png = encodePng(sheet.w, sheet.h, sheet.rgba);
+    writeFileSync(TARGET, png);
     expect(sheet.w).toBeLessThanOrEqual(256);
     expect(sheet.h).toBeLessThanOrEqual(1024);
+    // Prove the file is a real, readable image with the assembled pixels,
+    // not an empty placeholder of the right dimensions.
+    const decoded = decodePng(readFileSync(TARGET));
+    expect([decoded.w, decoded.h]).toEqual([sheet.w, sheet.h]);
+    const at = (im, x, y) => {
+      const i = (y * im.w + x) * 4;
+      return Array.from(im.rgba.subarray(i, i + 4));
+    };
+    for (const [x, y] of [
+      [8, 8],
+      [72, 8],
+      [8, 200],
+      [200, 500],
+    ])
+      expect(at(decoded, x, y), `mosaic pixel ${x},${y}`).toEqual(at(sheet, x, y));
+    expect(new Set(decoded.rgba.filter((_, i) => i % 4 === 0)).size).toBeGreaterThan(8);
   });
 });
