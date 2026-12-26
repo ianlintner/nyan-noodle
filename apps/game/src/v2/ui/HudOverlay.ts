@@ -91,14 +91,16 @@ export function createHudOverlay(scene: Phaser.Scene, onGear: () => void): HudOv
   const dayText = putText(scene, 'hud.day', origin.x + 8, origin.y + 18, 'D1', statusRect());
   const coins = putText(scene, 'hud.coins', origin.x + 50, origin.y + 12, '0', chipRect(46, 36));
   const stars = putText(scene, 'hud.stars', origin.x + 88, origin.y + 12, '0.0', chipRect(84, 28));
-  // The day pill is 32x28 at (+114, +4); inset the ring to 20 px diameter (3 px
-  // stroke at r=9) so it sits inside the pill with a 4 px margin on every side.
+  // The day pill is 32x28 at (+114, +4). A 22 px ring box centred on the pill
+  // (origin + 119, origin + 7) with a 3 px stroke at r=9 spans 7.5..28.5 from
+  // the pill top: 3.5 px clear of every pill edge, stroke never touches it.
+  const ARC = { dx: 5, dy: 3, size: 22, radius: 9 };
   const arc = createProgressArc(scene, {
     id: 'hud.dayClock',
-    x: origin.x + 114,
-    y: origin.y + 2,
-    size: 22,
-    radius: 9,
+    x: origin.x + 114 + ARC.dx,
+    y: origin.y + 4 + ARC.dy,
+    size: ARC.size,
+    radius: ARC.radius,
   });
   const heat = scene.add.graphics().setPosition(origin.x + 150, origin.y + 7);
   const gear = createToolButton(scene, {
@@ -171,7 +173,7 @@ export function createHudOverlay(scene: Phaser.Scene, onGear: () => void): HudOv
           s.setPosition(s.x + dx, s.y + dy);
         origin.x = top.x;
         origin.y = top.y;
-        arc.setPosition(origin.x + 114, origin.y + 2);
+        arc.setPosition(origin.x + 114 + ARC.dx, origin.y + 4 + ARC.dy);
         heat.setPosition(origin.x + 150, origin.y + 7);
         gear.setPosition(layout(vp).gearBtn.x, layout(vp).gearBtn.y);
       }

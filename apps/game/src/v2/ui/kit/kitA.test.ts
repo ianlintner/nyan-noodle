@@ -16,7 +16,7 @@ import { PILL_W, PILL_H } from './pill';
 import { CARD_W, CARD_H } from './card';
 import { TOAST_W, TOAST_H } from './toast';
 import { BUBBLE_W, BUBBLE_H } from './bubble';
-import { ARC_W, ARC_H, clampProgress } from './progressArc';
+import { ARC_W, ARC_H, arcOuterRadius, clampProgress } from './progressArc';
 
 const vp = (w: number, h: number, dpr: number): ViewportModel =>
   computeViewport(w, h, dpr, NO_INSETS);
@@ -392,6 +392,21 @@ describe('gallery geometry', () => {
     expect(clampProgress(0.4)).toBe(0.4);
     expect(clampProgress(9)).toBe(1);
     expect(clampProgress(Number.NaN)).toBe(0);
+  });
+
+  it('keeps the day ring stroke inside its 32x28 HUD pill', () => {
+    // Day pill is 32x28 at hud origin (+114, +4); HudOverlay places the 22 px
+    // ring box at (+119, +7) (dx 5, dy 3) with an explicit r=9 stroke.
+    const pill = { x: 114, y: 4, w: 32, h: 28 };
+    const box = { x: 114 + 5, y: 4 + 3, size: 22 };
+    const outer = arcOuterRadius(9);
+    const cx = box.x + box.size / 2;
+    const cy = box.y + box.size / 2;
+    expect(cx - outer, 'ring left inside pill').toBeGreaterThan(pill.x);
+    expect(cx + outer, 'ring right inside pill').toBeLessThan(pill.x + pill.w);
+    expect(cy - outer, 'ring top inside pill').toBeGreaterThan(pill.y);
+    expect(cy + outer, 'ring bottom inside pill').toBeLessThan(pill.y + pill.h);
+    expect(outer).toBeLessThan(box.size / 2);
   });
 });
 
