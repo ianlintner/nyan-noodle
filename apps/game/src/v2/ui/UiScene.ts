@@ -5,12 +5,15 @@
 import Phaser from 'phaser';
 import { PALETTE_V2 } from '../../theme/paletteV2';
 import { hexToNumber } from '../../theme/palette';
-import type { Insets, Rect, ViewportModel } from '../boot/viewport';
+import type { Rect, ViewportModel } from '../boot/viewport';
 import { layout, type SlotId } from './layout/table';
+export { worldToStageUi } from './worldTargets';
+import { planWorldTargets, type WorldCamera } from './worldTargets';
+import type { RoomAnchors } from '../world/roomStage';
 import { registerTarget, setTargetBounds, setTargetVisible } from './hit';
 import { preloadV2Assets } from '../boot/preload';
-import { live } from '@nyan-noodle/sim';
-import { seatFeet } from '../world/actors/CatActor';
+import { createToast } from './kit/toast';
+import { getTier, live, type ShopTierId } from '@nyan-noodle/sim';
 import type { LiveBridge } from '../meta/liveBridge';
 import { V2_UI_ATLAS_KEY } from '../boot/preload';
 
@@ -25,59 +28,6 @@ import { createCoasterModal, type CoasterModalHandle } from './CoasterModal';
 import { createSettingsModal, type SettingsModalHandle } from './SettingsModal';
 import { createFtueGuide, type FtueGuideHandle } from './FtueGuide';
 import { createLiveAudio, musicModeForPhase, type LiveAudioHandle } from '../audio/liveAudio';
-
-type WorldCamera = { readonly zoom: number; readonly scrollX: number; readonly scrollY: number };
-
-/**
- * Exact device-pixel -> UI transform: the world camera is clipped to vp.stage
- * and the UI camera uses vp.uiZoom (never effDpr).
- */
-export function worldToStageUi(
-  world: { readonly x: number; readonly y: number },
-  cam: WorldCamera,
-  vp: Pick<ViewportModel, 'stage' | 'uiZoom'>,
-): { readonly x: number; readonly y: number } {
-  const devX = vp.stage.x + (world.x - cam.scrollX) * cam.zoom;
-  const devY = vp.stage.y + (world.y - cam.scrollY) * cam.zoom;
-  return { x: devX / vp.uiZoom, y: devY / vp.uiZoom };
-}
-
-/** Symmetric push-apart guard for 30x30 zones when Z drops to 2. */
-export function seatRects(
-  anchors: readonly ({ readonly x: number; readonly y: number } | null)[],
-  vp: ViewportModel,
-  safe: Insets,
-): (Rect | null)[] {
-  const out: ({ x: number; y: number; w: number; h: number } | null)[] = anchors.map((a) =>
-    a ? { x: a.x - 15, y: a.y - 15, w: 30, h: 30 } : null,
-  );
-  if (out.some((r) => !r)) return out as (Rect | null)[];
-  // U3: 8 CSS px clearance, expressed in UI px for this viewport.
-  const gapUi = Math.ceil((8 * vp.effDpr) / vp.uiZoom);
-  const minDist = 30 + gapUi;
-  const minX = (vp.stage.x + safe.left) / vp.uiZoom;
-  const maxX = (vp.stage.x + vp.stage.w - safe.right) / vp.uiZoom;
-  for (let i = 1; i < out.length; i++) {
-    const a = out[i - 1]!;
-    const b = out[i]!;
-    const ax = a.x + 15;
-    const bx = b.x + 15;
-    if (bx - ax >= minDist) continue;
-    const mid = (ax + bx) / 2;
-    let left = mid - minDist / 2;
-    let right = mid + minDist / 2;
-    if (left < minX) {
-      left = minX;
-      right = Math.min(maxX, left + minDist);
-    } else if (right > maxX) {
-      right = maxX;
-      left = Math.max(minX, right - minDist);
-    }
-    a.x = left - 15;
-    b.x = right - 15;
-  }
-  return out;
-}
 
 export class UiScene extends Phaser.Scene {
   private rects = new Map<SlotId, Phaser.GameObjects.Rectangle>();
@@ -95,6 +45,8 @@ export class UiScene extends Phaser.Scene {
   private liveAudio?: LiveAudioHandle;
   private unsubscribe?: () => void;
   private lastPhase = '';
+  private tierToast?: ReturnType<typeof createToast>;
+  private toastUntil = 0;
 
   constructor() {
     super('ui');
@@ -146,6 +98,8 @@ export class UiScene extends Phaser.Scene {
         this.title?.setContinue(!!notice.savedAt);
       } else if (notice.kind === 'settings') {
         if (bridge.getState().save.ftueDone) this.ftue?.destroy();
+      } else if (notice.kind === 'shop' && notice.tierUpgraded && this.vp) {
+        this.showTierToast(this.vp, notice.tierId);
       }
     });
     this.title.setContinue(this.hasContinue(bridge));
@@ -195,6 +149,7 @@ export class UiScene extends Phaser.Scene {
 
   shutdown(): void {
     this.unsubscribe?.();
+    this.tierToast?.destroy();
     this.ftue?.destroy();
     this.title?.destroy();
     this.morning?.destroy();
@@ -202,6 +157,20 @@ export class UiScene extends Phaser.Scene {
     this.settings?.destroy();
     this.hud?.destroy();
     this.counter?.destroy();
+  }
+
+  /** Non-interactive UI-space banner, auto-dismissed after 2.5 seconds. */
+  private showTierToast(vp: ViewportModel, tierId: ShopTierId): void {
+    this.tierToast?.destroy();
+    const x = (vp.stage.x + vp.stage.w / 2) / vp.uiZoom - 100;
+    const y = (vp.stage.y + 48) / vp.uiZoom;
+    this.tierToast = createToast(this, {
+      id: 'tier.celebration',
+      x,
+      y,
+      body: `Welcome to ${getTier(tierId).name}!`,
+    });
+    this.toastUntil = this.time.now + 2500;
   }
 
   /** Create one target + bubble per seat on demand; the sim owns the count. */
@@ -255,6 +224,10 @@ export class UiScene extends Phaser.Scene {
   }
 
   override update(): void {
+    if (this.tierToast && this.time.now > this.toastUntil) {
+      this.tierToast.destroy();
+      this.tierToast = undefined;
+    }
     this.syncUi();
     this.syncWorldTargets();
   }
@@ -329,30 +302,34 @@ export class UiScene extends Phaser.Scene {
     const service = state.phase === 'service' && !!day && !bridge.paused;
     const count = Math.max(this.catZones.length, day?.seats.length ?? 0);
     this.createWorldTargets(count);
-    const anchors = Array.from({ length: count }, (_, seat) => {
-      if (!service || !day || !cam) return null;
-      const id = day.seats[seat];
-      if (id === null || id === undefined) return null;
-      const cat = day.cats.find((c) => c.id === id);
-      if (!cat || cat.state === 'queued') return null;
-      const feet = seatFeet(seat);
-      return worldToStageUi({ x: feet.x, y: feet.y - 22 }, cam, {
-        stage: vp.stage,
-        uiZoom: vp.uiZoom,
-      });
-    });
-    const rects = seatRects(anchors, vp, { left: 0, right: 0, top: 0, bottom: 0 } as Insets);
+    const anchors =
+      (this.registry.get('v2RoomAnchors') as RoomAnchors | undefined) ??
+      (
+        this.scene.get('world') as Phaser.Scene & { getRoomAnchors?: () => RoomAnchors }
+      ).getRoomAnchors?.();
+    const plan =
+      service && cam && anchors
+        ? planWorldTargets({
+            state,
+            cam,
+            vp,
+            anchors,
+            seatCount: count,
+            focusedCatId: day?.counter.focusCatId ?? undefined,
+          })
+        : { zones: [], seatRects: Array<Rect | null>(count).fill(null) };
     for (let seat = 0; seat < count; seat++) {
       const id = `world.cat.${seat}`;
-      const rect = rects[seat]!;
+      const rect = plan.seatRects[seat] ?? null;
       const zone = this.catZones[seat]!;
-      if (rect && service) {
+      if (rect) {
         zone.setPosition(rect.x, rect.y).setActive(true).setVisible(true);
         setTargetBounds(id, rect);
         setTargetVisible(id, true);
         const catId = day!.seats[seat];
         const cat =
           catId !== null && catId !== undefined ? day!.cats.find((c) => c.id === catId) : undefined;
+        // One projection only: the existing OrderBubble.sync expects UI px.
         this.bubbles[seat]!.sync(
           { x: rect.x + 15, y: rect.y + 15 },
           cat ? orderText(cat, live.YAWN_WAIT_TICKS) : 'SHO',

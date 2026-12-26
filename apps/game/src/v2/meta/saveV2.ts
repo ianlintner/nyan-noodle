@@ -5,7 +5,6 @@
  */
 import {
   createSave,
-  defaultItems,
   exportSaveString,
   importSaveString,
   parseSave,
@@ -46,10 +45,6 @@ const makeFile = (
   manualServe: extra.manualServe ?? false,
   state,
 });
-
-/** Coerce a classic import to the cart tier the v2 slice ships. */
-export const coerceCart = (state: SimState): SimState =>
-  state.tierId === 'cart' ? state : { ...state, tierId: 'cart', items: defaultItems('cart') };
 
 /**
  * Minimal localStorage-only store used by older bridge tests and hosts without
@@ -197,7 +192,8 @@ export function importSaveV2(text: string): SaveV2File {
   } catch (error) {
     throw new Error(`invalid save: ${error instanceof Error ? error.message : String(error)}`);
   }
-  const state = coerceCart(migrateState(classic.state));
+  // Imported saves keep their real tier and layout; do not coerce to Cart.
+  const state = migrateState(classic.state);
   const savedAt = Number.isFinite(Date.parse(classic.savedAt))
     ? classic.savedAt
     : new Date(0).toISOString();

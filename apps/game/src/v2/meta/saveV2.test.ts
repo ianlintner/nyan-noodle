@@ -6,7 +6,6 @@ import {
   exportSaveV2,
   importSaveV2,
   V2_SAVE_KEY,
-  coerceCart,
   type SaveV2File,
 } from './saveV2';
 import { LiveBridge, validateSaveV2, V2_SAVE_KEY as BRIDGE_KEY } from './liveBridge';
@@ -116,15 +115,14 @@ describe('save import/export coercion', () => {
     expect(exportSaveString(createSave(save.state, save.savedAt))).toBe(nyan1);
   });
 
-  it('coerces classic non-cart saves to cart with default items', () => {
+  it('preserves a classic non-cart save tier and items on import', () => {
     const state = { ...createSimState(7, 'cart'), tierId: 'stall' as const };
     const classic = serializeSave(
       createSave(state as unknown as Parameters<typeof createSave>[0], '2026-01-02T00:00:00.000Z'),
     );
     const imported = importSaveV2(classic);
-    expect(imported.state.tierId).toBe('cart');
-    expect(imported.state.items).toEqual(createSimState(7, 'cart').items);
-    expect(coerceCart(state).tierId).toBe('cart');
+    expect(imported.state.tierId).toBe('stall');
+    expect(imported.state.items).toEqual(state.items);
   });
 
   it('maps a classic day-1 save to ftueDone=false', () => {

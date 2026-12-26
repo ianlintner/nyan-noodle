@@ -151,7 +151,13 @@ export function computeViewport(
 }
 
 /** Room bounds in texels, for camera fitting; no Phaser dependency. */
-export const ROOM_SIZES = { cart: { w: 224, h: 256 }, 'grand-hall': { w: 576, h: 448 } } as const;
+export const ROOM_SIZES = {
+  cart: { w: 224, h: 256 },
+  stall: { w: 288, h: 288 },
+  'small-shop': { w: 384, h: 352 },
+  'ramen-bar': { w: 480, h: 384 },
+  'grand-hall': { w: 576, h: 448 },
+} as const;
 export type RoomId = keyof typeof ROOM_SIZES;
 
 export function roomZoom(vp: ViewportModel, room: RoomId): number {

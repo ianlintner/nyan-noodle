@@ -363,3 +363,38 @@ describe('v2 save validation and persistence', () => {
     }
   });
 });
+
+describe('preview room & save import', () => {
+  it('seeds an ephemeral tier preview with full stock', () => {
+    const b = new LiveBridge(flags(), { previewRoom: 'grand-hall' });
+    const st = b.getState().save.state;
+    expect(st.tierId).toBe('grand-hall');
+    expect(st.stock).toBe(live.stockCap('grand-hall'));
+  });
+
+  it('no-ops attachStore in preview mode', async () => {
+    const b = new LiveBridge(flags(), { previewRoom: 'grand-hall' });
+    const store = store();
+    await b.attachStore(store);
+    expect(store.writes).toEqual([]);
+    expect(b.getState().save.state.stock).toBe(live.stockCap('grand-hall'));
+  });
+
+  it('aborts an in-progress service day into morning on the imported tier', () => {
+    const b = inService();
+    expect(b.getState().phase).toBe('service');
+    const imported = {
+      ...b.getState().save,
+      savedAt: new Date(Date.now() + 1000).toISOString(),
+      state: { ...b.getState().save.state, tierId: 'ramen-bar' as const },
+    };
+    const notices: BridgeNotice[] = [];
+    b.subscribe((n) => notices.push(n));
+    b.replaceSave(imported);
+    expect(b.getState().phase).toBe('morning');
+    expect(b.getState().day).toBeNull();
+    expect(b.getState().save.state.tierId).toBe('ramen-bar');
+    expect(notices.map((n) => n.kind)).toEqual(['save', 'phase']);
+    expect(notices[1]).toMatchObject({ phase: 'morning', day: null });
+  });
+});

@@ -5,12 +5,25 @@ import { preloadV2Atlases } from '../boot/atlasFrame';
 import { preloadV2Assets } from '../boot/preload';
 import { ROOM_SIZES, type RoomId, type ViewportModel } from '../boot/viewport';
 import { applyWorldCamera, type FollowTarget } from './camera';
-import { createCartStage, type CartStageHandle } from './cartStage';
-import type { LiveBridge } from '../meta/liveBridge';
+import { createRoomStage, type RoomAnchors, type RoomStageHandle } from './roomStage';
+import type { LiveBridge, BridgeNotice } from '../meta/liveBridge';
 import { createCatPool, type CatPoolHandle } from './actors/CatPool';
 import { yDepth } from './depth';
 import { WorldLighting, type ShadowHandle, type TimeOfDayPhase } from './lighting';
 import { isReducedMotion } from '../ui/kit/motion';
+import { triggerTierParticles } from './tierCelebration';
+import { roomZoom } from '../boot/viewport';
+
+const layoutKeyFor = (
+  tierId: string,
+  items: readonly {
+    readonly id: number;
+    readonly kind: string;
+    readonly x: number;
+    readonly y: number;
+    readonly rot: number;
+  }[],
+): string => `${tierId}:${items.map((i) => `${i.id}@${i.kind},${i.x},${i.y},${i.rot}`).join(';')}`;
 
 /** Thin v2 world orchestrator: camera fitting, stage layer and live sim pump. */
 export class WorldScene extends Phaser.Scene {
@@ -18,11 +31,14 @@ export class WorldScene extends Phaser.Scene {
   private room: RoomId = 'cart';
   private backdrop?: Phaser.GameObjects.Rectangle;
   private floor?: Phaser.GameObjects.Rectangle;
-  private cart?: CartStageHandle;
+  private cart?: RoomStageHandle;
   private followTarget?: FollowTarget;
   private bridge?: LiveBridge;
+  private flags?: V2Flags;
   private cats?: CatPoolHandle;
   private lighting?: WorldLighting;
+  private layoutKey = '';
+  private reducedMotion = false;
   private readonly catShadows: ShadowHandle[] = [];
   private unsubscribeFx?: () => void;
   private slowFrames = 0;
@@ -30,6 +46,11 @@ export class WorldScene extends Phaser.Scene {
 
   constructor() {
     super('world');
+  }
+
+  /** Single shared anchor source for cats, targets and bubbles. */
+  getRoomAnchors(): RoomAnchors {
+    return this.cart!;
   }
 
   /** Sets the world-space point the camera centres on whenever Z exceeds fit. */
@@ -51,17 +72,24 @@ export class WorldScene extends Phaser.Scene {
     const hook = window as unknown as { __nyanV2?: { sceneStarts?: number } };
     hook.__nyanV2 = { ...hook.__nyanV2, sceneStarts: (hook.__nyanV2?.sceneStarts ?? 0) + 1 };
     const flags = this.registry.get('v2Flags') as V2Flags | undefined;
-    this.room = flags?.room ?? 'cart';
-    this.vp = this.registry.get('v2Viewport') as ViewportModel;
+    this.flags = flags;
     this.bridge = this.registry.get('v2Bridge') as LiveBridge | undefined;
+    this.room = this.bridge?.getState().save.state.tierId ?? flags?.room ?? 'cart';
+    this.vp = this.registry.get('v2Viewport') as ViewportModel;
+    this.reducedMotion = isReducedMotion((q) => window.matchMedia(q), flags);
     this.draw();
     this.updateCamera();
     this.createLighting(flags);
+    this.registry.set('v2RoomAnchors', this.getRoomAnchors());
+    if (this.bridge) {
+      this.unsubscribeFx = this.bridge.subscribe((notice) => this.onBridgeNotice(notice));
+    }
     if (this.bridge)
       this.cats = createCatPool(
         this,
         this.bridge,
         () => this.bridge!.getState().save.state.regulars,
+        () => this.getRoomAnchors(),
       );
     // World first; UiScene starts cleanly above it on launch.
     this.scene.launch('ui');
@@ -83,12 +111,7 @@ export class WorldScene extends Phaser.Scene {
     });
     this.lighting = lighting;
     lighting.setTimeOfDay('midday');
-    if (this.room === 'cart')
-      lighting.setLights([
-        { x: 56, y: 48, kind: 'lantern' },
-        { x: 112, y: 48, kind: 'stove' },
-        { x: 168, y: 48, kind: 'lantern' },
-      ]);
+    lighting.setLights(this.cart?.lights() ?? []);
     (window as unknown as { __nyanLighting?: unknown }).__nyanLighting = {
       ready: () => lighting.ready,
       phase: () => lighting.currentPhase,
@@ -114,20 +137,39 @@ export class WorldScene extends Phaser.Scene {
           });
         }),
     };
-    if (this.bridge) {
-      this.unsubscribeFx = this.bridge.subscribe((notice) => {
-        if (notice.kind !== 'events' || !this.lighting) return;
-        for (const ev of notice.events) {
-          if (ev.type === 'served') lighting.burstCoins(112, 96, 6);
-          else if (ev.type === 'heart' || ev.type === 'tip') lighting.burstHearts(112, 80, 2);
-          else if (ev.type === 'flow') lighting.emitSteam(112, 48, 4);
-        }
-      });
-    }
     this.events.once('shutdown', () => this.lighting?.destroy());
   }
 
-  /** Cat shadow decals follow the two front seats; bursts follow bridge notices. */
+  private onBridgeNotice(notice: BridgeNotice): void {
+    if (notice.kind === 'events' && this.lighting) {
+      for (const ev of notice.events) {
+        if (ev.type === 'served') this.lighting.burstCoins(112, 96, 6);
+        else if (ev.type === 'heart' || ev.type === 'tip') this.lighting.burstHearts(112, 80, 2);
+        else if (ev.type === 'flow') this.lighting.emitSteam(112, 48, 4);
+      }
+    }
+    if (notice.kind === 'save' || notice.kind === 'shop' || notice.kind === 'phase')
+      this.syncLayout();
+    if (notice.kind === 'shop' && notice.tierUpgraded && this.lighting)
+      triggerTierParticles(this.lighting, ROOM_SIZES[this.room], this.reducedMotion);
+  }
+
+  /** Any (tierId, items) change rebuilds the stage; tier changes rebuild lighting. */
+  private syncLayout(): void {
+    const state = this.bridge?.getState().save.state;
+    if (!state) return;
+    const key = layoutKeyFor(state.tierId, state.items);
+    if (key === this.layoutKey) return;
+    const tierChanged = state.tierId !== this.room;
+    this.room = state.tierId;
+    this.lighting?.destroy();
+    this.lighting = undefined;
+    this.draw();
+    if (tierChanged || !this.lighting) this.createLighting(this.flags);
+    this.updateCamera();
+  }
+
+  /** Cat shadows decals follow the two front seats; bursts follow bridge notices. */
   private syncShadows(): void {
     const lighting = this.lighting;
     if (!lighting || this.room !== 'cart') return;
@@ -151,11 +193,36 @@ export class WorldScene extends Phaser.Scene {
   }
 
   override update(_t: number, deltaMs: number): void {
+    this.syncLayout();
     this.cart?.updateLayout(this.cameras.main);
     const bridge = this.bridge;
     if (!bridge) return;
     if (bridge.getState().phase === 'service' && !bridge.paused && !document.hidden)
       bridge.advance(deltaMs);
+    const st = bridge.getState();
+    const service = st.phase === 'service' && !!st.day && !bridge.paused;
+    const fit = Math.min(
+      Math.floor(this.vp.stage.w / ROOM_SIZES[this.room].w),
+      Math.floor(this.vp.stage.h / ROOM_SIZES[this.room].h),
+    );
+    if (service && roomZoom(this.vp, this.room) > fit && st.day) {
+      const focus = st.day.counter.focusCatId;
+      const cat =
+        focus !== null && focus !== undefined ? st.day.cats.find((c) => c.id === focus) : undefined;
+      const anchor = cat
+        ? this.getRoomAnchors().seatFeet(cat.seat ?? 3)
+        : this.getRoomAnchors().staffAnchor(3);
+      this.followTarget = this.reducedMotion
+        ? { x: anchor.x, y: anchor.y }
+        : {
+            x: this.followTarget ? this.followTarget.x * 0.86 + anchor.x * 0.14 : anchor.x,
+            y: this.followTarget ? this.followTarget.y * 0.86 + anchor.y * 0.14 : anchor.y,
+          };
+      this.updateCamera();
+    } else if (this.followTarget && (!service || roomZoom(this.vp, this.room) <= fit)) {
+      this.followTarget = undefined;
+      this.updateCamera();
+    }
     this.updateBudget(deltaMs);
     this.cats?.sync(bridge.getState().day);
     this.syncShadows();
@@ -207,21 +274,17 @@ export class WorldScene extends Phaser.Scene {
     this.floor?.destroy();
     this.cart?.destroy();
     this.cart = undefined;
-    // The camera is clipped to vp.stage and works in room texel space: geometry
-    // must be expressed in texels, not device pixels.
     this.backdrop = this.add
       .rectangle(0, 0, room.w, room.h, col(PALETTE_V2.nightDeep))
       .setOrigin(0)
       .setDepth(-3000);
-    if (this.room === 'cart') {
-      this.cart = createCartStage(this);
-      this.floor = undefined;
-      return;
-    }
-    this.floor = this.add
-      .rectangle(0, 0, room.w, room.h, col(PALETTE_V2.shadowSlate))
-      .setOrigin(0)
-      .setDepth(-2000)
-      .setStrokeStyle(2, col(PALETTE_V2.woodUmber));
+    const state = this.bridge?.getState().save.state;
+    const tierId = state?.tierId ?? this.room;
+    const items = state?.items ?? [];
+    this.layoutKey = layoutKeyFor(tierId, items);
+    this.cart = createRoomStage(this, tierId, items);
+    this.floor = undefined;
+    this.registry.set('v2RoomAnchors', this.cart);
+    if (this.lighting) this.lighting.setLights(this.cart.lights());
   }
 }

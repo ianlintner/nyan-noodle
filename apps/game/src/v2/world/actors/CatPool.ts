@@ -7,6 +7,8 @@ import type Phaser from 'phaser';
 import { V2_COATS, createCatActor, mapCoat, type CatActorHandle, type V2Coat } from './CatActor';
 import type { LiveBridge, BridgeNotice } from '../../meta/liveBridge';
 
+import type { RoomAnchors } from '../roomStage';
+
 type CatVisit = ReturnType<LiveBridge['getState']>['day'] extends infer D
   ? D extends { cats: readonly (infer C)[] }
     ? C
@@ -33,6 +35,7 @@ export function createCatPool(
   scene: Phaser.Scene,
   bridge: LiveBridge,
   regulars: () => readonly { coat: string }[] = () => [],
+  getAnchors?: () => RoomAnchors,
 ): CatPoolHandle {
   const actors = new Map<number, { actor: CatActorHandle; coat: V2Coat }>();
   let phase = bridge.getState().phase;
@@ -62,7 +65,7 @@ export function createCatPool(
         let entry = actors.get(cat.id);
         if (!entry) {
           const coat = coatFor(cat, regulars());
-          entry = { actor: createCatActor(scene, cat, coat), coat };
+          entry = { actor: createCatActor(scene, cat, coat, getAnchors), coat };
           actors.set(cat.id, entry);
         }
         const seat = cat.seat ?? day.seats.findIndex((id) => id === cat.id);

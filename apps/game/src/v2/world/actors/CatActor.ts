@@ -89,6 +89,8 @@ export function walkPoint(
   return { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t };
 }
 
+import type { RoomAnchors } from '../roomStage';
+
 export type CatActorHandle = {
   /** Sync from the authoritative sim day. */
   update(cat: CatVisit, tick: number, seat: number | null): void;
@@ -99,7 +101,17 @@ export type CatActorHandle = {
 };
 
 /** Stable sprite for one cat id; creation/destruction is owned by CatPool. */
-export function createCatActor(scene: Phaser.Scene, cat: CatVisit, coat: V2Coat): CatActorHandle {
+export function createCatActor(
+  scene: Phaser.Scene,
+  cat: CatVisit,
+  coat: V2Coat,
+  getAnchors?: () => RoomAnchors,
+): CatActorHandle {
+  const feetFor = (seat: number): { x: number; y: number } => {
+    const a = getAnchors?.();
+    return a ? a.seatFeet(seat) : seatFeet(seat);
+  };
+  const doorPoint = (): { x: number; y: number } => getAnchors?.().doorFeet() ?? { x: 112, y: 224 };
   const anchor = anchorFor({ x: 112, y: 128 });
   const sprite = scene.add.sprite(anchor.x, anchor.y, 'cats-0');
   sprite.setOrigin(0.5, 44 / 48);
@@ -122,25 +134,14 @@ export function createCatActor(scene: Phaser.Scene, cat: CatVisit, coat: V2Coat)
         return;
       }
       visible = true;
-      const seatX = seat === null ? 112 : seatFeet(seat).x;
-      const seatY = seat === null ? 96 : seatFeet(seat).y;
+      const seatX = seat === null ? 112 : feetFor(seat).x;
+      const seatY = seat === null ? 96 : feetFor(seat).y;
+      const door = doorPoint();
       const feet =
         next.state === 'walkingIn'
-          ? walkPoint(
-              { x: 112, y: 224 },
-              { x: seatX, y: seatY },
-              next.stateSinceTick,
-              live.WALK_IN_TICKS,
-              tick,
-            )
+          ? walkPoint(door, { x: seatX, y: seatY }, next.stateSinceTick, live.WALK_IN_TICKS, tick)
           : next.state === 'leaving'
-            ? walkPoint(
-                { x: seatX, y: seatY },
-                { x: 112, y: 224 },
-                next.stateSinceTick,
-                live.LEAVE_TICKS,
-                tick,
-              )
+            ? walkPoint({ x: seatX, y: seatY }, door, next.stateSinceTick, live.LEAVE_TICKS, tick)
             : { x: seatX, y: seatY };
       const target = anchorFor(feet);
       lastX = target.x;
