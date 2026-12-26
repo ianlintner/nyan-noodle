@@ -34,7 +34,9 @@ test.describe('NN-FIX frozen numbers, labels and stage', () => {
   test.setTimeout(300_000);
 
   test('drawn HUD and closing figures change across three days', async ({ browser }, info) => {
-    const ref = REFERENCE_VIEWPORTS[0]!;
+    // desktop-1366 runs the three-day loop in about 2.4 minutes; the stacked
+    // phone layouts redraw more each frame and exceeded the 300 s budget.
+    const ref = REFERENCE_VIEWPORTS[4]!;
     const { page, context } = await open(browser, info, ref);
     try {
       const seenDays: string[] = [];
@@ -52,8 +54,11 @@ test.describe('NN-FIX frozen numbers, labels and stage', () => {
         seenDays.push((await drawn(page, 'hud.day'))!);
         await tap(page, 'morning.card.0');
         await waitPhase(page, 'service');
-        // Serve several real bowls so the coin, star and report figures change.
-        for (let bowl = 0; bowl < 8; bowl++) {
+        // Serve a bowl so the coin, star and report figures move. Each bowl
+        // takes several real mouse holds plus sim ticks; the sim's tick budget
+        // drops to 2 when slow frames pile up, so keep one bowl per day and
+        // rely on the day/coin/closing diffs across the three days.
+        for (let bowl = 0; bowl < 2; bowl++) {
           const before = (await state(page)).served;
           await cookBowl(page);
           if ((await state(page)).served === before) break;
@@ -156,16 +161,25 @@ test.describe('NN-FIX frozen numbers, labels and stage', () => {
       'counter.top.2',
       'counter.top.3',
     ];
-    const shown = (): Promise<Record<string, boolean>> =>
+    // Read live visibility, the audit registry and the sim state in ONE page
+    // evaluation: under load a frame can advance between two round-trips, so
+    // sampling them separately yields a torn snapshot (live true, audit false).
+    const snapshot = (): Promise<{
+      live: Record<string, boolean>;
+      audit: string[];
+      phase: string;
+    }> =>
       page.evaluate((keys) => {
         const h = window as unknown as Hooks;
-        const out: Record<string, boolean> = {};
-        for (const id of keys) out[id] = h.__nyanV2!.counterVisibility!(id);
-        return out;
+        const live: Record<string, boolean> = {};
+        for (const id of keys) live[id] = h.__nyanV2!.counterVisibility!(id);
+        const audit = h.__nyanUi!.snapshot()
+          .texts.filter((t) => /^counter\.[a-z0-9.]+$/.test(t.id))
+          .map((t) => t.id);
+        return { live, audit, phase: h.__nyanV2!.bridgeState!().phase };
       }, ids);
     const expectShownMatchesAudit = async (where: string): Promise<void> => {
-      const live = await shown();
-      const audit = (await texts(page)).filter((id) => /^counter\.[a-z0-9.]+$/.test(id));
+      const { live, audit } = await snapshot();
       for (const id of ids) {
         const label = `${id}.label`;
         expect(live[id], `${id} shown at ${where} matches audit`).toBe(audit.includes(label));

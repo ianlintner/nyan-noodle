@@ -37,6 +37,7 @@ export type Hooks = {
     sceneStarts?: number;
     bridgeState?: () => Bridge;
     bridgeAdvance?: (ms: number) => void;
+    bridgeSetTickBudget?: (n: number) => void;
     bridgeWallet?: () => Wallet;
     counterVisibility?: (id: string) => boolean;
     drawnText?: (id: string) => string | undefined;
@@ -116,6 +117,26 @@ export async function press(page: Page, id: string, holdMs = 0): Promise<void> {
 /** Serve one bowl so coin/tip figures change. */
 export async function cookBowl(page: Page): Promise<void> {
   await page.waitForFunction(() => (window as unknown as Hooks).__nyanV2!.bridgeState!().day > 0);
+  // Headless frames are slow enough that the scene's budget governor drops the
+  // sim to 2 ticks/frame. Pin it back to the default 5 so the day advances in
+  // bounded wall-clock time before we drive the real holds.
+  await page.evaluate(() => (window as unknown as Hooks).__nyanV2!.bridgeSetTickBudget?.(5));
+  await page.waitForFunction(
+    () => (window as unknown as Hooks).__nyanV2!.bridgeState!().phase !== 'service',
+    undefined,
+    { timeout: 2_000 },
+  ).catch(() => undefined);
+  // Advance deterministically until a cat is actually waiting: on a busy page
+  // the real-time sim may not have seated anyone within the poll window.
+  await page.evaluate(() => {
+    const h = window as unknown as Hooks;
+    for (let i = 0; i < 200; i++) {
+      const s = h.__nyanV2!.bridgeState!();
+      if (s.phase !== 'service') return;
+      if (s.waitingCats > 0 || s.tick >= 800) return;
+      h.__nyanV2!.bridgeAdvance!(500);
+    }
+  });
   await page.waitForFunction(
     () =>
       (window as unknown as Hooks).__nyanV2!.bridgeState!().phase !== 'service' ||
@@ -123,14 +144,6 @@ export async function cookBowl(page: Page): Promise<void> {
     undefined,
     { timeout: 30_000 },
   );
-  await page.evaluate(() => {
-    const h = window as unknown as Hooks;
-    for (let i = 0; i < 80; i++) {
-      const s = h.__nyanV2!.bridgeState!();
-      if (s.phase !== 'service' || s.tick >= 800) break;
-      h.__nyanV2!.bridgeAdvance!(500);
-    }
-  });
   await press(page, 'counter.pot', 580);
   await press(page, 'counter.basket');
   const toppings = (await texts(page)).filter((id) => /^counter\.top\.\d+\.label$/.test(id));

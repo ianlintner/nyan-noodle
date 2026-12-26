@@ -28,6 +28,8 @@ type V2Hook = {
   drawnText?: (id: string) => string | undefined;
   /** Visibility flag on the actual BitmapText object. */
   drawnVisible?: (id: string) => boolean;
+  /** Test hook: pin the sim tick budget so slow headless frames don't cut it. */
+  bridgeSetTickBudget?: (n: number) => void;
   /** Settled wallet and report, for HUD double-count regressions. */
   bridgeWallet?: () => {
     coins: number;
@@ -155,6 +157,7 @@ export async function bootV2(): Promise<void> {
     bridgeAdvance: bridge ? (ms) => bridge.advance(ms) : undefined,
     drawnText: (id) => drawnText(id),
     drawnVisible: (id) => drawnVisible(id),
+    bridgeSetTickBudget: bridge ? (n) => bridge.setTickBudget(n) : undefined,
     bridgeWallet: bridge
       ? () => {
           const s = bridge.getState();
