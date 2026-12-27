@@ -2,6 +2,14 @@
 // Legacy anims (idle/walk/sit/slurp/happy/sleepy) on the 4 A1 coats are built
 // by coats.mjs/tabby.mjs; this module supplies ONLY the 5 new anims on those
 // coats plus the complete 11-anim matrix for the 8 new coats.
+//
+// Composition contract (the thing the review rounds kept tripping on):
+//   fur layer  -> breed markings (torso/ear/tail only, never a face cell)
+//              -> props/limbs
+//              -> FACE, owned by exactly one expression function per pose.
+// `legacyFace` and `newFace` are the only writers of eyes/mouth/nose, so a
+// marking can never repaint a blink and a pose can never end up with two
+// noses.
 import { CanvasV2 } from '../canvas.mjs';
 import {
   PALETTE_MAP,
@@ -30,25 +38,48 @@ export const ALL_COUNTS = {
   ...NEW_COUNTS,
 };
 
+/** Paw fill for a breed: the explicit `sock` token, else its belly colour. */
+const sockOf = (P) => P.sock ?? P.belly;
+
+/** Muzzle/nose for a front-facing head. The ONLY nose a front face gets. */
+function muzzle(c, P, hx, hy) {
+  c.rect(hx - 3, hy + 10, 8, 3, P.muzzle);
+  c.set(hx, hy + 10, P.nose);
+}
+
+/** Open eyes: 3x4 filled blocks with a corner highlight (the A1 shape). */
+function openEyes(c, P, hx, hy) {
+  c.rect(hx - 5, hy + 6, 3, 4, P.eye);
+  c.rect(hx + 3, hy + 6, 3, 4, P.eye);
+  c.set(hx - 4, hy + 6, P.highlight);
+  c.set(hx + 4, hy + 6, P.highlight);
+}
+
+/** Closed eyes: ONE flat 3x1 line per eye and nothing else on the block. */
+function shutEyes(c, P, hx, hy, row = 7) {
+  c.rect(hx - 5, hy + row, 3, 1, P.eye);
+  c.rect(hx + 3, hy + row, 3, 1, P.eye);
+}
+
 /**
- * Facial expression for legacy poses on new coats. The head layer is drawn
- * with `withMuzzle: false`, so this is the ONLY place that stamps a nose.
- * Every pose gets its own eye/mouth treatment; slurp no longer falls through
- * to the default open-eyed face.
+ * Facial expression for the legacy poses on new coats. The head layer is
+ * drawn with `withMuzzle: false`, so this is the only place that stamps a
+ * nose. Every pose owns its eye block: `idle_2` is a real blink (no 3x4 eye
+ * block left behind, unlike the A1 frames the frozen hashes pin).
  */
 function legacyFace(c, P, anim, frame, hx, hy) {
   if (anim === 'walk') {
-    // Profile face: one nose on the leading side of the head.
+    // Profile face: one muzzle/nose on the leading side of the head, and the
+    // two eye slits behind it.
     c.rect(hx - 10, hy + 8, 4, 3, P.muzzle);
-    c.set(hx - 10, hy + 8, P.nose);
-    c.rect(hx - 5, hy + 6, 3, 4, P.eye);
-    c.rect(hx + 3, hy + 6, 3, 4, P.eye);
-    c.set(hx - 4, hy + 6, P.highlight);
-    c.set(hx + 4, hy + 6, P.highlight);
+    c.set(hx - 9, hy + 9, P.nose);
+    c.rect(8, hy + 6, 3, 4, P.eye);
+    c.rect(14, hy + 6, 3, 4, P.eye);
+    c.set(9, hy + 6, P.highlight);
+    c.set(15, hy + 6, P.highlight);
     return;
   }
-  c.rect(hx - 3, hy + 10, 8, 3, P.muzzle);
-  c.set(hx, hy + 10, P.nose);
+  muzzle(c, P, hx, hy);
   if (anim === 'slurp') {
     // Squinting eyes, wide open mouth and a tongue that moves each frame.
     c.rect(hx - 5, hy + 7, 3, 1, P.eye);
@@ -56,85 +87,101 @@ function legacyFace(c, P, anim, frame, hx, hy) {
     c.rect(hx - 2, hy + 12, 5, 3, P.dark);
     c.rect(hx - 1 + (frame % 3), hy + 13, 3, 2, P.blush);
     c.set(hx + 2, hy + 11, P.highlight);
-  } else if (anim === 'sit' || anim === 'happy') {
-    if (anim === 'sit') {
-      c.rect(hx - 5, hy + 6, 3, 4, P.eye);
-      c.rect(hx + 3, hy + 6, 3, 4, P.eye);
-      c.set(hx - 4, hy + 6, P.highlight);
-      c.set(hx + 4, hy + 6, P.highlight);
-      c.rect(hx - 2, hy + 13, 5, 1, P.highlight);
-    } else {
-      c.bitmap(hx - 6, hy + 6, ['i.i', '.i.'], { i: P.eye });
-      c.rect(hx + 4, hy + 6, 3, 2, P.eye);
-    }
+  } else if (anim === 'sit') {
+    openEyes(c, P, hx, hy);
+    c.rect(hx - 2, hy + 13, 5, 1, P.highlight);
+    c.set(hx - 1 + frame, hy + 14, P.blush);
+  } else if (anim === 'happy') {
+    c.bitmap(hx - 6, hy + 6, ['i.i', '.i.'], { i: P.eye });
+    c.rect(hx + 4, hy + 6, 3, 2, P.eye);
     c.set(hx - 1 + frame, hy + 14, P.blush);
   } else if (anim === 'sleepy') {
-    c.rect(hx - 5, hy + 7, 3, 1, P.eye);
-    c.rect(hx + 3, hy + 7, 3, 1, P.eye);
+    shutEyes(c, P, hx, hy);
     c.rect(hx - 2, hy + 13, 3 - (frame % 2), 1, P.dark);
+  } else if (anim === 'idle' && frame === 2) {
+    shutEyes(c, P, hx, hy);
   } else {
-    // idle: open eyes, blink on frame 2.
-    c.rect(hx - 5, hy + 6, 3, 4, P.eye);
-    c.rect(hx + 3, hy + 6, 3, 4, P.eye);
-    c.set(hx - 4, hy + 6, P.highlight);
-    c.set(hx + 4, hy + 6, P.highlight);
-    if (frame === 2) {
-      c.rect(hx - 5, hy + 7, 3, 1, P.primary);
-      c.rect(hx + 3, hy + 7, 3, 1, P.primary);
-    }
+    openEyes(c, P, hx, hy);
   }
 }
 
-/** Final facial pass for new poses, drawn after breed markings. */
+/** Final facial pass for the 5 new poses, drawn after the markings. */
 function newFace(c, P, mode, hx, hy) {
-  c.rect(hx - 3, hy + 10, 8, 3, P.muzzle);
-  c.set(hx, hy + 10, P.nose);
-  if (mode === 'open') {
-    c.rect(hx - 5, hy + 6, 3, 4, P.eye);
-    c.rect(hx + 3, hy + 6, 3, 4, P.eye);
-    c.set(hx - 4, hy + 6, P.highlight);
-    c.set(hx + 4, hy + 6, P.highlight);
-  } else if (mode === 'happy') {
+  muzzle(c, P, hx, hy);
+  if (mode === 'open') openEyes(c, P, hx, hy);
+  else if (mode === 'happy') {
     c.bitmap(hx - 6, hy + 6, ['i.i', '.i.'], { i: P.eye });
     c.rect(hx + 4, hy + 6, 3, 2, P.eye);
+  } else if (mode === 'closed') shutEyes(c, P, hx, hy, 7);
+  else shutEyes(c, P, hx, hy, 7); // 'sleep': heavier lid, see nap
+}
+
+/** Shared head+ears block for the 5 new poses. */
+function newHead(c, P, shape, hx, hy) {
+  c.ellipse(hx + 1, hy + 1, 10, 8, P.primary);
+  c.rect(hx - 7, hy + 7, 15, 5, P.primary);
+  c.rect(hx - 7, hy + 11, 15, 2, P.secondary);
+  c.rect(hx + 8, hy + 2, 2, 8, P.secondary);
+  const ey = hy - 8;
+  if (shape === 2) {
+    // Folded ears (bobtail): round flaps flat against the skull.
+    c.ellipse(hx - 6, ey + 2, 3, 2, P.primary);
+    c.ellipse(hx + 6, ey + 2, 3, 2, P.primary);
+    c.rect(hx - 7, ey + 3, 4, 1, P.earInner);
+    c.rect(hx + 4, ey + 3, 4, 1, P.earInner);
+  } else if (shape === 1) {
+    // Tall pointy ears (siamese / ragdoll).
+    c.bitmap(hx - 7, ey, ['o.....o', 'oo...oo', 'oep.peo', '.pp.pp.'], {
+      o: P.primary,
+      e: P.earInner,
+      p: P.accent,
+    });
   } else {
-    c.rect(hx - 5, hy + 7, 3, 1, P.dark);
-    c.rect(hx + 3, hy + 7, 3, 1, P.dark);
+    c.bitmap(hx - 8, ey, ['oo.....oo', 'oep...peo', '.pp...pp.'], {
+      o: P.primary,
+      e: P.earInner,
+      p: P.accent,
+    });
+    c.rect(hx - 7, ey + 3, 14, 1, P.accent);
   }
+  if (P.innerWedge) {
+    c.set(hx - 6, ey + 1, P.innerWedge);
+    c.set(hx - 2, ey + 1, P.innerWedge);
+  }
+  return shape;
 }
 
 /**
- * Draw one of the five new A2 poses with clear limbs and prop silhouettes.
- * Head position follows the pose (tilt for pet, lowered for nap), props are
- * gripped by a paw, and every frame changes silhouette detail. Breed markings
- * are applied to the fur first; the face is composed last so no patch can
- * repaint the expression.
+ * Draw one of the five new A2 poses. Each pose owns its torso (never the
+ * standing `drawBody` silhouette), its head anchor and its prop limb.
  */
 function newPose(c, P, anim, frame, coat, shape) {
   const t = frame % 2;
   const breathing = frame % 3;
-  const hy = anim === 'nap' ? 30 : anim === 'pet' ? 18 - Math.floor(frame / 2) : 14;
-  const hx = anim === 'pet' ? 14 + Math.floor(frame / 2) : 16;
-  // Each pose owns its torso. Never call drawBody here: it paints a full
-  // standing silhouette (y=22..41) under crouched/curled poses and hides
-  // raised/differently placed limbs.
+  const hy = anim === 'nap' ? 29 : anim === 'pet' ? 17 - Math.min(frame, 2) : 14;
+  const hx = anim === 'pet' ? 14 + Math.min(frame, 2) : 16;
+  let torsoY = 27;
   if (anim === 'nap') {
-    // Low sleeping loaf only: no standing torso, no upright tail.
+    // Low sleeping loaf: no standing torso, no upright tail. The head rests
+    // forward at y=29..43 with its ears above it, so the whole silhouette is
+    // one low shape and no markings are scattered on the forehead.
+    torsoY = 39;
     c.ellipse(16, 40, 11, 5, P.primary);
     c.rect(7, 42, 18, 2, P.secondary);
     c.rect(20, 35, 5, 5, P.primary);
     c.rect(22, 34, 3, 2, P.secondary);
-    // Breed tail wraps across the loaf instead of standing upright.
     c.rect(9, 41 + t, 9, 2, P.secondary);
     c.set(shape === 4 ? 23 : 10, 40 + t, P.highlight ?? P.accent);
   } else if (anim === 'pet') {
-    // Crouched on the floor: an oval body, no standing legs; head leans in.
+    // Crouched on the floor: an oval body, no standing legs; the head tilts
+    // left as the cat leans into the hand under its chin.
+    torsoY = 31;
     c.ellipse(15, 39, 9, 6, P.primary);
     c.rect(10, 42, 12, 2, P.secondary);
-    c.rect(11, 43, 3, 1, P.gold);
-    c.rect(18, 43, 3, 1, P.gold);
+    c.rect(14, 42, 3, 1, P.belly);
     c.rect(21, 41, 5, 4, P.primary);
-  } else if (anim === 'wave' || anim === 'cook' || anim === 'carry') {
+    c.rect(7, 38, 3, 3, P.secondary);
+  } else {
     // Standing body kept narrow (x=10..22) so an outside paw or prop can
     // extend beyond the silhouette instead of merging into it.
     c.ellipse(16, 30, 7, 9, P.primary);
@@ -151,53 +198,37 @@ function newPose(c, P, anim, frame, coat, shape) {
       c.set(6 + 2 * t, 44 - 2 * t, P.gold);
     }
   }
-  // Head and ears follow the pose anchor, so the tilt stays attached.
-  c.ellipse(hx + 1, hy + 1, 10, 8, P.primary);
-  c.rect(hx - 7, hy + 7, 15, 5, P.primary);
-  c.rect(hx - 7, hy + 11, 15, 2, P.secondary);
-  c.rect(hx + 8, hy + 2, 2, 8, P.secondary);
-  const ey = hy - 8;
-  if (shape === 2) {
-    c.ellipse(hx - 6, ey + 2, 3, 2, P.primary);
-    c.ellipse(hx + 6, ey + 2, 3, 2, P.primary);
-    c.rect(hx - 7, ey + 3, 4, 1, P.earInner);
-    c.rect(hx + 4, ey + 3, 4, 1, P.earInner);
-  } else {
-    c.bitmap(hx - 7, ey, ['o.....o', 'oo...oo', 'oep.peo', '.pp.pp.'], {
-      o: P.primary,
-      e: P.earInner,
-      p: P.accent,
-    });
-  }
-  if (P.innerWedge) {
-    c.set(hx - 6, ey + 1, P.innerWedge);
-    c.set(hx - 2, ey + 1, P.innerWedge);
-  }
+  newHead(c, P, shape, hx, hy);
+  // Breed markings: torso/ear/tail patches only, on fur that exists.
+  coatSignature(c, coat, frame, P, torsoY);
+  // Frame-to-frame accent so every 3/4-frame loop has motion even where a
+  // breed patch collides with a pose prop.
+  const accentX = anim === 'cook' ? 7 : anim === 'nap' ? 12 : 11;
+  c.set(accentX + frame, anim === 'nap' ? 33 : 32, P.highlight ?? P.accent);
 
-  let mode = 'closed';
+  let mode = 'open';
   if (anim === 'wave') {
-    // One paw raised high well outside the torso (x<=23) and tail (x<=25).
+    // One paw raised clear of the torso and tail, with a paw arm that bridges
+    // back to the shoulder so the silhouette stays a single component.
     const wx = t ? 2 : 26;
     const wy = 22 - (frame % 3);
     c.rect(wx, wy, 3, 9, P.primary);
-    c.rect(wx, wy - 1, 3, 2, P.secondary);
+    c.rect(wx, wy - 1, 3, 2, sockOf(P));
     c.set(wx + 1, wy - 2, P.blush);
-    // Arm bridges the outside paw to the torso so the silhouette stays one
-    // connected shape while the paw still protrudes past the body outline.
-    const armX = t ? wx + 3 : 22;
-    c.rect(armX, wy + 6, t ? 7 : 4, 3, P.primary);
-    mode = 'open';
+    c.rect(t ? wx + 3 : 22, wy + 6, t ? 7 : 4, 3, P.primary);
     c.bitmap(12, hy + 12, ['.i.', 'i.i'], { i: P.blush });
   } else if (anim === 'cook') {
-    // Ladle shaft rises at x=24..25, outside the narrow standing torso;
-    // the pot sits left of the rear leg so the counter never cuts it off.
+    // Ladle shaft rises at x=24..25, outside the narrow torso; the pot sits
+    // left of the rear leg so the counter never cuts the cat off. The paw is
+    // drawn AFTER the markings so the grip is visible on every breed.
     c.rect(3, 40, 11, 4, 'woodMid');
     c.rect(5, 36, 8, 4, 'slate');
     c.rect(6, 35, 6, 1, 'steamWhite');
     c.rect(24, 17 + breathing, 2, 16, 'woodLight');
     c.ellipse(23, 34, 3, 2, 'steamWhite');
     for (let i = 0; i < 3; i++) c.set(6 + i * 3, 34 - ((frame + i) % 3), 'steamWhite');
-    mode = 'open';
+    c.rect(22, 17 + breathing, 5, 4, P.primary);
+    c.set(24, 18 + breathing, P.blush);
   } else if (anim === 'carry') {
     // Bowl held in front with both paws; steam rises with the stride.
     c.ellipse(16, 37, 8, 4, 'brothGold');
@@ -208,48 +239,38 @@ function newPose(c, P, anim, frame, coat, shape) {
     c.rect(20, 34, 4, 4, P.secondary);
     c.rect(11 + t, 30 - breathing, 2, 1, 'steamWhite');
     c.rect(19 - t, 29 - breathing, 2, 1, 'steamWhite');
-    mode = 'open';
   } else if (anim === 'pet') {
-    // Hand under the chin; heart rises as the cat leans into it.
+    // Hand cupping the chin from the right, heart bobbing above the head.
     c.rect(21, hy + 12, 5, 7, 'paperPink');
     c.ellipse(23, hy + 11, 3, 3, 'blossomPale');
     mode = 'happy';
-    c.set(13 + frame, hy - 6, 'sakura');
-    c.set(22, hy - 7 + t, 'paperPink');
+    c.set(13 + frame, hy - 4, 'sakura');
+    c.set(22, hy - 6 + t, 'paperPink');
     c.rect(10 + frame, 41, 2, 1, P.highlight);
   } else {
-    // nap: closed eyes and a drifting zzz; period-3 marks keep the f2->f0 seam.
+    // nap: closed eyes and a drifting zzz.
+    mode = 'closed';
     c.rect(22 + Math.floor(frame / 2), hy - 3 + t, 3, 1, 'lavenderSleep');
     c.rect(24, hy - 5 + t, 2, 1, 'lavenderSleep');
     c.rect(10, 40, 12, 1, P.dark);
-    c.rect(13 + frame, 38 + (frame % 2), 3, 1, P.highlight);
+    c.rect(13 + frame, 38 + t, 3, 1, P.highlight);
   }
-  // Breed markings are torso/ear/tail patches only: no facial features.
-  coatSignature(c, coat, frame, P, hy, hx, false);
-  // Breathing accent drawn last so signature patches cannot erase the
-  // frame-to-frame difference in 3-frame poses (cook/pet/nap loop seam).
-  const accentX = anim === 'cook' ? 7 : anim === 'nap' ? 12 : 11;
-  c.set(accentX + frame, anim === 'nap' ? 33 : 32, P.highlight ?? P.accent);
-  if (anim === 'cook') {
-    // Paw closes around the ladle shaft after markings, so the grip stays
-    // visible for every breed.
-    c.rect(22, 17 + breathing, 5, 4, P.primary);
-    c.set(24, 18 + breathing, P.blush);
-  }
-  // Expression last: one nose, correct eye shape, no overpaint by markings.
+  // Expression last: one muzzle, one nose, the pose's own eye shape.
   newFace(c, P, mode, hx, hy);
 }
+
+/** Standing-torso belly row for the legacy poses on the new coats. */
+const legacyTorsoY = (anim) => (anim === 'slurp' ? 32 : 26);
 
 /** Build a single new-animation cat frame for any coat. */
 export function buildA2CatFrame(coat, anim, frame) {
   const P = COATS_A2[coat] ?? PALETTE_MAP[coat];
   const c = new CanvasV2(W, H);
   if (NEW_ANIMS.includes(anim)) {
-    const tailShape = anim === 'nap' ? 2 : (P.tailShape ?? 0);
     // A sleeping loaf owns its wrapped tail; the generic upright/flick tail
     // would paint a standing tail beside the low body.
-    if (anim !== 'nap') drawTail(c, anim, frame, P, tailShape);
-    newPose(c, P, anim, frame, coat, tailShape);
+    if (anim !== 'nap') drawTail(c, anim, frame, P, P.tailShape ?? 0);
+    newPose(c, P, anim, frame, coat, P.tailShape ?? 0);
     return applyOutline(c).toImage();
   }
   // Legacy anim on a new coat: reuse the rig layers, then stamp identity.
@@ -267,16 +288,14 @@ export function buildA2CatFrame(coat, anim, frame) {
     drawBody(c, anim, frame, P);
   }
   drawPattern(c, anim, frame, P);
-  // Only the head silhouette: legacyFace owns the nose, preventing doubles.
+  // Head silhouette only: legacyFace owns the muzzle and nose.
   drawHead(c, anim, frame, P, false);
   drawEars(c, anim, frame, P, P.earShape ?? 0);
-  legacyFace(c, P, anim, frame, hx, hy);
-  const stampEyes = ['sit', 'walk'].includes(anim) || (anim === 'idle' && frame !== 2);
-  coatSignature(c, coat, frame, P, hy, hx, stampEyes);
-  // Re-apply the expression after markings so patches never cover the face.
+  // Markings are torso/ear/tail only, so they cannot erase an eye or mouth.
+  coatSignature(c, coat, frame, P, legacyTorsoY(anim));
   legacyFace(c, P, anim, frame, hx, hy);
   // Frame-varying belly breathing mark: some coat signatures (e.g. tuxedo's
-  // bib) cover the legacy mouth animation, so guarantee distinct pixels here.
+  // bib) cover the leg line, so guarantee distinct pixels here.
   c.set(14 + (frame % 3), 39 + Math.floor(frame / 3), P.highlight);
   return applyOutline(c).toImage();
 }

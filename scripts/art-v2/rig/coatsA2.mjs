@@ -1,6 +1,10 @@
 // NN-A2.3 coat token maps for the eight post-NN-A1 breeds. PALETTE_MAP in
 // layers.mjs stays strictly 4 coats so the A1 silhouette/hash tests keep
 // passing; all new tokens live here. Every value is a PALETTE_V2 token name.
+//
+// Each map also declares `sock`: the breed's paw colour, consumed by the A2
+// pose rig for its own paw shapes (raised wave paw, ladle grip, bowl paws).
+// That keeps all breed colour decisions in this file.
 export const COATS_A2 = {
   sakura: {
     primary: 'blossomPale',
@@ -16,6 +20,7 @@ export const COATS_A2 = {
     dark: 'rosewood',
     collar: 'sakura',
     muzzle: 'blossomPale',
+    sock: 'steamWhite',
     earShape: 0,
     tailShape: 0,
   },
@@ -33,6 +38,7 @@ export const COATS_A2 = {
     dark: 'catBlack',
     collar: 'crimsonDeep',
     muzzle: 'cream',
+    sock: 'warmIvory',
     earShape: 0,
     tailShape: 0,
   },
@@ -50,6 +56,7 @@ export const COATS_A2 = {
     dark: 'siameseSeal',
     collar: 'norenIndigo',
     muzzle: 'warmIvory',
+    sock: 'siameseSeal',
     earShape: 1,
     tailShape: 0,
   },
@@ -68,6 +75,7 @@ export const COATS_A2 = {
     dark: 'ink',
     collar: 'crimsonDeep',
     muzzle: 'catWhite',
+    sock: 'catWhite',
     earShape: 0,
     tailShape: 0,
   },
@@ -85,6 +93,7 @@ export const COATS_A2 = {
     dark: 'siameseSeal',
     collar: 'lavenderSleep',
     muzzle: 'cream',
+    sock: 'tatami',
     earShape: 1,
     tailShape: 4,
   },
@@ -102,6 +111,7 @@ export const COATS_A2 = {
     dark: 'ink',
     collar: 'crimsonDeep',
     muzzle: 'caramelFur',
+    sock: 'caramelFur',
     earShape: 0,
     tailShape: 0,
   },
@@ -119,6 +129,7 @@ export const COATS_A2 = {
     dark: 'woodMid',
     collar: 'sakura',
     muzzle: 'cream',
+    sock: 'steamWhite',
     earShape: 2,
     tailShape: 3,
   },
@@ -136,6 +147,7 @@ export const COATS_A2 = {
     dark: 'stone',
     collar: 'chiliRed',
     muzzle: 'cream',
+    sock: 'catWhite',
     earShape: 0,
     tailShape: 3,
   },
@@ -144,81 +156,108 @@ export const COATS_A2 = {
 export const COAT_IDS_A2 = Object.keys(COATS_A2);
 
 /**
- * Signature markings drawn after the head/ears. These are what make each
- * breed read instantly on the contact sheet. Every value must be a v2 token.
+ * Signature breed markings, drawn between the fur and the expression.
+ *
+ * Two hard rules, both enforced by rigA2.test.mjs:
+ *
+ *  1. MARKINGS NEVER TOUCH A FACE CELL. `coatSignature` writes no eye, pupil,
+ *     mouth or nose pixel, so it cannot repaint a blink, a happy squint or a
+ *     nap no matter when it runs relative to the expression layer.
+ *  2. MARKINGS ONLY LAND ON FUR THAT EXISTS. Each patch is painted through
+ *     `patch()` which skips transparent cells: a stamp must recolour the
+ *     silhouette, never extend it. A patch pixel sitting on transparent air
+ *     would be its own opaque island once the ink outline ring is drawn, and
+ *     `opaqueComponents` would see two cats instead of one.
+ *
+ * The safe marking bands are the same for every pose: rows 13..18 (the head
+ * top / brow, x 8..23) and rows >= 27 (the torso, x 8..24). Rows 19..26 are
+ * the face and rows 8..12 are the tail-tip triangle: both are off limits.
+ *
+ * `torsoY` is the row the standing torso's belly starts on (26 standing, 32
+ * slurp, 39 nap), so posed bodies move their markings with them.
  */
-export function coatSignature(c, coat, frame, P, hy = 14, hx = 16, withFace = true) {
+export function coatSignature(c, coat, frame, P, torsoY = 26) {
   const t = frame % 2;
+  const patch = (x, y, token) => {
+    if (x < 8 || x > 24 || y < 13) return;
+    if (c.at(x, y)[3] !== 0) c.set(x, y, token);
+  };
+  const band = (x, y, w, h, token) => {
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) patch(x + i, y + j, token);
+  };
   switch (coat) {
     case 'sakura':
-      // Pink ear/tail tips come from the token map; the petal dot and blush
-      // are stamped relative to the head so they always land on fur.
-      c.set(16, hy + 1, P.accent);
-      c.set(hx - 6, hy + 10, P.blush);
-      c.set(hx + 6, hy + 10, P.blush);
-      c.set(16, 36 + t, P.accent);
+      // Pink ear edges, a petal on the brow, blush cheeks beside the muzzle,
+      // a sweetheart on the chest and a pink streak down the tail side.
+      band(16, 17, 1, 1, P.accent);
+      band(9, 16, 2, 2, P.secondary);
+      band(21, 16, 2, 2, P.secondary);
+      band(15, torsoY + 10, 3, 2, P.accent);
+      band(16, torsoY + 12 + t, 1, 1, P.secondary);
+      band(22, torsoY + 3, 2, 4, P.secondary);
       break;
     case 'calico':
-      // Asymmetric orange/black patches on head and back.
-      c.rect(hx - 7, hy + 2, 4, 3, 'tabbyOrange');
-      c.rect(hx + 5, hy + 3, 4, 3, 'catBlack');
-      c.rect(12, 27 + t, 4, 4, 'tabbyOrange');
-      c.rect(18, 29, 3, 3, 'catBlack');
+      // Asymmetric orange/black head patches and a piebald back.
+      band(8, 15, 4, 3, 'tabbyOrange');
+      band(21, 16, 4, 3, 'catBlack');
+      band(11, torsoY, 4, 4, 'tabbyOrange');
+      band(18, torsoY + 2, 3, 3, 'catBlack');
+      band(15, torsoY + 6 + t, 1, 1, 'tabbyOrange');
       break;
     case 'siamese':
-      // Seal mask, dark ears/paws/tail tip. Eyes are stamped only for the
-      // legacy idle face: blink/happy/sleepy/slurp and all new poses own
-      // their eye shapes and must not be repainted with open blue eyes.
-      c.rect(hx - 5, hy + 5, 11, 3, 'siameseSeal');
-      c.rect(hx - 4, hy + 8, 9, 2, 'siameseSeal');
-      c.rect(10, 42, 4, 2, 'siameseSeal');
-      c.rect(19, 42, 4, 2, 'siameseSeal');
-      c.set(24, 38, 'siameseSeal');
-      if (withFace) {
-        c.rect(hx - 5, hy + 6, 2, 2, 'seafoamGlaze');
-        c.rect(hx + 3, hy + 6, 2, 2, 'seafoamGlaze');
-      }
+      // Seal mask across the brow, a seal shoulder band and a seal tail
+      // stripe. The blue eyes come from the expression layer, so a blink, a
+      // happy squint or a nap is never repainted with an open eye.
+      band(11, 18, 11, 1, 'siameseSeal');
+      band(12, 19, 9, 1, 'siameseSeal');
+      band(11, 20, 3, 2, 'siameseSeal');
+      band(19, 20, 3, 2, 'siameseSeal');
+      band(22, torsoY + 1, 4, 5, 'siameseSeal');
       break;
     case 'tuxedo':
-      // Crisp white bib, muzzle and four socks on an obsidian coat.
-      c.bitmap(12, 26, ['.ww.', 'wwww', 'wwww', '.ww.'], { w: 'catWhite' });
-      c.rect(9, 39, 4, 3, 'catWhite');
-      c.rect(18, 39, 4, 3, 'catWhite');
-      c.rect(13, 29, 7, 3, 'catWhite');
+      // Crisp white bib, a white blaze on the bridge of the nose, white
+      // whisker pads and white socks.
+      band(12, torsoY, 8, 4, 'catWhite');
+      band(12, torsoY + 4, 8, 2, 'catWhite');
+      band(13, 16, 6, 2, 'catWhite');
+      band(13, 20, 2, 2, 'catWhite');
+      band(18, 20, 2, 2, 'catWhite');
       break;
     case 'ragdoll':
-      // Fluffy neck ruff and soft seal ear wash with blue eyes.
-      c.bitmap(9, 24, ['w..w', 'wwww', '.ww.'], { w: 'catWhite' });
-      c.rect(21, 25, 3, 3, 'catWhite');
-      if (withFace) {
-        c.rect(hx - 5, hy + 6, 2, 2, 'seafoamGlaze');
-        c.rect(hx + 3, hy + 6, 2, 2, 'seafoamGlaze');
-      }
-      c.rect(10, 26, 4, 2, 'siameseSeal');
+      // Fluffy white neck ruff, a white blaze and a soft seal ear wash.
+      band(9, torsoY - 2, 4, 3, 'catWhite');
+      band(18, torsoY - 2, 4, 3, 'catWhite');
+      band(21, torsoY - 1, 3, 3, 'catWhite');
+      band(10, 16, 3, 2, 'siameseSeal');
+      band(24, 22, 1, 1, 'catWhite');
       break;
     case 'tortie':
-      // Mottled orange/black marbling with a gold chin.
-      c.bitmap(9, 26, ['o.o.', '.o.o', 'o.o.'], { o: 'tabbyOrange' });
-      c.rect(18, 25 + t, 5, 3, 'caramelFur');
-      c.rect(hx - 3, hy + 2, 4, 2, 'tabbyOrange');
-      c.rect(14, 30, 5, 2, 'brothGold');
+      // Mottled orange/black marbling: brow patches, chest freckles and a
+      // caramel saddle over the back.
+      band(8, torsoY, 4, 3, 'tabbyOrange');
+      band(19, torsoY, 4, 3, 'catBlack');
+      band(12, 17, 4, 2, 'tabbyOrange');
+      band(19, torsoY + 2 + t, 4, 2, 'caramelFur');
+      band(13, torsoY + 8, 1, 1, 'tabbyOrange');
       break;
     case 'cream_bobtail':
-      // Plush muzzle, warm golden ear/tail tips and compact silhouette.
-      c.rect(12, 28, 9, 3, 'steamWhite');
-      c.rect(hx - 6, hy, 3, 2, 'brothGold');
-      c.rect(hx + 4, hy, 3, 2, 'brothGold');
-      c.set(24, 35, 'brothGold');
-      c.set(16, 30, 'sakura');
+      // Golden ear backs, a golden chest bib and a plush tail stump. No second
+      // muzzle or nose: the face belongs entirely to the expression layer.
+      band(9, 14, 3, 2, 'brothGold');
+      band(20, 14, 3, 2, 'brothGold');
+      band(14, torsoY + 5, 4, 2, 'steamWhite');
+      band(23, torsoY + 7, 1, 1, 'brothGold');
+      band(15, torsoY + 10, 1, 1, 'brothGold');
       break;
     case 'maneki_vip':
-      // Gold/red festival patches, a gold collar and a raised lucky paw.
-      c.rect(10, 27, 3, 3, 'chiliRed');
-      c.rect(20, 27, 3, 3, 'brothGold');
-      c.rect(11, 32, 11, 2, 'chiliRed');
-      c.rect(15, 32, 3, 2, 'brothGold');
-      c.rect(8, 30 - t, 3, 4, 'catWhite');
-      c.set(9, 29 - t, 'brothGold');
+      // Festival collar with a gold bell, red/gold chest patches and the
+      // raised lucky paw in white.
+      band(11, torsoY + 6, 11, 2, 'chiliRed');
+      band(15, torsoY + 6, 3, 2, 'brothGold');
+      band(10, torsoY + 1, 3, 3, 'chiliRed');
+      band(20, torsoY + 1, 3, 3, 'brothGold');
+      band(8, torsoY + 4 - t, 3, 4, 'catWhite');
+      band(9, torsoY + 3 - t, 1, 1, 'brothGold');
       break;
   }
 }

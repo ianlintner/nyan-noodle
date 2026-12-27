@@ -199,81 +199,146 @@ describe('NN-A2.3 breed roster and animation matrix', () => {
 describe('NN-A2.3 pose composition and sheet alpha', () => {
   const allCoats = [...Object.keys(PALETTE_MAP), ...COAT_IDS_A2];
 
+  /** Eye-token pixels in the two 3x3 eye blocks, tagged with their row offset. */
+  const eyeBlock = (image, hx, hy, token) => {
+    const out = [];
+    for (const bx of [hx - 5, hx + 3])
+      for (let y = hy + 6; y < hy + 9; y++)
+        for (let x = bx; x < bx + 3; x++)
+          if (hexAt(image, x, y) === PALETTE_V2[token]) out.push([x, y, y - hy]);
+    return out;
+  };
+
+  /** Rows carrying the nose token, with the matching columns. */
+  const noseRows = (image, token) => {
+    const hex = PALETTE_V2[token];
+    const rows = new Map();
+    for (let y = 0; y < image.h; y++)
+      for (let x = 0; x < image.w; x++)
+        if (hexAt(image, x, y) === hex) rows.set(y, [...(rows.get(y) ?? []), x]);
+    return rows;
+  };
+
+  const opaque = (image) => image.rgba.reduce((n, v, i) => n + (i % 4 === 3 && v ? 1 : 0), 0);
+
+  // Front-facing poses: [anim, nose row, nose column]. The nose is one cell at
+  // (hx, hy + 10); a pose painted over a standing head used to leave a second
+  // muzzle-width nose row higher up.
+  const FRONT = [
+    ['idle', 24, 16],
+    ['sit', 24, 16],
+    ['slurp', 26, 16],
+    ['happy', 24, 16],
+    ['sleepy', 24, 16],
+    ['wave', 24, 16],
+    ['cook', 24, 16],
+    ['carry', 24, 16],
+    ['pet', 27, 14],
+    ['nap', 39, 16],
+  ];
+
   it('draws one nose per face and a distinct slurp expression', () => {
     for (const coat of allCoats) {
       const P = COATS_A2[coat] ?? PALETTE_MAP[coat];
       const walk = buildA2CatFrame(coat, 'walk', 0);
       // One profile nose on the leading side; no second front-facing nose.
-      const hasNose = (() => {
-        for (let y = 18; y < 28; y++)
-          for (let x = 2; x < 14; x++) if (hexAt(walk, x, y) === PALETTE_V2[P.nose]) return true;
-        return false;
-      })();
-      expect(hasNose, `${coat} walk profile nose`).toBe(true);
+      expect(hexAt(walk, 5, 24), `${coat} walk profile nose`).toBe(PALETTE_V2[P.nose]);
       expect(hexAt(walk, 16, 25), `${coat} walk front nose`).not.toBe(PALETTE_V2[P.nose]);
       const slurp = buildA2CatFrame(coat, 'slurp', 1);
       expect(hexAt(slurp, 14, 29), `${coat} slurp mouth`).toBe(PALETTE_V2[P.dark]);
     }
   });
 
-  it('keeps closed, happy and sleepy eyes free of breed eye overpaint', () => {
-    for (const [coat, eye] of [
-      ['siamese', 'seafoamGlaze'],
-      ['ragdoll', 'seafoamGlaze'],
-    ]) {
-      const blink = buildA2CatFrame(coat, 'idle', 2);
-      // A blink is a flat closed line, never the idle blue 2x2 eye block.
-      expect(hexAt(blink, 11, 21), `${coat} blink`).not.toBe(PALETTE_V2.seafoamGlaze);
-      expect(hexAt(blink, 11, 21), `${coat} blink`).not.toBe(PALETTE_V2[COATS_A2[coat].highlight]);
-      const nap = buildA2CatFrame(coat, 'nap', 0);
-      // Sleeping eyes are closed ink lines, never open blue eye blocks.
-      expect(hexAt(nap, 11, 37), `${coat} nap closed eye`).not.toBe(PALETTE_V2[eye]);
+  it('draws exactly one front nose per pose across all 12 coats', () => {
+    for (const coat of allCoats) {
+      const P = COATS_A2[coat] ?? PALETTE_MAP[coat];
+      // Black's gold nose token doubles as its whisker gold and sakura's dark
+      // nose is also its mouth, so the width probe runs on unique noses only.
+      const uniqueNose = P.nose !== P.dark && coat !== 'black';
+      for (const [anim, noseY, noseX] of FRONT) {
+        const image = buildA2CatFrame(coat, anim, 0);
+        const rows = noseRows(image, P.nose);
+        expect(rows.get(noseY) ?? [], `${coat}/${anim} nose row`).toContain(noseX);
+        if (!uniqueNose) continue;
+        for (const [y, xs] of rows) {
+          if (y === noseY) continue;
+          const face = y >= 18 && y <= 30;
+          expect(xs.length, `${coat}/${anim} stray nose band y=${y}`).toBeLessThanOrEqual(
+            face ? 4 : 8,
+          );
+        }
+      }
+    }
+  });
+
+  it('closes the eye block on every blink, sleepy and nap frame', () => {
+    // A closed lid paints only row hy+7; the old half-blink left a 3x4 open
+    // eye with a fur stripe through it. Assert the whole block, both eyes.
+    for (const coat of COAT_IDS_A2) {
+      const P = COATS_A2[coat];
+      const closed = [
+        ['idle', 2, 14],
+        ['sleepy', 0, 14],
+        ['sleepy', 3, 14],
+        ['nap', 0, 29],
+      ];
+      for (const [anim, frame, hy] of closed) {
+        const image = buildA2CatFrame(coat, anim, frame);
+        const rows = new Set(eyeBlock(image, 16, hy, P.eye).map(([, , dy]) => dy));
+        expect(rows, `${coat} ${anim}_${frame} lid rows`).toEqual(new Set([7]));
+        expect(eyeBlock(image, 16, hy, P.highlight), `${coat} ${anim}_${frame} hl`).toEqual([]);
+      }
+      // The open idle frame still has two full eye blocks, so the closed-lid
+      // assertions above are not vacuous.
       const idle = buildA2CatFrame(coat, 'idle', 0);
-      expect(hexAt(idle, 11, 20), `${coat} idle blue eye`).toBe(PALETTE_V2[eye]);
+      expect(eyeBlock(idle, 16, 14, P.eye), `${coat} idle eye`).toHaveLength(16);
     }
   });
 
   it('renders each new pose silhouette across all 12 coats', () => {
     for (const coat of allCoats) {
       const P = COATS_A2[coat] ?? PALETTE_MAP[coat];
-      // Ears start at y=22; a low loaf never has a standing torso above
-      // that. Check the mid-torso: no leg columns at y=44 (unlike drawBody).
+      // Nap is a low loaf: no standing torso above its ears, no leg columns,
+      // far fewer pixels than the standing wave pose.
       const nap = buildA2CatFrame(coat, 'nap', 0);
       const napBox = opaqueBox(nap);
-      expect(napBox.minY, `${coat} nap top`).toBeGreaterThanOrEqual(21);
+      expect(napBox.minY, `${coat} nap top`).toBeGreaterThanOrEqual(19);
       expect(napBox.maxY, `${coat} nap bottom`).toBeLessThanOrEqual(46);
       expect(napBox.maxX - napBox.minX, `${coat} nap width`).toBeLessThanOrEqual(25);
-      const napPixels = nap.rgba.reduce((n, v, i) => n + (i % 4 === 3 && v ? 1 : 0), 0);
-      const standingPixels = buildA2CatFrame(coat, 'wave', 0).rgba.reduce(
-        (n, v, i) => n + (i % 4 === 3 && v ? 1 : 0),
-        0,
+      expect(opaque(nap), `${coat} loaf is lower than standing`).toBeLessThan(
+        opaque(buildA2CatFrame(coat, 'wave', 0)) - 60,
       );
-      expect(napPixels, `${coat} loaf is lower than standing`).toBeLessThan(standingPixels - 100);
-      // Only one face: no second standing head nose left at y=24.
-      expect(hexAt(nap, 16, 24), `${coat} nap duplicate nose`).not.toBe(PALETTE_V2[P.nose]);
-      // Crouched pet has a lowered head (ears at y=10) and no standing legs.
-      const pet = buildA2CatFrame(coat, 'pet', 0);
-      expect(opaqueBox(pet).minY, `${coat} pet top`).toBeGreaterThanOrEqual(8);
-      // Wave paw (x=26..29 on f0, x=2..5 on f1) extends past the narrow body.
-      const waveEven = opaqueBox(buildA2CatFrame(coat, 'wave', 0));
-      const waveOdd = opaqueBox(buildA2CatFrame(coat, 'wave', 1));
-      expect(waveEven.maxX, `${coat} wave right paw`).toBeGreaterThanOrEqual(28);
-      expect(waveOdd.minX, `${coat} wave left paw`).toBeLessThanOrEqual(1);
-      // Cook keeps the grip on the shaft outside the body; the counter no
-      // longer runs across the whole sprite (right edge < 16).
+      // One face only: the loaf's muzzle row carries the nose at x=16, and the
+      // loaf's own fur (not the head patch) shows at x=6.
+      expect(noseRows(nap, P.nose).get(39), `${coat} nap muzzle`).toContain(16);
+      expect(hexAt(nap, 6, 41), `${coat} nap loaf fur`).toBe(PALETTE_V2[P.primary]);
+      // Crouched pet has a lowered head (ears at y=7) and no standing legs.
+      expect(
+        opaqueBox(buildA2CatFrame(coat, 'pet', 0)).minY,
+        `${coat} pet top`,
+      ).toBeGreaterThanOrEqual(7);
+      // The wave paw reaches past the narrow body on either side.
+      expect(
+        opaqueBox(buildA2CatFrame(coat, 'wave', 0)).maxX,
+        `${coat} wave right paw`,
+      ).toBeGreaterThanOrEqual(28);
+      expect(
+        opaqueBox(buildA2CatFrame(coat, 'wave', 1)).minX,
+        `${coat} wave left paw`,
+      ).toBeLessThanOrEqual(1);
+      // Cook grips the ladle shaft outside the body; the counter stops left of
+      // x=16 instead of running across the whole sprite.
       const cook = buildA2CatFrame(coat, 'cook', 0);
       expect(hexAt(cook, 24, 18), `${coat} cook grip`).toBe(PALETTE_V2[P.blush]);
-      const counterRow = [...Array(32).keys()].filter(
+      const counter = [...Array(32).keys()].filter(
         (x) => hexAt(cook, x, 43) === PALETTE_V2.woodMid,
       );
-      expect(Math.max(...counterRow), `${coat} cook counter`).toBeLessThan(16);
-      // Carry bowl sits in front with paws on both sides; the stride paw is
-      // offset outside the body rather than pasted over the same leg.
+      expect(Math.max(...counter), `${coat} cook counter`).toBeLessThan(16);
+      // Carry: bowl in front, paws on both sides, stride paw outside the body.
       const carry = buildA2CatFrame(coat, 'carry', 0);
       expect(hexAt(carry, 8, 35), `${coat} carry left paw`).toBe(PALETTE_V2[P.primary]);
       expect(hexAt(carry, 20, 35), `${coat} carry right paw`).toBe(PALETTE_V2[P.secondary]);
       expect(hexAt(carry, 5, 41), `${coat} carry stride paw`).toBe(PALETTE_V2[P.secondary]);
-      expect(hexAt(nap, 22, 39), `${coat} nap loaf`).toBe(PALETTE_V2[P.primary]);
     }
   });
 
