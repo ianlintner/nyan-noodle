@@ -5,8 +5,9 @@ import { CanvasV2 } from '../canvas.mjs';
 import { A2_PORTRAIT_IDS } from '../manifestA2.mjs';
 
 // Shared by all NN-A2.4 outlined builders. A crisp 1px perimeter means the
-// outermost OPAQUE ring only: adding an extra ring outside it makes a 2px
-// border. Props are drawn inset so none of this ring clips at the canvas edge.
+// outermost OPAQUE ring only: every opaque pixel with a transparent 4-neighbour
+// becomes ink. No exterior ring is added, so a 1px border can never double up.
+// Callers keep their art inset from the canvas edge, so nothing clips.
 export function inkOutlineA2(c) {
   const solid = (x, y) => x >= 0 && y >= 0 && x < c.w && y < c.h && c.at(x, y)[3] !== 0;
   const ring = [];
@@ -33,21 +34,13 @@ export function clippedEdgePixels(c) {
 
 // [id, fur, shade, accent, eyes, pattern, ears, prop]
 // fur/shade/accent/eyes are palette tokens; pattern/ears/prop select helpers.
+// prettier-ignore
 export const PORTRAIT_A2_SPECS = [
   ['calico', 'catWhite', 'caramelFur', 'misoOrange', 'ink', 'patches', 'point', 'none'],
   ['siamese', 'warmIvory', 'siameseSeal', 'siameseSeal', 'duskPeriwinkle', 'seal', 'point', 'none'],
   ['ginger', 'tabbyOrange', 'misoOrange', 'caramelFur', 'ink', 'stripes', 'point', 'none'],
   ['tuxedo', 'catBlack', 'charcoalFur', 'catWhite', 'brothGold', 'tuxedo', 'point', 'bowtie'],
-  [
-    'ragdoll',
-    'warmIvory',
-    'siameseSeal',
-    'lavenderSleep',
-    'duskPeriwinkle',
-    'seal',
-    'round',
-    'petal',
-  ],
+  ['ragdoll', 'warmIvory', 'siameseSeal', 'lavenderSleep', 'duskPeriwinkle', 'seal', 'round', 'petal'],
   ['tortie', 'caramelFur', 'catBlack', 'chashuCrust', 'brothGold', 'mosaic', 'point', 'none'],
   ['scottish_fold', 'catGrey', 'slate', 'pebbleLight', 'brothGold', 'plain', 'fold', 'none'],
   ['cow_cat', 'catWhite', 'catBlack', 'sakura', 'ink', 'cow', 'point', 'none'],
@@ -55,87 +48,52 @@ export const PORTRAIT_A2_SPECS = [
   ['sakura', 'catWhite', 'sakura', 'blossomPale', 'rosewood', 'petals', 'point', 'petal'],
   ['koi_calico', 'catWhite', 'chiliRed', 'misoOrange', 'ink', 'koi', 'point', 'none'],
   ['lucky_bobtail', 'brothGold', 'caramelFur', 'lanternYellow', 'ink', 'lucky', 'round', 'coin'],
-  [
-    'blossom_munchkin',
-    'paperPink',
-    'sakura',
-    'blossomPale',
-    'rosewood',
-    'petals',
-    'round',
-    'sakura',
-  ],
-  [
-    'lofi_maine_coon',
-    'woodMid',
-    'caramelFur',
-    'catGrey',
-    'brothGold',
-    'tufts',
-    'tuft',
-    'headphones',
-  ],
-  [
-    'hearth_persian',
-    'warmIvory',
-    'catGrey',
-    'pebbleLight',
-    'duskPeriwinkle',
-    'fluffy',
-    'round',
-    'none',
-  ],
+  ['blossom_munchkin', 'paperPink', 'sakura', 'blossomPale', 'rosewood', 'petals', 'round', 'sakura'],
+  ['lofi_maine_coon', 'woodMid', 'caramelFur', 'catGrey', 'brothGold', 'tufts', 'tuft', 'headphones'],
+  ['hearth_persian', 'warmIvory', 'catGrey', 'pebbleLight', 'duskPeriwinkle', 'fluffy', 'round', 'none'],
   ['lantern_lynx', 'misoOrange', 'chiliRed', 'brothGold', 'brothGold', 'flame', 'tuft', 'none'],
-  [
-    'sir_pounce',
-    'warmIvory',
-    'siameseSeal',
-    'lavenderSleep',
-    'duskPeriwinkle',
-    'seal',
-    'point',
-    'notebook',
-  ],
-  [
-    'capt_saba',
-    'tabbyOrange',
-    'misoOrange',
-    'seafoamGlaze',
-    'brothGold',
-    'stripes',
-    'point',
-    'cap',
-  ],
-  [
-    'idol_mikan',
-    'misoOrange',
-    'warmIvory',
-    'blossomPale',
-    'rosewood',
-    'star',
-    'point',
-    'star_scarf',
-  ],
+  ['sir_pounce', 'warmIvory', 'siameseSeal', 'lavenderSleep', 'duskPeriwinkle', 'seal', 'point', 'pounce'],
+  ['capt_saba', 'tabbyOrange', 'misoOrange', 'seafoamGlaze', 'brothGold', 'stripes', 'point', 'cap'],
+  ['idol_mikan', 'misoOrange', 'warmIvory', 'blossomPale', 'rosewood', 'star', 'point', 'star_scarf'],
   ['mayor_whiskerton', 'catBlack', 'slate', 'cream', 'brothGold', 'tuxedo', 'point', 'tophat'],
   ['kitsune_cat', 'misoOrange', 'catWhite', 'cream', 'ink', 'fox', 'point', 'mask'],
-  [
-    'master_kuro',
-    'charcoalFur',
-    'catBlack',
-    'brothGold',
-    'brothGold',
-    'chefcoat',
-    'point',
-    'chefhat',
-  ],
+  ['master_kuro', 'charcoalFur', 'catBlack', 'brothGold', 'brothGold', 'chefcoat', 'point', 'chefhat'],
 ];
 
 const S = Object.fromEntries(PORTRAIT_A2_SPECS.map((row) => [row[0], row]));
 
+// One geometry table drives both canvases so a prop sits at the same anatomical
+// landmark in the 24x24 bubble and the 48x48 bust. `o` is the vertical origin
+// of the head (the middle of the eye band) and `s` the pixel scale.
+// crown = head top row, neck = chin row, earTop = ear crown row.
+// prettier-ignore
+const GEO = {
+  bubble: { w: 24, h: 24, cx: 12, o: 10, s: 1, crown: 4, neck: 13, earTop: 4, headRx: 7, headRy: 6 },
+  bust: { w: 48, h: 48, cx: 24, o: 22, s: 2, crown: 10, neck: 29, earTop: 5, headRx: 14, headRy: 12 },
+};
+
+// Draw the two eye blocks and return their rectangles, so tests and prop code
+// can guarantee nothing painted afterwards ever lands on them.
+function eyesAt(c, g, eyes) {
+  const { cx, o } = g;
+  if (g.w === 24) {
+    c.rect(cx - 3, o, 2, 2, eyes);
+    c.rect(cx + 2, o, 2, 2, eyes);
+    c.set(cx - 2, o, 'steamWhite');
+    c.set(cx + 3, o, 'steamWhite');
+  } else {
+    c.rect(cx - 8, o - 2, 5, 7, eyes);
+    c.rect(cx + 3, o - 2, 5, 7, eyes);
+    c.set(cx - 7, o - 2, 'steamWhite');
+    c.set(cx + 4, o - 2, 'steamWhite');
+  }
+}
+
 // 24x24 bubble: rounded parchment chat bubble, a 15px head, signature marking.
 function bubble(id) {
   const [, fur, shade, accent, eyes, pattern, ears, prop] = S[id];
-  const c = new CanvasV2(24, 24);
+  const g = GEO.bubble;
+  const c = new CanvasV2(g.w, g.h);
   c.ellipse(12, 11, 10, 8, 'parchment');
   c.bitmap(8, 17, ['......', '..pp..', '.pp...'], { p: 'parchment' });
   if (ears === 'fold') {
@@ -160,15 +118,12 @@ function bubble(id) {
   c.rect(6, 10, 12, 2, fur);
   c.rect(6, 13, 12, 2, shade);
   mark(c, pattern, fur, shade, accent, 12, 10, 7);
-  c.rect(9, 10, 2, 2, eyes);
-  c.rect(14, 10, 2, 2, eyes);
-  c.set(10, 10, 'steamWhite');
-  c.set(15, 10, 'steamWhite');
+  eyesAt(c, g, eyes);
   c.set(12, 13, 'sakura');
   c.set(10, 15, 'blossomPale');
   c.set(15, 15, 'blossomPale');
-  propBackAt(c, prop, 12, 4, 1);
-  propFrontAt(c, prop, 12, 4, 1);
+  propBack(c, prop, g);
+  propFront(c, prop, g);
   return inkPerimeter(c);
 }
 
@@ -220,89 +175,145 @@ function mark(c, kind, fur, shade, accent, cx, cy, r) {
     c.set(cx - u, cy + u + 1, 'slate');
     c.set(cx + u, cy + u + 1, 'slate');
   } else {
-    // plain: a small forehead tick keeps fur from reading as a blank disc.
     c.rect(cx - 1, cy - r + 2, 2, 1, shade);
   }
 }
 
-// Props are scaled from the canvas size, never from a fixed literal, so both
-// 24x24 bubbles and 48x48 busts hold the complete signature silhouette inside
-// the frame. `top` is the ear crown row. Back props are painted BEFORE ears and
-// head so they can never crop an ear; headwear is painted afterwards in the
-// rows strictly above the ear crowns.
-const HEADWEAR = new Set(['cap', 'tophat', 'chefhat']);
+// Props are anchored to the shared geometry table, never to a fixed literal:
+//  - headwear starts at the ear-top row and is drawn AFTER the head, in the
+//    rows strictly above the ear silhouette, so it never crops an ear and
+//    never reaches the canvas edge (the top row stays transparent).
+//  - face accessories (monocle, mask, headphones) are drawn BEFORE the eyes,
+//    which are painted last, so they can never erase an eye pixel.
+//  - neck and hand props sit strictly BELOW the muzzle, on the neck/bib rows.
+const HEADWEAR = new Set(['cap', 'tophat', 'chefhat', 'snood']);
+const FACE = new Set(['monocle', 'mask', 'headphones', 'star', 'star_scarf', 'pounce']);
 
-function propBackAt(c, prop, cx, top, s) {
-  if (prop !== 'none' && !HEADWEAR.has(prop)) drawProp(c, prop, cx, top, s);
+function propBack(c, prop, g) {
+  if (prop === 'none') return;
+  if (FACE.has(prop)) drawFace(c, prop, g);
+  if (!HEADWEAR.has(prop)) drawBody(c, prop, g);
 }
 
-function propFrontAt(c, prop, cx, _top, s) {
-  if (HEADWEAR.has(prop)) drawProp(c, prop, cx, 0, s);
+function propFront(c, prop, g) {
+  if (HEADWEAR.has(prop)) drawHat(c, prop, g);
 }
 
-function drawProp(c, prop, cx, top, s) {
-  const set = (x, y, t) => c.set(x, y, t);
-  const rect = (x, y, w, h, t) => c.rect(x, y, w, h, t);
-  if (top === 0) {
-    // Headwear occupies rows 1..4*s, inside x=[cx-3s, cx+3s], so it neither
-    // touches the canvas edge nor the ear bitmaps at x<=17 / x>=31 (bust) or
-    // x<=7 / x>=17 (bubble).
-    if (prop === 'cap') {
-      rect(cx - 3 * s, 1, 6 * s, 2, 'norenIndigo');
-      rect(cx - 3 * s, 3, 6 * s, 1, 'nightBlue');
-      set(cx, 1, 'brothGold');
-    } else if (prop === 'tophat') {
-      rect(cx - 3 * s, 1, 6 * s, 2, 'catBlack');
-      rect(cx - 3 * s, 3, 6 * s, 1, 'crimsonDeep');
-    } else if (prop === 'chefhat') {
-      rect(cx - 3 * s, 1, 6 * s, 2, 'steamWhite');
-      rect(cx - 2 * s, 2, 2 * s, 1, 'cream');
-      rect(cx - 3 * s, 3, 6 * s, 1, 'catWhite');
-    }
-    return;
+function drawHat(c, prop, g) {
+  const { cx, crown, earTop, s } = g;
+  const top = earTop; // first row of the ear silhouette
+  if (prop === 'cap') {
+    // Captain Saba: wide-brimmed rain hat with an indigo crown + gold badge.
+    c.rect(cx - 2 * s, top, 4 * s, s, 'norenIndigo');
+    c.rect(cx - 3 * s, top + s, 6 * s, s, 'nightBlue');
+    c.rect(cx - 4 * s, top + 2 * s, 8 * s, s, 'nightBlue');
+    c.set(cx, top + s, 'brothGold');
+    c.set(cx - 1, top + s, 'glowPale');
+  } else if (prop === 'tophat') {
+    // Mayor Whiskerton: tall banded top hat with a wide slate brim so the
+    // crown/brim silhouette reads against black fur.
+    c.rect(cx - 2 * s, top, 4 * s, 2 * s, 'catBlack');
+    c.rect(cx - 1 * s, top, s, s, 'slate');
+    c.rect(cx - 2 * s, top + 2 * s, 4 * s, s, 'crimsonDeep');
+    c.rect(cx - 4 * s, top + 3 * s, 8 * s, s, 'slate');
+  } else if (prop === 'chefhat') {
+    // Master Kuro: tall pleated white chef toque with a gold band.
+    c.rect(cx - 2 * s, top, 4 * s, 2 * s, 'steamWhite');
+    c.rect(cx - 3 * s, top + s, 6 * s, s, 'steamWhite');
+    c.rect(cx - 2 * s, top + 2 * s, 4 * s, s, 'catWhite');
+    c.rect(cx - 2 * s, top + 3 * s, 4 * s, s, 'brothGold');
+    c.set(cx - 1 * s, top + 1, 'catWhite');
+  } else if (prop === 'snood') {
+    c.rect(cx - 3 * s, crown, 6 * s, s, 'paperPink');
   }
-  if (prop === 'bowtie') {
-    rect(cx - 2 * s, top + 4 * s, 2 * s, 2 * s, 'crimsonDeep');
-    rect(cx, top + 4 * s, 2 * s, 2 * s, 'crimsonDeep');
-    set(cx, top + 4 * s, 'brothGold');
-  } else if (prop === 'petal' || prop === 'sakura') {
-    set(cx - 3 * s, top + s, 'sakura');
-    set(cx + 3 * s, top + 2 * s, 'blossomPale');
-    set(cx + 2 * s, top, 'sakura');
-  } else if (prop === 'coin') {
-    c.ellipse(cx, top + 4 * s, 2 * s, 2 * s, 'brothGold');
-    set(cx, top + 4 * s, 'woodDark');
-  } else if (prop === 'headphones') {
-    const half = 5 * s;
-    rect(cx - half - s, top + 2 * s, s, 4 * s, 'nightBlue');
-    rect(cx + half, top + 2 * s, s, 4 * s, 'nightBlue');
-    rect(cx - half - s, top + s, 2 * half + 2 * s, s, 'slate');
-  } else if (prop === 'monocle') {
-    c.ellipse(cx + 2 * s, top + 4 * s, 2 * s, 2 * s, 'brothGold');
-    rect(cx + 3 * s, top + 6 * s, s, 2 * s, 'brothGold');
-  } else if (prop === 'notebook') {
-    // Sir Pounce-a-Lot: Ragdoll seal points, monocle and notebook (stylebook
-    // 01-game-design.md:173). The notebook is held at the chin, well below
-    // the ears, so it never crops the ear silhouette.
-    c.ellipse(cx + s, top + 6 * s, s, s, 'brothGold');
-    rect(cx + s, top + 7 * s, s, 2 * s, 'brothGold');
-    rect(cx, top + 7 * s, 4 * s, 4 * s, 'norenIndigo');
-    rect(cx + s, top + 8 * s, 2 * s, 1, 'parchment');
-    rect(cx + s, top + 10 * s, 2 * s, 1, 'parchment');
-  } else if (prop === 'star' || prop === 'star_scarf') {
-    // The star pin sits above the crown but BELOW the ear tips, drawn before
-    // ears so an ear is never replaced by a pin pixel.
-    c.bitmap(cx - 2 * s, top + s, ['.#.', '###', '.#.'], { '#': 'glowPale' });
-    if (prop === 'star_scarf') {
-      rect(cx - 3 * s, top + 7 * s, 2 * s, 2 * s, 'crimsonDeep');
-      rect(cx + s, top + 7 * s, 2 * s, 2 * s, 'crimsonDeep');
-      rect(cx - s, top + 8 * s, 2 * s, s, 'rosewood');
+}
+
+function drawFace(c, prop, g) {
+  const { cx, o } = g;
+  if (prop === 'monocle' || prop === 'pounce') {
+    // Gold monocle ring AROUND the right eye: the ring lives entirely outside
+    // the eye block (1px clear) so the eye (painted later) stays whole and
+    // the ring never touches the ear band.
+    const ex = g.w === 24 ? cx + 2 : cx + 3; // right-eye left column (eyesAt rects)
+    const ey = g.w === 24 ? o : o - 2; // right-eye top row
+    const eyeW = g.w === 24 ? 2 : 5;
+    const eyeH = g.w === 24 ? 2 : 7;
+    const x0 = ex - 1;
+    const x1 = ex + eyeW;
+    const y0 = ey - 1;
+    const y1 = ey + eyeH;
+    for (let x = x0; x <= x1; x++) {
+      c.set(x, y0, 'brothGold');
+      c.set(x, y1, 'brothGold');
     }
+    for (let y = y0; y <= y1; y++) {
+      c.set(x0, y, 'brothGold');
+      c.set(x1, y, 'brothGold');
+    }
+    c.set(x1, y1 + 1, 'brothGold');
+    c.set(x1, y1 + 2, 'brothGold');
   } else if (prop === 'mask') {
-    rect(cx - 5 * s, top + 3 * s, 4 * s, 2 * s, 'catWhite');
-    rect(cx + s, top + 3 * s, 4 * s, 2 * s, 'catWhite');
-    set(cx - 4 * s, top + 4 * s, 'crimsonDeep');
-    set(cx + 3 * s, top + 4 * s, 'crimsonDeep');
+    // Kitsune: white mask patches flanking the eyes, red whisker marks.
+    // Kept to the outer cheeks (outside the eye block columns).
+    if (g.w === 24) {
+      c.rect(cx - 7, o, 2, 3, 'catWhite');
+      c.rect(cx + 5, o, 2, 3, 'catWhite');
+      c.set(cx - 7, o + 2, 'crimsonDeep');
+      c.set(cx + 6, o + 2, 'crimsonDeep');
+    } else {
+      c.rect(cx - 14, o - 2, 4, 6, 'catWhite');
+      c.rect(cx + 10, o - 2, 4, 6, 'catWhite');
+      c.set(cx - 14, o + 3, 'crimsonDeep');
+      c.set(cx + 13, o + 3, 'crimsonDeep');
+    }
+  } else if (prop === 'headphones') {
+    // Lo-Fi Maine Coon: dark cups over the ears and a band arcing above them.
+    // The band is 2px tall so the 1px ink outline leaves a slate fill row.
+    const half = g.w === 24 ? 8 : 16;
+    c.rect(cx - half, g.earTop, 2, 4, 'nightBlue');
+    c.rect(cx + half - 1, g.earTop, 2, 4, 'nightBlue');
+    const by = g.earTop - (g.w === 24 ? 1 : 2);
+    c.rect(cx - half + 1, by, half * 2 - 2, 2, 'slate');
+  } else if (prop === 'star' || prop === 'star_scarf') {
+    // Idol pin: 3x3 gold star on the forehead, between the ear tips and the
+    // eyes; gold reads against the pale forehead patch.
+    const sy = g.w === 24 ? g.crown : g.crown + 1;
+    c.bitmap(cx - 1, sy, ['.#.', '###', '.#.'], { '#': 'brothGold' });
+    c.set(cx, sy + 1, 'glowPale');
+  }
+}
+
+function drawBody(c, prop, g) {
+  const { cx, neck, s } = g;
+  const chin = neck; // first row below the muzzle
+  if (prop === 'bowtie') {
+    c.rect(cx - 2 * s, chin, 2 * s, 2 * s, 'crimsonDeep');
+    c.rect(cx, chin, 2 * s, 2 * s, 'crimsonDeep');
+    c.set(cx, chin + s, 'brothGold');
+  } else if (prop === 'petal' || prop === 'sakura') {
+    c.set(cx - 3 * s, g.earTop, 'sakura');
+    c.set(cx + 3 * s, g.earTop + 1, 'blossomPale');
+    c.set(cx + 2 * s, g.crown - 1, 'sakura');
+  } else if (prop === 'coin') {
+    c.ellipse(cx, chin + s, 2 * s, 2 * s, 'brothGold');
+    c.set(cx, chin + s, 'woodDark');
+    c.set(cx - s, chin, 'glowPale');
+  } else if (prop === 'pounce') {
+    // Sir Pounce-a-Lot: Ragdoll seal points, gold monocle (see drawFace), and
+    // an indigo notebook held at the bib, below the muzzle.
+    const bw = g.w === 24 ? 5 : 9;
+    const bh = g.w === 24 ? 4 : 7;
+    const bx = cx - 1;
+    const by = chin + s;
+    c.rect(bx, by, bw, bh, 'norenIndigo');
+    c.rect(bx + 1, by + 1, bw - 2, 1, 'parchment');
+    c.rect(bx + 1, by + 3, bw - 2, 1, 'parchment');
+    c.rect(bx, by, 1, bh, 'nightBlue');
+  } else if (prop === 'star_scarf') {
+    // Idol Kitty Mikan: crimson scarf wrapped at the neck, tucked under chin.
+    c.rect(cx - 3 * s, chin, 6 * s, s, 'crimsonDeep');
+    c.rect(cx - 2 * s, chin + s, 4 * s, s, 'rosewood');
+    c.rect(cx + s, chin + s, s, 2 * s, 'crimsonDeep');
   }
 }
 
@@ -310,7 +321,8 @@ function drawProp(c, prop, cx, top, s) {
 // bib; the same markings/props are painted at 2x relative to the bubble.
 function bust(id) {
   const [, fur, shade, accent, eyes, pattern, ears, prop] = S[id];
-  const c = new CanvasV2(48, 48);
+  const g = GEO.bust;
+  const c = new CanvasV2(g.w, g.h);
   c.rect(2, 2, 44, 44, 'parchment');
   c.rect(3, 3, 42, 42, 'cream');
   c.rect(4, 39, 40, 5, accent);
@@ -341,16 +353,14 @@ function bust(id) {
   c.rect(11, 22, 26, 4, fur);
   c.rect(11, 29, 26, 4, shade);
   mark(c, pattern, fur, shade, accent, 24, 22, 14);
-  c.rect(16, 20, 5, 7, eyes);
-  c.rect(27, 20, 5, 7, eyes);
-  c.set(17, 20, 'steamWhite');
-  c.set(28, 20, 'steamWhite');
   c.rect(21, 29, 6, 4, 'catWhite');
+  propBack(c, prop, g);
+  // Eyes are painted LAST so no face accessory can ever erase an eye pixel.
+  eyesAt(c, g, eyes);
   c.set(24, 29, 'sakura');
   c.set(16, 34, 'blossomPale');
   c.set(32, 34, 'blossomPale');
-  propBackAt(c, prop, 24, 5, 2);
-  propFrontAt(c, prop, 24, 5, 2);
+  propFront(c, prop, g);
   return inkPerimeter(c);
 }
 

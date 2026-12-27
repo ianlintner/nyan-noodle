@@ -101,36 +101,64 @@ const FACES = {
     c.set(12, 11, 'glowPale');
   },
   trait_generous(c) {
-    // Two overlapping hearts on staggered rows, clearly readable as a pair.
-    const heart = (x, y, outer, inner) => {
-      c.ellipse(x - 3, y - 2, 3, 3, outer);
-      c.ellipse(x + 3, y - 2, 3, 3, outer);
-      c.bitmap(x - 5, y, ['##########', '.########', '..######', '...####', '....##'], {
-        '#': outer,
-      });
-      c.ellipse(x - 3, y - 2, 1, 1, inner);
-      c.ellipse(x + 3, y - 2, 1, 1, inner);
+    // Double-heart: two clean, separated 7x7 hearts. Distinct silhouettes and
+    // colours so the pair reads without relying on hue alone.
+    const H = ['.#...#.', '###.###', '#######', '#######', '.#####.', '..###..', '...#...'];
+    const heart = (x0, y0, tok, hi) => {
+      H.forEach((row, j) =>
+        [...row].forEach((ch, i) => {
+          if (ch === '#') c.set(x0 + i, y0 + j, tok);
+        }),
+      );
+      c.set(x0 + 1, y0 + 1, hi);
+      c.set(x0 + 5, y0 + 1, hi);
     };
-    heart(9, 13, 'rosewood', 'blossomPale');
-    heart(15, 16, 'crimsonDeep', 'glowPale');
+    heart(3, 8, 'rosewood', 'blossomPale');
+    heart(13, 10, 'crimsonDeep', 'glowPale');
   },
   trait_nightowl(c) {
-    // Hollow crescent: a filled disc with an offset bite, not a solid circle.
-    c.ellipse(12, 12, 9, 9, 'duskPeriwinkle');
-    c.ellipse(12, 12, 7, 7, 'nightDeep');
-    c.ellipse(15, 10, 7, 7, 'duskPeriwinkle');
-    c.ellipse(16, 9, 6, 6, 'nightDeep');
-    c.bitmap(7, 7, ['##.', '#..', '...'], { '#': 'steamWhite' });
-    c.set(9, 16, 'lavenderSleep');
+    // Crescent moon opening to the upper right: a dark disc with a plate-colour
+    // bite, so the badge reads as a moon and not a filled circle.
+    c.ellipse(10, 12, 8, 8, 'duskPeriwinkle');
+    c.ellipse(14, 10, 7, 7, 'cream');
+    c.set(7, 15, 'lavenderSleep');
+    c.set(6, 12, 'nightDeep');
+    c.set(5, 9, 'steamWhite');
   },
   trait_spicelover(c) {
-    // A whole curved chili with a detached stem: tapered body + hooked stalk.
-    c.bitmap(7, 7, ['..##.', '.####', '#####', '.####', '..###', '...##', '....#'], {
-      '#': 'chiliRed',
-    });
-    c.bitmap(6, 5, ['..##', '.##.', '##..'], { '#': 'bambooMid' });
-    c.set(10, 12, 'glowPale');
-    c.set(13, 16, 'crimsonDeep');
+    // One clean curved red chili: green stem cap fused to the top shoulder,
+    // body tapering to a curled tip with a highlight and a shaded lower edge.
+    const body = [
+      '..####...',
+      '.######..',
+      '########.',
+      '#######..',
+      '.######..',
+      '.#####...',
+      '..####...',
+      '..####...',
+      '...###...',
+      '...###...',
+      '....##...',
+      '....##...',
+      '.....#...',
+    ];
+    body.forEach((row, j) =>
+      [...row].forEach((ch, i) => {
+        if (ch === '#') c.set(7 + i, 6 + j, 'chiliRed');
+      }),
+    );
+    c.bitmap(10, 4, ['.###.', '#####'], { '#': 'bambooMid' });
+    c.set(10, 9, 'glowPale');
+    c.set(11, 9, 'glowPale');
+    for (const [x, y] of [
+      [13, 15],
+      [13, 16],
+      [12, 17],
+      [13, 17],
+      [13, 18],
+    ])
+      c.set(x, y, 'crimsonDeep');
   },
   pip_on(c) {
     c.ellipse(12, 12, 8, 8, 'bambooMid');

@@ -74,77 +74,109 @@ function tableBowl(kind) {
   return rim(c).toImage();
 }
 
+// Spiral stroke shared by the three hero toppings. A per-pixel distance test
+// against an Archimedean spiral guarantees a connected 1px ribbon (no gaps),
+// unlike stepping along the curve in coarse angular increments. Only the
+// largest 8-connected component is kept so the stroke never sheds specks.
+function spiralStroke({ w, h, cx, cy, r0 = 0.5, k = 0.9, rMax, thick = 1.9 }) {
+  const pts = [];
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const dx = x - cx;
+      const dy = y - cy;
+      const r = Math.hypot(dx, dy);
+      if (r > rMax) continue;
+      const th = Math.atan2(dy, dx);
+      const m = Math.round(((r - r0) / k - th) / (2 * Math.PI));
+      const target = r0 + k * (th + 2 * Math.PI * m);
+      if (Math.abs(r - target) <= thick / 2) pts.push([x, y]);
+    }
+  const set = new Set(pts.map(([x, y]) => `${x},${y}`));
+  const seen = new Set();
+  let best = [];
+  for (const [x, y] of pts) {
+    const start = `${x},${y}`;
+    if (seen.has(start)) continue;
+    seen.add(start);
+    const q = [[x, y]];
+    const comp = [];
+    while (q.length) {
+      const [ax, ay] = q.pop();
+      comp.push([ax, ay]);
+      for (const [ox, oy] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+        [1, 1],
+        [1, -1],
+        [-1, 1],
+        [-1, -1],
+      ]) {
+        const nk = `${ax + ox},${ay + oy}`;
+        if (set.has(nk) && !seen.has(nk)) {
+          seen.add(nk);
+          q.push([ax + ox, ay + oy]);
+        }
+      }
+    }
+    if (comp.length > best.length) best = comp;
+  }
+  return best;
+}
+
 const TOPPINGS = {
   chili(c) {
     c.ellipse(24, 25, 17, 16, 'crimsonDeep');
     c.ellipse(23, 24, 14, 13, 'chashuCrust');
     c.ellipse(22, 23, 11, 10, 'chiliRed');
-    // One continuous rayu spiral: an Archimedean sweep drawn as connected
-    // 1px steps, widening from the centre out to the bowl rim.
-    let px = 22;
-    let py = 23;
-    for (let n = 1; n <= 54; n++) {
-      const a = n * 0.34;
-      const r = 0.5 + n * 0.23;
-      const x = 22 + Math.round(Math.cos(a) * r);
-      const y = 23 + Math.round(Math.sin(a) * r * 0.82);
-      if (x < 8 || x > 38 || y < 10 || y > 38) break;
-      c.set(x, y, n % 5 < 2 ? 'misoOrange' : 'brothGold');
-      if (x !== px && y !== py) c.set(x, py, 'misoOrange');
-      px = x;
-      py = y;
-    }
-    // Shredded chili threads scattered over the spiral.
+    // Spiral rayu oil: one connected ribbon winding out to the rim, plus a
+    // short gold highlight arc laid over it that never disconnects the orange.
+    const spiral = spiralStroke({ w: 48, h: 48, cx: 22, cy: 23, rMax: 11, k: 0.82, thick: 2 });
+    const onSpiral = new Set(spiral.map(([x, y]) => `${x},${y}`));
+    for (const [x, y] of spiral) c.set(x, y, 'misoOrange');
+    // Gold highlight on the oil base, kept clear of the ribbon so the orange
+    // spiral stays one unbroken component.
+    for (const [x, y] of [
+      [16, 20],
+      [28, 18],
+      [30, 27],
+      [18, 30],
+    ])
+      if (!spiral.some(([sx, sy]) => Math.abs(sx - x) + Math.abs(sy - y) <= 1))
+        c.set(x, y, 'brothGold');
+    // Shredded chili threads scattered among the oil, never across the ribbon.
     for (const [x, y, dx] of [
       [13, 14, 1],
       [30, 17, -1],
       [18, 33, 1],
       [33, 31, -1],
     ]) {
-      c.rect(x, y, 5, 2, 'crimsonDeep');
-      c.set(x + (dx > 0 ? 5 : 0), y + 1, 'chashuCrust');
+      for (let i = 0; i < 5; i++)
+        for (let j = 0; j < 2; j++)
+          if (!onSpiral.has(`${x + i},${y + j}`))
+            c.set(x + i, y + j, j === 0 ? 'crimsonDeep' : 'chashuCrust');
+      c.set(x + (dx > 0 ? 4 : 0), y + 1, 'chashuCrust');
     }
     c.set(18, 18, 'glowPale');
   },
   yuzu(c) {
-    // A single curled peel twist, not overlapping citrus discs.
-    c.ellipse(24, 24, 16, 14, 'lanternYellow');
-    c.ellipse(24, 24, 13, 11, 'glowPale');
+    // A single curled peel twist: a pale pith disc with one connected
+    // lanternYellow peel ribbon spiralling to the centre.
+    c.ellipse(24, 24, 16, 14, 'glowPale');
+    c.ellipse(24, 24, 13, 11, 'cream');
     c.ellipse(24, 24, 10, 8, 'brothGold');
-    let px = 24;
-    let py = 24;
-    for (let n = 0; n <= 74; n++) {
-      const a = n * 0.25;
-      const r = 1 + n * 0.17;
-      const x = 24 + Math.round(Math.cos(a) * r);
-      const y = 24 + Math.round(Math.sin(a) * r * 0.75);
-      if (x < 10 || x > 38 || y < 13 || y > 35) break;
-      // The peel is a two-tone ribbon with a bright pith edge.
-      c.set(x, y, 'lanternYellow');
-      c.set(x, y + 1 <= 46 ? y + 1 : y, 'cream');
-      px = x;
-      py = y;
-    }
+    const spiral = spiralStroke({ w: 48, h: 48, cx: 24, cy: 24, rMax: 12, k: 0.95, thick: 2.6 });
+    for (const [x, y] of spiral) c.set(x, y, 'lanternYellow');
     c.set(24, 24, 'seafoamGlaze');
-    c.set(px, py, 'glowPale');
   },
   naruto(c) {
     c.ellipse(24, 24, 18, 17, 'cream');
     c.ellipse(24, 24, 15, 14, 'steamWhite');
     c.ellipse(24, 24, 12, 11, 'catWhite');
-    // One pink spiral stroke, winding inward, instead of concentric rings.
-    let px = 24;
-    let py = 24;
-    for (let n = 0; n <= 62; n++) {
-      const a = n * 0.33;
-      const r = 11 - n * 0.16;
-      const x = 24 + Math.round(Math.cos(a) * r);
-      const y = 24 + Math.round(Math.sin(a) * r * 0.92);
-      c.set(x, y, 'sakura');
-      if (x !== px && y !== py) c.set(x, py, 'paperPink');
-      px = x;
-      py = y;
-    }
+    // One connected pink spiral winding outward from the centre.
+    const spiral = spiralStroke({ w: 48, h: 48, cx: 24, cy: 24, rMax: 11, k: 0.85, thick: 2 });
+    for (const [x, y] of spiral) c.set(x, y, 'sakura');
     c.set(24, 24, 'blossomPale');
   },
 };
@@ -176,11 +208,11 @@ const ING = {
     c.rect(13, 20, 7, 1, 'tealTile');
   },
   chili(c) {
-    c.bitmap(10, 7, ['..##.', '.####', '#####', '.####', '..##.'], { '#': 'chiliRed' });
-    c.rect(14, 12, 4, 12, 'crimsonDeep');
-    c.rect(13, 5, 2, 3, 'bambooMid');
-    c.rect(15, 18, 2, 5, 'chashuCrust');
-    c.set(12, 9, 'glowPale');
+    c.bitmap(10, 8, ['..##.', '.####', '#####', '.####', '..##.'], { '#': 'chiliRed' });
+    c.rect(14, 13, 4, 12, 'crimsonDeep');
+    c.rect(13, 4, 3, 5, 'bambooMid');
+    c.rect(15, 19, 2, 5, 'chashuCrust');
+    c.set(12, 10, 'glowPale');
   },
   menma(c) {
     for (let n = 0; n < 4; n++) {

@@ -7,8 +7,9 @@ import { inkOutlineA2 } from '../rig/portraitsA2.mjs';
 const rim = (c) => inkOutlineA2(c);
 
 // Every trophy sits on the same little wooden plinth so the shelf reads as a set.
+// The plinth is 3 rows tall so the 1px ink outline leaves a woodLight fill row.
 function plinth(c) {
-  c.rect(3, 13, 10, 2, 'woodDark');
+  c.rect(3, 12, 10, 3, 'woodDark');
   c.rect(4, 13, 8, 1, 'woodLight');
 }
 
@@ -25,21 +26,21 @@ const MAKERS = {
   flour_scoop(c) {
     c.ellipse(8, 8, 4, 4, 'pebbleLight');
     c.ellipse(8, 8, 3, 3, 'cream');
-    c.rect(7, 2, 2, 5, 'woodMid');
-    c.set(7, 5, 'woodLight');
+    c.rect(7, 2, 3, 5, 'woodMid');
+    c.set(8, 4, 'woodLight');
   },
   whistle(c) {
     c.rect(3, 7, 9, 4, 'caramelFur');
     c.rect(5, 8, 6, 2, 'brothGold');
     c.ellipse(3, 9, 2, 2, 'chashuCrust');
     c.set(10, 8, 'glowPale');
-    c.rect(7, 5, 2, 2, 'woodLight');
+    c.rect(7, 5, 3, 2, 'woodLight');
   },
   petal_jar(c) {
     c.rect(4, 5, 8, 8, 'seafoamGlaze');
     c.rect(5, 6, 6, 6, 'lavenderSleep');
-    c.rect(3, 3, 10, 2, 'woodDark');
-    c.rect(5, 3, 6, 1, 'woodLight');
+    c.rect(3, 3, 10, 3, 'woodDark');
+    c.rect(4, 4, 8, 1, 'woodLight');
     c.set(7, 8, 'sakura');
     c.set(9, 10, 'blossomPale');
     c.rect(6, 7, 2, 1, 'blossomPale');
@@ -47,19 +48,19 @@ const MAKERS = {
   sketchbook(c) {
     c.rect(3, 4, 10, 9, 'charcoalFur');
     c.rect(4, 5, 8, 7, 'parchment');
-    c.rect(7, 4, 1, 9, 'woodDark');
+    c.rect(7, 4, 2, 9, 'woodDark');
     c.set(5, 7, 'slate');
     c.set(10, 9, 'slate');
     c.rect(5, 10, 2, 1, 'brothGold');
   },
   chopstick_rest(c) {
     c.rect(2, 10, 12, 3, 'woodDark');
-    c.rect(3, 10, 10, 1, 'woodLight');
-    c.rect(4, 6, 2, 4, 'cream');
-    c.rect(7, 5, 2, 5, 'cream');
-    c.rect(10, 7, 2, 3, 'cream');
-    c.set(4, 6, 'brothGold');
-    c.set(10, 7, 'brothGold');
+    c.rect(3, 11, 10, 1, 'woodLight');
+    c.rect(4, 6, 3, 4, 'cream');
+    c.rect(7, 5, 3, 5, 'cream');
+    c.rect(10, 7, 3, 3, 'cream');
+    c.set(5, 7, 'brothGold');
+    c.set(11, 8, 'brothGold');
   },
   origami_lantern(c) {
     c.bitmap(3, 3, ['..##..', '.####.', '######', '.####.', '..##..'], {
@@ -67,30 +68,29 @@ const MAKERS = {
     });
     c.rect(6, 5, 4, 3, 'lanternYellow');
     c.set(8, 6, 'glowPale');
-    c.rect(7, 9, 2, 4, 'woodDark');
+    c.rect(7, 9, 3, 3, 'woodDark');
   },
   tea_whisk(c) {
-    c.rect(7, 2, 2, 4, 'bambooMid');
-    c.rect(4, 5, 8, 2, 'sproutLight');
+    c.rect(7, 2, 3, 4, 'bambooMid');
+    c.rect(4, 5, 8, 3, 'sproutLight');
     for (const x of [4, 6, 8, 10]) {
-      c.rect(x, 7, 1, 5, 'cream');
-      c.rect(x + 1, 7, 1, 3, 'sproutLight');
+      c.rect(x, 8, 2, 4, 'cream');
     }
-    c.rect(4, 11, 8, 1, 'bambooMid');
+    c.rect(4, 11, 8, 2, 'bambooMid');
     c.set(8, 3, 'warmIvory');
   },
   bookmark(c) {
-    c.rect(5, 2, 6, 11, 'parchment');
-    c.rect(6, 3, 4, 8, 'crimsonDeep');
-    c.rect(6, 3, 1, 8, 'chashuCrust');
-    c.bitmap(7, 12, ['##', '.#', '##'], { '#': 'brothGold' });
+    c.rect(4, 2, 8, 11, 'parchment');
+    c.rect(5, 3, 6, 8, 'crimsonDeep');
+    c.rect(6, 3, 2, 8, 'chashuCrust');
+    c.bitmap(6, 11, ['##..', '.#..', '##..'], { '#': 'brothGold' });
     c.set(9, 5, 'glowPale');
   },
   coaster(c) {
     c.ellipse(8, 9, 6, 4, 'tealTile');
     c.ellipse(8, 9, 4, 3, 'seafoamGlaze');
     c.ellipse(8, 9, 2, 1, 'cream');
-    c.rect(6, 5, 4, 1, 'norenIndigo');
+    c.rect(5, 4, 6, 2, 'norenIndigo');
   },
   omamori(c) {
     c.rect(4, 4, 8, 9, 'crimsonDeep');
