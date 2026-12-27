@@ -101,33 +101,36 @@ const FACES = {
     c.set(12, 11, 'glowPale');
   },
   trait_generous(c) {
-    for (const [x, y] of [
-      [9, 10],
-      [15, 10],
-      [11, 15],
-      [14, 15],
-    ]) {
-      c.ellipse(x, y, 4, 4, 'rosewood');
-      c.ellipse(x, y, 2, 2, 'crimsonDeep');
-    }
-    c.rect(11, 13, 3, 4, 'rosewood');
-    c.set(8, 8, 'blossomPale');
+    // Two overlapping hearts on staggered rows, clearly readable as a pair.
+    const heart = (x, y, outer, inner) => {
+      c.ellipse(x - 3, y - 2, 3, 3, outer);
+      c.ellipse(x + 3, y - 2, 3, 3, outer);
+      c.bitmap(x - 5, y, ['##########', '.########', '..######', '...####', '....##'], {
+        '#': outer,
+      });
+      c.ellipse(x - 3, y - 2, 1, 1, inner);
+      c.ellipse(x + 3, y - 2, 1, 1, inner);
+    };
+    heart(9, 13, 'rosewood', 'blossomPale');
+    heart(15, 16, 'crimsonDeep', 'glowPale');
   },
   trait_nightowl(c) {
-    c.ellipse(12, 12, 8, 8, 'duskPeriwinkle');
-    c.ellipse(12, 12, 6, 6, 'nightDeep');
-    c.ellipse(14, 11, 5, 5, 'duskPeriwinkle');
-    c.ellipse(15, 12, 4, 4, 'nightDeep');
-    c.set(9, 9, 'steamWhite');
-    c.set(11, 14, 'lavenderSleep');
+    // Hollow crescent: a filled disc with an offset bite, not a solid circle.
+    c.ellipse(12, 12, 9, 9, 'duskPeriwinkle');
+    c.ellipse(12, 12, 7, 7, 'nightDeep');
+    c.ellipse(15, 10, 7, 7, 'duskPeriwinkle');
+    c.ellipse(16, 9, 6, 6, 'nightDeep');
+    c.bitmap(7, 7, ['##.', '#..', '...'], { '#': 'steamWhite' });
+    c.set(9, 16, 'lavenderSleep');
   },
   trait_spicelover(c) {
-    c.bitmap(7, 5, ['...#...', '..###..', '.#####.', '.#####.', '..###..', '...#...', '...#...'], {
+    // A whole curved chili with a detached stem: tapered body + hooked stalk.
+    c.bitmap(7, 7, ['..##.', '.####', '#####', '.####', '..###', '...##', '....#'], {
       '#': 'chiliRed',
     });
-    c.bitmap(10, 8, ['.#.', '###', '.#.'], { '#': 'brothGold' });
-    c.rect(11, 15, 2, 4, 'bambooMid');
-    c.rect(10, 18, 4, 2, 'mossDeep');
+    c.bitmap(6, 5, ['..##', '.##.', '##..'], { '#': 'bambooMid' });
+    c.set(10, 12, 'glowPale');
+    c.set(13, 16, 'crimsonDeep');
   },
   pip_on(c) {
     c.ellipse(12, 12, 8, 8, 'bambooMid');
@@ -203,10 +206,11 @@ const STAMPS = [
 
 function stamp([key, edge, face, text]) {
   const c = new CanvasV2(72, 36);
-  c.ellipse(36, 18, 33, 15, edge);
-  for (const x of [8, 20, 36, 52, 64]) c.ellipse(x, 3, 5, 4, edge);
-  for (const x of [8, 20, 36, 52, 64]) c.ellipse(x, 33, 5, 4, edge);
-  c.ellipse(36, 18, 29, 12, face);
+  // Scallops stay fully inside the 36px frame: centres 5/31, radius 3.
+  c.ellipse(36, 18, 33, 14, edge);
+  for (const x of [8, 20, 36, 52, 64]) c.ellipse(x, 5, 5, 3, edge);
+  for (const x of [8, 20, 36, 52, 64]) c.ellipse(x, 31, 5, 3, edge);
+  c.ellipse(36, 18, 29, 11, face);
   c.ellipse(35, 17, 26, 10, edge);
   c.ellipse(35, 17, 24, 9, face);
   for (let x = 12; x < 34; x++) c.set(x, 8 - Math.floor(Math.abs(x - 22) / 8), 'blossomPale');

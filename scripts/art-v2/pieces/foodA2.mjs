@@ -2,25 +2,9 @@
 // toppings and the 8 ingredient icons missing from the frozen A1.3 set.
 import { CanvasV2 } from '../canvas.mjs';
 import { A2_BOWL_IDS, A2_TOPPING_IDS, A2_INGREDIENT_IDS } from '../manifestA2.mjs';
+import { inkOutlineA2 } from '../rig/portraitsA2.mjs';
 
-function rim(c) {
-  const solid = (x, y) => x >= 0 && y >= 0 && x < c.w && y < c.h && c.at(x, y)[3] !== 0;
-  const edge = [];
-  const add = [];
-  for (let y = 0; y < c.h; y++)
-    for (let x = 0; x < c.w; x++) {
-      if (!solid(x, y)) {
-        if (solid(x - 1, y) || solid(x + 1, y) || solid(x, y - 1) || solid(x, y + 1))
-          add.push([x, y]);
-        continue;
-      }
-      if (!solid(x - 1, y) || !solid(x + 1, y) || !solid(x, y - 1) || !solid(x, y + 1))
-        edge.push([x, y]);
-    }
-  for (const [x, y] of edge) c.set(x, y, 'ink');
-  for (const [x, y] of add) c.set(x, y, 'ink');
-  return c;
-}
+const rim = (c) => inkOutlineA2(c);
 
 const BOWL = {
   yuzu_shio: { glaze: 'tealTile', deep: 'lanternYellow', mid: 'glowPale', rim: 'seafoamGlaze' },
@@ -95,14 +79,22 @@ const TOPPINGS = {
     c.ellipse(24, 25, 17, 16, 'crimsonDeep');
     c.ellipse(23, 24, 14, 13, 'chashuCrust');
     c.ellipse(22, 23, 11, 10, 'chiliRed');
-    // Rayu oil spiral + shredded chili threads.
-    for (let n = 0; n < 5; n++) {
-      const a = n * 1.25;
-      const x = 24 + Math.round(Math.cos(a) * 8);
-      const y = 24 + Math.round(Math.sin(a) * 8);
-      c.ellipse(x, y, 3, 2, 'misoOrange');
-      c.set(x, y, 'brothGold');
+    // One continuous rayu spiral: an Archimedean sweep drawn as connected
+    // 1px steps, widening from the centre out to the bowl rim.
+    let px = 22;
+    let py = 23;
+    for (let n = 1; n <= 54; n++) {
+      const a = n * 0.34;
+      const r = 0.5 + n * 0.23;
+      const x = 22 + Math.round(Math.cos(a) * r);
+      const y = 23 + Math.round(Math.sin(a) * r * 0.82);
+      if (x < 8 || x > 38 || y < 10 || y > 38) break;
+      c.set(x, y, n % 5 < 2 ? 'misoOrange' : 'brothGold');
+      if (x !== px && y !== py) c.set(x, py, 'misoOrange');
+      px = x;
+      py = y;
     }
+    // Shredded chili threads scattered over the spiral.
     for (const [x, y, dx] of [
       [13, 14, 1],
       [30, 17, -1],
@@ -115,32 +107,45 @@ const TOPPINGS = {
     c.set(18, 18, 'glowPale');
   },
   yuzu(c) {
-    for (const [cx, cy, r] of [
-      [24, 24, 15],
-      [15, 16, 8],
-      [33, 32, 7],
-    ]) {
-      c.ellipse(cx, cy, r, r - 1, 'lanternYellow');
-      c.ellipse(cx, cy, r - 2, r - 3, 'brothGold');
-      c.ellipse(cx - 1, cy - 1, r - 5, r - 5, 'glowPale');
-      c.rect(cx - 1, cy - r + 2, 2, 2, 'cream');
+    // A single curled peel twist, not overlapping citrus discs.
+    c.ellipse(24, 24, 16, 14, 'lanternYellow');
+    c.ellipse(24, 24, 13, 11, 'glowPale');
+    c.ellipse(24, 24, 10, 8, 'brothGold');
+    let px = 24;
+    let py = 24;
+    for (let n = 0; n <= 74; n++) {
+      const a = n * 0.25;
+      const r = 1 + n * 0.17;
+      const x = 24 + Math.round(Math.cos(a) * r);
+      const y = 24 + Math.round(Math.sin(a) * r * 0.75);
+      if (x < 10 || x > 38 || y < 13 || y > 35) break;
+      // The peel is a two-tone ribbon with a bright pith edge.
+      c.set(x, y, 'lanternYellow');
+      c.set(x, y + 1 <= 46 ? y + 1 : y, 'cream');
+      px = x;
+      py = y;
     }
-    c.rect(17, 28, 6, 1, 'seafoamGlaze');
-    c.rect(28, 15, 5, 1, 'seafoamGlaze');
+    c.set(24, 24, 'seafoamGlaze');
+    c.set(px, py, 'glowPale');
   },
   naruto(c) {
     c.ellipse(24, 24, 18, 17, 'cream');
     c.ellipse(24, 24, 15, 14, 'steamWhite');
-    c.ellipse(24, 24, 11, 10, 'catWhite');
-    // Steamed fishcake roll: one clear sakura spiral.
-    for (let n = 0; n < 4; n++) {
-      const r = 10 - n * 2;
-      c.ellipse(24, 24, r, r - 1, 'sakura');
-      c.ellipse(24, 24, r - 1, r - 2, 'catWhite');
+    c.ellipse(24, 24, 12, 11, 'catWhite');
+    // One pink spiral stroke, winding inward, instead of concentric rings.
+    let px = 24;
+    let py = 24;
+    for (let n = 0; n <= 62; n++) {
+      const a = n * 0.33;
+      const r = 11 - n * 0.16;
+      const x = 24 + Math.round(Math.cos(a) * r);
+      const y = 24 + Math.round(Math.sin(a) * r * 0.92);
+      c.set(x, y, 'sakura');
+      if (x !== px && y !== py) c.set(x, py, 'paperPink');
+      px = x;
+      py = y;
     }
-    c.rect(22, 22, 4, 4, 'sakura');
     c.set(24, 24, 'blossomPale');
-    c.rect(14, 14, 3, 1, 'paperPink');
   },
 };
 

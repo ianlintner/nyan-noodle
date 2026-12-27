@@ -4,26 +4,31 @@
 import { CanvasV2 } from '../canvas.mjs';
 import { A2_PORTRAIT_IDS } from '../manifestA2.mjs';
 
-// Props/markings can extend past the head silhouette. Recolour every opaque
-// perimeter pixel to ink after composition so the outlined categories satisfy
-// validate.mjs's outlineShare >= 0.95 (applyOutline only adds an outside ring).
-function inkPerimeter(c) {
+// Shared by all NN-A2.4 outlined builders. A crisp 1px perimeter means the
+// outermost OPAQUE ring only: adding an extra ring outside it makes a 2px
+// border. Props are drawn inset so none of this ring clips at the canvas edge.
+export function inkOutlineA2(c) {
   const solid = (x, y) => x >= 0 && y >= 0 && x < c.w && y < c.h && c.at(x, y)[3] !== 0;
   const ring = [];
-  const add = [];
   for (let y = 0; y < c.h; y++)
-    for (let x = 0; x < c.w; x++) {
-      if (!solid(x, y)) {
-        if (solid(x - 1, y) || solid(x + 1, y) || solid(x, y - 1) || solid(x, y + 1))
-          add.push([x, y]);
-        continue;
-      }
-      if (!solid(x - 1, y) || !solid(x + 1, y) || !solid(x, y - 1) || !solid(x, y + 1))
+    for (let x = 0; x < c.w; x++)
+      if (
+        solid(x, y) &&
+        (!solid(x - 1, y) || !solid(x + 1, y) || !solid(x, y - 1) || !solid(x, y + 1))
+      )
         ring.push([x, y]);
-    }
-  for (const [x, y] of add) c.set(x, y, 'ink');
   for (const [x, y] of ring) c.set(x, y, 'ink');
-  return c.toImage();
+  return c;
+}
+
+const inkPerimeter = (c) => inkOutlineA2(c).toImage();
+
+// Probe helpers used by uiA2.test.mjs to guard the whole prop/stamp class.
+export function clippedEdgePixels(c) {
+  let n = 0;
+  for (let x = 0; x < c.w; x++) for (const y of [0, c.h - 1]) if (c.at(x, y)[3] !== 0) n++;
+  for (let y = 1; y < c.h - 1; y++) for (const x of [0, c.w - 1]) if (c.at(x, y)[3] !== 0) n++;
+  return n;
 }
 
 // [id, fur, shade, accent, eyes, pattern, ears, prop]
@@ -81,9 +86,36 @@ export const PORTRAIT_A2_SPECS = [
     'none',
   ],
   ['lantern_lynx', 'misoOrange', 'chiliRed', 'brothGold', 'brothGold', 'flame', 'tuft', 'none'],
-  ['sir_pounce', 'catGrey', 'slate', 'cream', 'brothGold', 'plain', 'point', 'monocle'],
-  ['capt_saba', 'norenIndigo', 'nightBlue', 'seafoamGlaze', 'brothGold', 'plain', 'point', 'cap'],
-  ['idol_mikan', 'misoOrange', 'warmIvory', 'blossomPale', 'rosewood', 'star', 'point', 'star'],
+  [
+    'sir_pounce',
+    'warmIvory',
+    'siameseSeal',
+    'lavenderSleep',
+    'duskPeriwinkle',
+    'seal',
+    'point',
+    'notebook',
+  ],
+  [
+    'capt_saba',
+    'tabbyOrange',
+    'misoOrange',
+    'seafoamGlaze',
+    'brothGold',
+    'stripes',
+    'point',
+    'cap',
+  ],
+  [
+    'idol_mikan',
+    'misoOrange',
+    'warmIvory',
+    'blossomPale',
+    'rosewood',
+    'star',
+    'point',
+    'star_scarf',
+  ],
   ['mayor_whiskerton', 'catBlack', 'slate', 'cream', 'brothGold', 'tuxedo', 'point', 'tophat'],
   ['kitsune_cat', 'misoOrange', 'catWhite', 'cream', 'ink', 'fox', 'point', 'mask'],
   [
@@ -92,9 +124,9 @@ export const PORTRAIT_A2_SPECS = [
     'catBlack',
     'brothGold',
     'brothGold',
-    'plain',
+    'chefcoat',
     'point',
-    'headband',
+    'chefhat',
   ],
 ];
 
@@ -135,7 +167,7 @@ function bubble(id) {
   c.set(12, 13, 'sakura');
   c.set(10, 15, 'blossomPale');
   c.set(15, 15, 'blossomPale');
-  propAt(c, prop, 12, 7, 2);
+  propAt(c, prop, 12, 4, 1);
   return inkPerimeter(c);
 }
 
@@ -181,50 +213,78 @@ function mark(c, kind, fur, shade, accent, cx, cy, r) {
   } else if (kind === 'fox') {
     c.rect(cx - r + 1, cy + u, r - 1, u + 2, 'catWhite');
     c.set(cx + r - 2, cy + u + 1, 'catWhite');
+  } else if (kind === 'chefcoat') {
+    c.rect(cx - r + 1, cy + u, r * 2 - 2, r, 'catWhite');
+    c.rect(cx - 1, cy + u, 2, r, 'cream');
+    c.set(cx - u, cy + u + 1, 'slate');
+    c.set(cx + u, cy + u + 1, 'slate');
   } else {
     // plain: a small forehead tick keeps fur from reading as a blank disc.
     c.rect(cx - 1, cy - r + 2, 2, 1, shade);
   }
 }
 
-function propAt(c, prop, cx, cy, s) {
+// Props are scaled from the canvas size, never from a fixed literal, so both
+// 24x24 bubbles and 48x48 busts hold the complete signature silhouette inside
+// the frame. `top` is the head's crown row; every prop stays below top+1.
+function propAt(c, prop, cx, top, s) {
   if (prop === 'none') return;
+  const set = (x, y, t) => c.set(x, y, t);
+  const rect = (x, y, w, h, t) => c.rect(x, y, w, h, t);
   if (prop === 'bowtie') {
-    c.rect(cx - 2 * s, cy + 4 * s, 2 * s, 2 * s, 'crimsonDeep');
-    c.rect(cx, cy + 4 * s, 2 * s, 2 * s, 'crimsonDeep');
-    c.set(cx, cy + 4 * s, 'brothGold');
+    rect(cx - 2 * s, top + 4 * s, 2 * s, 2 * s, 'crimsonDeep');
+    rect(cx, top + 4 * s, 2 * s, 2 * s, 'crimsonDeep');
+    set(cx, top + 4 * s, 'brothGold');
   } else if (prop === 'petal' || prop === 'sakura') {
-    c.set(cx - 3 * s, cy - s, 'sakura');
-    c.set(cx + 3 * s, cy, 'blossomPale');
-    c.set(cx + 2 * s, cy - 2 * s, 'sakura');
+    set(cx - 3 * s, top + s, 'sakura');
+    set(cx + 3 * s, top + 2 * s, 'blossomPale');
+    set(cx + 2 * s, top + 0, 'sakura');
   } else if (prop === 'coin') {
-    c.ellipse(cx, cy + 4 * s, 2 * s, 2 * s, 'brothGold');
-    c.set(cx, cy + 4 * s, 'woodDark');
+    c.ellipse(cx, top + 4 * s, 2 * s, 2 * s, 'brothGold');
+    set(cx, top + 4 * s, 'woodDark');
   } else if (prop === 'headphones') {
-    c.rect(cx - 7 * s, cy, 2 * s, 4 * s, 'nightBlue');
-    c.rect(cx + 5 * s, cy, 2 * s, 4 * s, 'nightBlue');
-    c.rect(cx - 7 * s, cy - 2 * s, 12 * s, s, 'slate');
+    const half = 5 * s;
+    rect(cx - half - s, top + 2 * s, s, 4 * s, 'nightBlue');
+    rect(cx + half, top + 2 * s, s, 4 * s, 'nightBlue');
+    rect(cx - half - s, top + s, 2 * half + 2 * s, s, 'slate');
   } else if (prop === 'monocle') {
-    c.ellipse(cx + 2 * s, cy + 1 * s, 2 * s, 2 * s, 'brothGold');
-    c.rect(cx + 3 * s, cy + 3 * s, s, 3 * s, 'brothGold');
+    c.ellipse(cx + 2 * s, top + 4 * s, 2 * s, 2 * s, 'brothGold');
+    rect(cx + 3 * s, top + 6 * s, s, 2 * s, 'brothGold');
+  } else if (prop === 'notebook') {
+    // Ragdoll VIP: a small blue notebook tucked under the chin.
+    rect(cx + 2 * s, top + 5 * s, 5 * s, 4 * s, 'norenIndigo');
+    rect(cx + 3 * s, top + 6 * s, 3 * s, 1, 'parchment');
+    rect(cx + 3 * s, top + 8 * s, 3 * s, 1, 'parchment');
+    c.ellipse(cx + 3 * s, top + 2 * s, 2 * s, 2 * s, 'brothGold');
+    rect(cx + 4 * s, top + 3 * s, s, 3 * s, 'brothGold');
   } else if (prop === 'cap') {
-    c.rect(cx - 7 * s, cy - 5 * s, 14 * s, 2 * s, 'nightBlue');
-    c.rect(cx - 5 * s, cy - 7 * s, 10 * s, 2 * s, 'norenIndigo');
-    c.set(cx, cy - 7 * s, 'brothGold');
-  } else if (prop === 'star') {
-    c.bitmap(cx - 2 * s, cy - 5 * s, ['.#.', '###', '.#.'], { '#': 'glowPale' });
+    // Rain hat: brim plus crown, kept one row below the crown so it never clips.
+    rect(cx - 6 * s, top + 2 * s, 12 * s, 2 * s, 'nightBlue');
+    rect(cx - 4 * s, top, 8 * s, 2 * s, 'norenIndigo');
+    set(cx, top, 'brothGold');
+  } else if (prop === 'star' || prop === 'star_scarf') {
+    const sy = top + s;
+    c.bitmap(cx - 2 * s, sy, ['.#.', '###', '.#.'], { '#': 'glowPale' });
+    if (prop === 'star_scarf') {
+      // Ginger idol's scarf wraps the neck on both sides of the head.
+      rect(cx - 5 * s, top + 5 * s, 3 * s, 2 * s, 'crimsonDeep');
+      rect(cx + 2 * s, top + 5 * s, 3 * s, 2 * s, 'crimsonDeep');
+      rect(cx - 2 * s, top + 6 * s, 4 * s, s, 'rosewood');
+    }
   } else if (prop === 'tophat') {
-    c.rect(cx - 5 * s, cy - 8 * s, 10 * s, 5 * s, 'catBlack');
-    c.rect(cx - 7 * s, cy - 3 * s, 14 * s, s, 'catBlack');
-    c.rect(cx - 5 * s, cy - 2 * s, 10 * s, s, 'crimsonDeep');
+    rect(cx - 4 * s, top - s >= 0 ? top - s : top, 8 * s, 3 * s, 'catBlack');
+    rect(cx - 6 * s, top + 2 * s, 12 * s, s, 'catBlack');
+    rect(cx - 4 * s, top + 3 * s >= 0 ? top + 3 * s : top + 2 * s, 8 * s, s, 'crimsonDeep');
+  } else if (prop === 'chefhat') {
+    // Master Kuro's white chef toque, with a folded cuff.
+    rect(cx - 4 * s, top, 8 * s, 3 * s, 'steamWhite');
+    rect(cx - 5 * s, top + 3 * s, 10 * s, s, 'catWhite');
+    rect(cx - 3 * s, top + s, 2 * s, s, 'cream');
   } else if (prop === 'mask') {
-    c.rect(cx - 6 * s, cy, 4 * s, 2 * s, 'catWhite');
-    c.rect(cx + 2 * s, cy, 4 * s, 2 * s, 'catWhite');
-    c.set(cx - 5 * s, cy + 1 * s, 'crimsonDeep');
-    c.set(cx + 4 * s, cy + 1 * s, 'crimsonDeep');
-  } else if (prop === 'headband') {
-    c.rect(cx - 7 * s, cy - 3 * s, 14 * s, 2 * s, 'crimsonDeep');
-    c.set(cx, cy - 3 * s, 'brothGold');
+    rect(cx - 5 * s, top + 3 * s, 4 * s, 2 * s, 'catWhite');
+    rect(cx + s, top + 3 * s, 4 * s, 2 * s, 'catWhite');
+    set(cx - 4 * s, top + 4 * s, 'crimsonDeep');
+    set(cx + 3 * s, top + 4 * s, 'crimsonDeep');
   }
 }
 
@@ -271,7 +331,7 @@ function bust(id) {
   c.set(24, 29, 'sakura');
   c.set(16, 34, 'blossomPale');
   c.set(32, 34, 'blossomPale');
-  propAt(c, prop, 24, 13, 2);
+  propAt(c, prop, 24, 5, 2);
   return inkPerimeter(c);
 }
 

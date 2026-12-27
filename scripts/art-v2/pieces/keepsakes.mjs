@@ -2,25 +2,9 @@
 // own silhouette and palette, mapped 1:1 to the ♥4 regulars in 01-game-design.
 import { CanvasV2 } from '../canvas.mjs';
 import { A2_KEEPSAKE_IDS } from '../manifestA2.mjs';
+import { inkOutlineA2 } from '../rig/portraitsA2.mjs';
 
-function rim(c) {
-  const solid = (x, y) => x >= 0 && y >= 0 && x < c.w && y < c.h && c.at(x, y)[3] !== 0;
-  const edge = [];
-  const add = [];
-  for (let y = 0; y < c.h; y++)
-    for (let x = 0; x < c.w; x++) {
-      if (!solid(x, y)) {
-        if (solid(x - 1, y) || solid(x + 1, y) || solid(x, y - 1) || solid(x, y + 1))
-          add.push([x, y]);
-        continue;
-      }
-      if (!solid(x - 1, y) || !solid(x + 1, y) || !solid(x, y - 1) || !solid(x, y + 1))
-        edge.push([x, y]);
-    }
-  for (const [x, y] of edge) c.set(x, y, 'ink');
-  for (const [x, y] of add) c.set(x, y, 'ink');
-  return c;
-}
+const rim = (c) => inkOutlineA2(c);
 
 // Every trophy sits on the same little wooden plinth so the shelf reads as a set.
 function plinth(c) {
