@@ -68,4 +68,16 @@ describe('PNG equality for committed art', () => {
     expect(() => expectPngEqual(noIend, committed, expect, 'iend')).toThrow();
     expect(() => expectPngEqual(junk, committed, expect, 'junk')).toThrow();
   });
+
+  it('rejects an IHDR that is not exactly 13 bytes', () => {
+    // A zero-length IHDR passes a naive "IHDR first" check but makes decodePng
+    // read past the chunk; the container must say so before decoding.
+    const zeroIhdr = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 0x49, 0x48, 0x44, 0x52, 0, 0, 0,
+      0,
+    ]);
+    expect(pngContainerErrors(zeroIhdr).some((e) => /IHDR is 0 bytes/.test(e))).toBe(true);
+    expect(() => decodePng(zeroIhdr)).toThrow(/Invalid PNG container/);
+    expect(pngContainerErrors(committed)).toEqual([]);
+  });
 });

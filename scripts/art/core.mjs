@@ -224,6 +224,10 @@ export function pngContainerErrors(buf) {
     if (first && type !== 'IHDR') errors.push('first chunk is not IHDR');
     first = false;
     if (type === 'IHDR' && off !== 8) errors.push('IHDR repeated');
+    // An IHDR is exactly 13 bytes (width, height, bit depth, colour type,
+    // compression, filter, interlace). A shorter one would make decodePng read
+    // past its data.
+    if (type === 'IHDR' && len !== 13) errors.push(`IHDR is ${len} bytes, expected 13`);
     if (type === 'IEND') {
       if (len !== 0) errors.push('IEND is not empty');
       sawIend = true;
