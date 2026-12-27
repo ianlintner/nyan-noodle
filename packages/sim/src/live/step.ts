@@ -28,7 +28,7 @@ import { applyCounterCommand } from './counter';
 import { applyEventClear, applyPet, collectTip } from './flow';
 import { hashLiveDay } from './hash';
 import { nextU32, seedStreams } from './rng';
-import { buildStations, stepBrothStation } from './stations';
+import { buildStations, stepStations } from './stations';
 import type {
   Command,
   LiveDay,
@@ -59,7 +59,10 @@ export function startDay(
   const brokeAndEmpty = state.stock === 0 && state.economy.fishCoins < STOCK_BOWL_COST;
   const stockRemaining = brokeAndEmpty
     ? LIVE_BASKET_BOWLS
-    : Math.max(state.stock, Math.min(stockCap(state.tierId), LIVE_AUTO_REFILL_CAP));
+    : Math.max(
+        state.stock,
+        Math.min(stockCap(state.tierId), LIVE_AUTO_REFILL_CAP + state.equipment.burner * 2),
+      );
   const [arrivals, persona, events, staff] = seedStreams(state.seed, state.clock.day);
   const prices: Record<'shoyu' | 'miso' | 'tonkotsu', number> = {
     shoyu: salePrice(state, 'shoyu'),
@@ -173,7 +176,12 @@ export function availableActions(day: LiveDay): number {
 }
 
 /** Advance one 100 ms tick. Pure: the input state and day are never mutated. */
-export function step(state: SimState, day: LiveDay, cmds: readonly Command[]): StepResult {
+export function step(
+  state: SimState,
+  day: LiveDay,
+  cmds: readonly Command[],
+  knivesBonus = state.equipment.knives * 3,
+): StepResult {
   if (day.phase === 'closed') return { day, events: [], executed: [] };
   const d = draftOf(day);
   const events: LiveEvent[] = [];
@@ -237,11 +245,11 @@ export function step(state: SimState, day: LiveDay, cmds: readonly Command[]): S
       const event = d.events.find((e) => e.id === cmd.id && !e.resolved);
       if (event) applyEventClear(d, event, events);
     } else {
-      applyCounterCommand(cmd, d, events);
+      applyCounterCommand(cmd, d, events, knivesBonus);
     }
   }
-  // Step (6): Stall broth station auto-ladle (never resets idleTicks).
-  stepBrothStation(d);
+  // Step (6): staff stations cook, serve, clean up and soothe (never reset idleTicks).
+  stepStations(d, events, knivesBonus);
   stepCats(d, events);
   d.tick += 1;
   return { day: sealedFrom(d), events, executed };

@@ -93,7 +93,8 @@ function arrivalBase(state: SimState): { lull: number; rush: number } {
 }
 
 function scheduleArrival(state: SimState, d: Draft, tick: number): void {
-  const base = arrivalBase(state)[tick < LULL_END_TICK ? 'lull' : 'rush'];
+  const raw = arrivalBase(state)[tick < LULL_END_TICK ? 'lull' : 'rush'];
+  const base = Math.max(10, Math.round((raw * 100) / (100 + state.equipment.signboard * 8)));
   const [u32, seed] = nextU32(d.rng.arrivals);
   d.rng.arrivals = seed;
   d.nextArrivalTick = tick + base + jitterOffset(u32, base, ARRIVAL_JITTER_PCT);
@@ -224,6 +225,7 @@ export function stepCats(d: Draft, events: LiveEvent[]): void {
             brothScore: null,
             noodleScore: null,
             toppingsAdded: [],
+            manualServe: d.counter.manualServe,
           };
         }
         events.push({ type: 'yawn', tick: d.tick, catId: cat.id });

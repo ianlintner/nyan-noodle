@@ -16,6 +16,7 @@ import type { EquipmentId, SimState } from '../state';
 import { createSimState } from '../state';
 import type { DayReport } from '../state';
 import { DAY_TICKS } from './constants';
+import { isGoldRimOrder } from './stations';
 import { dealMorningSpecials } from './specials';
 import { settle } from './settle';
 import { startDay, step } from './step';
@@ -93,6 +94,15 @@ function chillPolicy(): Policy {
       }
     }
     const cooking = cookStep(day, () => CHILL_STOP, CHILL_HOLD);
+    if (day.stations.some((s) => s.level >= 1)) {
+      // Staff skip gold-rim bowls, so chill still hand-crafts those priority orders.
+      const focus = focused(day);
+      if (focus && isGoldRimOrder(focus, true) && cooking) return [cooking];
+      if (day.counter.focusCatId === null && oldestWaiting(day)) {
+        return [{ t: 'focus', cat: oldestWaiting(day)!.id }];
+      }
+      return [];
+    }
     if (cooking) return [cooking];
     const waiting = oldestWaiting(day);
     return waiting ? [{ t: 'focus', cat: waiting.id }] : [];
@@ -133,13 +143,29 @@ function advancedPolicy(style: 'reference' | 'master'): Policy {
       if (needy) return [{ t: 'pet', cat: needy.id }];
     }
 
-    const hasBrothStaff = day.stations.some((s) => s.role === 'broth' && s.level >= 1);
-    if (reference && day.counter.broth === null) {
-      if (day.counter.focusCatId === null && waiting) return [{ t: 'focus', cat: waiting.id }];
-      // At Stall+, Momo ladles; reference resumes with noodles once broth is present.
-      if (hasBrothStaff) return [];
+    const hasStaff = day.stations.some((s) => s.level >= 1);
+    const fullCoverage =
+      hasStaff &&
+      ['broth', 'noodles', 'toppings', 'floor', 'all-round'].every((role) =>
+        day.stations.some((s) => s.role === role && s.level >= 1),
+      );
+    const focus = focused(day);
+    const goldRim =
+      focus && focus.state === 'waiting' && !focus.served && isGoldRimOrder(focus, hasStaff);
+    // A fully staffed kitchen handles routine bowls on its own; the player only
+    // hand-crafts gold-rim priority orders and keeps a cat focused for them.
+    if (fullCoverage && !goldRim) {
+      if (day.counter.focusCatId === null && waiting) {
+        return [{ t: 'focus', cat: waiting.id }];
+      }
+      return [];
     }
-    if (!reference && day.counter.broth === null && day.counter.focusCatId === null && waiting) {
+    if (hasStaff && day.counter.broth === null) {
+      if (day.counter.focusCatId === null && waiting) return [{ t: 'focus', cat: waiting.id }];
+      // A broth station ladles at Stall+; never override its timer.
+      if (day.stations.some((s) => s.role === 'broth' && s.level >= 1) && !goldRim) return [];
+    }
+    if (!hasStaff && day.counter.broth === null && day.counter.focusCatId === null && waiting) {
       return [{ t: 'focus', cat: waiting.id }];
     }
     const stop = (cat: CatVisit): number => FIRM_STOP[cat.firmness];

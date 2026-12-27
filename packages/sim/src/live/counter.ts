@@ -26,7 +26,7 @@ import {
   TIP_PCT,
 } from './constants';
 import type { Draft } from './cats';
-import { flowForBand } from './flow';
+import { addFlow, flowForBand } from './flow';
 import type { BrothId, Command, Firmness, LiveEvent, SpecialId } from './types';
 
 export type QualityBand = 'warm' | 'tasty' | 'purr-fect';
@@ -66,6 +66,7 @@ export function bowlQuality(
   toppings: number,
   recipe: RecipeId,
   special: SpecialId,
+  knivesBonus = 0,
 ): number {
   const weighted = Math.floor(
     (broth * QUALITY_WEIGHTS.broth +
@@ -75,9 +76,10 @@ export function bowlQuality(
       1000,
   );
   const bonus =
-    special === 'cozy-broth' && (recipe === 'miso' || recipe === 'tonkotsu')
+    knivesBonus +
+    (special === 'cozy-broth' && (recipe === 'miso' || recipe === 'tonkotsu')
       ? SPECIAL_COZY_QUALITY
-      : 0;
+      : 0);
   return Math.min(100, QUALITY_BASE + Math.floor((QUALITY_SPAN * weighted + 500) / 1000) + bonus);
 }
 
@@ -112,7 +114,11 @@ export function computeServe(d: Draft, catId: number, quality: number): ServeRes
     1,
     Math.floor((basePrice * TIP_PCT[band] * nextComboPct * feverMult + 500_000) / 1_000_000),
   );
-  const tipAmount = baseTip + (quality >= 90 ? TIP_BONUS_PURR : 0) + (hotFresh ? TIP_BONUS_HOT : 0);
+  const tipAmount =
+    baseTip +
+    (quality >= 90 ? TIP_BONUS_PURR : 0) +
+    (hotFresh ? TIP_BONUS_HOT : 0) +
+    (d.stations.some((s) => s.role === 'toppings' && s.pepUntilTick > d.tick) ? 3 : 0);
   const extraSparks = HEART_SPARKS[band] + (d.special === 'regulars-night' ? 1 : 0);
   return {
     quality,
@@ -127,20 +133,24 @@ export function computeServe(d: Draft, catId: number, quality: number): ServeRes
   };
 }
 
-export function resetCounter(d: Draft): void {
-  const manualServe = d.counter.manualServe;
-  d.counter = {
-    focusCatId: null,
+/** Build a fresh counter with no own `toppingScoreOverride` key (hash stability). */
+export function freshCounter(d: Draft, focusCatId: number | null): Draft['counter'] {
+  return {
+    focusCatId,
     broth: null,
     brothScore: null,
     noodleScore: null,
     toppingsAdded: [],
-    manualServe,
+    manualServe: d.counter.manualServe,
   };
 }
 
+export function resetCounter(d: Draft): void {
+  d.counter = freshCounter(d, null);
+}
+
 /** Serve as soon as every required topping is on, unless the player serves by hand. */
-function maybeAutoServe(d: Draft, events: LiveEvent[]): void {
+export function maybeAutoServe(d: Draft, events: LiveEvent[], knivesBonus = 0): void {
   const id = d.counter.focusCatId;
   if (id === null || d.counter.manualServe) return;
   const cat = d.cats.find((c) => c.id === id);
@@ -148,21 +158,22 @@ function maybeAutoServe(d: Draft, events: LiveEvent[]): void {
   if (d.counter.broth === null || d.counter.noodleScore === null) return;
   const added = d.counter.toppingsAdded;
   if (!cat.requiredToppings.every((t) => added.includes(t))) return;
-  applyServe(d, id, events);
+  applyServe(d, id, events, knivesBonus);
 }
 
 /** Commit the computed `serve` in the exact order from the spec. */
-export function applyServe(d: Draft, catId: number, events: LiveEvent[]): void {
+export function applyServe(d: Draft, catId: number, events: LiveEvent[], knivesBonus = 0): void {
   const cat = d.cats.find((c) => c.id === catId);
   if (!cat) return;
   const required = cat.requiredToppings;
-  const score = toppingScore(required, d.counter.toppingsAdded);
+  const score = d.counter.toppingScoreOverride ?? toppingScore(required, d.counter.toppingsAdded);
   const quality = bowlQuality(
     d.counter.brothScore ?? 0,
     d.counter.noodleScore ?? 0,
     score,
     cat.recipeId,
     d.special,
+    knivesBonus,
   );
   const result = computeServe(d, catId, quality);
   cat.state = 'eating';
@@ -187,21 +198,24 @@ export function applyServe(d: Draft, catId: number, events: LiveEvent[]): void {
   events.push({ type: 'heart', tick: d.tick, catId, amount: result.hearts });
 }
 
+/** Clear the busy timers of stations whose role covers a cooking step. */
+function clearBusy(d: Draft, roles: readonly string[]): void {
+  d.stations = d.stations.map((s) => (roles.includes(s.role) ? { ...s, busyUntilTick: -1 } : s));
+}
+
 /** Apply one accepted cooking command to the working copy. */
-export function applyCounterCommand(cmd: Command, d: Draft, events: LiveEvent[]): void {
+export function applyCounterCommand(
+  cmd: Command,
+  d: Draft,
+  events: LiveEvent[],
+  knivesBonus = 0,
+): void {
   const focused = d.cats.find((c) => c.id === d.counter.focusCatId);
   switch (cmd.t) {
     case 'focus':
       if (d.counter.focusCatId !== cmd.cat) {
-        const manualServe = d.counter.manualServe;
-        d.counter = {
-          focusCatId: cmd.cat,
-          broth: null,
-          brothScore: null,
-          noodleScore: null,
-          toppingsAdded: [],
-          manualServe,
-        };
+        d.counter = freshCounter(d, cmd.cat);
+        clearBusy(d, ['broth', 'noodles', 'toppings', 'all-round']);
       }
       return;
     case 'ladle':
@@ -211,27 +225,31 @@ export function applyCounterCommand(cmd: Command, d: Draft, events: LiveEvent[])
         broth: cmd.broth,
         brothScore: brothScore(cmd.broth, cmd.hold),
       };
-      d.stations = d.stations.map((s, idx) => (idx === 0 ? { ...s, busyUntilTick: -1 } : s));
+      clearBusy(d, ['broth', 'all-round']);
       events.push({ type: 'step', tick: d.tick, catId: focused.id, value: 'ladle' });
       return;
     case 'noodles':
       if (!focused) return;
       d.counter = { ...d.counter, noodleScore: noodleScore(focused.firmness, cmd.stop) };
+      clearBusy(d, ['noodles', 'all-round']);
       events.push({ type: 'step', tick: d.tick, catId: focused.id, value: 'noodles' });
-      maybeAutoServe(d, events);
+      maybeAutoServe(d, events, knivesBonus);
       return;
-    case 'topping':
+    case 'topping': {
+      const { toppingScoreOverride: _, ...rest } = d.counter;
       d.counter = {
-        ...d.counter,
+        ...rest,
         toppingsAdded: [...d.counter.toppingsAdded, cmd.id],
       };
+      clearBusy(d, ['toppings', 'all-round']);
       if (focused) {
         events.push({ type: 'step', tick: d.tick, catId: focused.id, value: 'topping' });
       }
-      maybeAutoServe(d, events);
+      maybeAutoServe(d, events, knivesBonus);
       return;
+    }
     case 'serve':
-      if (focused) applyServe(d, focused.id, events);
+      if (focused) applyServe(d, focused.id, events, knivesBonus);
       return;
     case 'pep': {
       d.stations = d.stations.map((s) =>
@@ -243,6 +261,9 @@ export function applyCounterCommand(cmd: Command, d: Draft, events: LiveEvent[])
             }
           : s,
       );
+      if (d.stations.some((s) => s.staffId === cmd.staff && s.role === 'floor')) {
+        addFlow(d, 200, events);
+      }
       return;
     }
     default:

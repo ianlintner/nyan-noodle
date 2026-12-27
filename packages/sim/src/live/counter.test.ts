@@ -282,8 +282,16 @@ describe('counter commands', () => {
     let next = out.day;
     for (let t = 21; t <= 26; t++) next = step(state, next, []).day;
     expect(next.counter.broth).toBe('shoyu');
-    expect(next.counter.brothScore).toBe(300);
+    expect(next.counter.brothScore).toBe(800);
     expect(next.stations[0]?.busyUntilTick).toBe(-1);
     expect(next.counter.focusCatId).toBe(1);
+  });
+
+  it('ladles an un-pepped L1 Momo bowl at score 300', () => {
+    const { state, day } = armedDay({}, {}, true);
+    let next = run(day, state, 20, []).day;
+    for (let t = 21; t <= 30; t++) next = step(state, next, []).day;
+    expect(next.counter.broth).toBe('shoyu');
+    expect(next.counter.brothScore).toBe(300);
   });
 });

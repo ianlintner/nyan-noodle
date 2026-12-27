@@ -76,4 +76,4 @@ export const SPECIAL_EFFECTS: Readonly<Record<SpecialId, string>> = {
   'regulars-night': '+1 heart spark per bowl',
 };
 
-export const STATION_ROLES = ['broth', 'noodles', 'toppings', 'floor', 'broth'] as const;
+export const STATION_ROLES = ['broth', 'noodles', 'toppings', 'floor', 'all-round'] as const;
