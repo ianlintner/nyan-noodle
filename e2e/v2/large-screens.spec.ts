@@ -25,8 +25,12 @@ type Hooks = {
     viewport?: () => Vp;
   };
   __nyanUi?: {
-    snapshot: () => { targets: Array<{ id: string; cssRect: Rect; visible?: boolean }> };
+    snapshot: () => {
+      targets: Array<{ id: string; cssRect: Rect; visible?: boolean }>;
+      texts?: Array<{ id: string; text: string }>;
+    };
   };
+  __nyanCounter?: { shortHoldFeedback?: number; shortHoldMs?: number };
 };
 
 const SIZES = [
@@ -103,13 +107,59 @@ for (const size of SIZES) {
       expect(full?.cssRect.w, 'visible Full screen button on the title screen').toBeGreaterThan(0);
       await page.screenshot({ path: testInfo.outputPath('title.png'), scale: 'css' });
 
+      // The title control is a real full-screen toggle: a click enters full
+      // screen (headless Chromium grants it as the click is a user gesture)
+      // and the caption then offers the way back out.
+      const fullscreenEnabled = await page.evaluate(() => document.fullscreenEnabled === true);
+      if (fullscreenEnabled) {
+        await tap(page, 'title.full');
+        await expect
+          .poll(async () => await page.evaluate(() => document.fullscreenElement !== null), {
+            timeout: 10_000,
+          })
+          .toBe(true);
+        await expect
+          .poll(
+            async () =>
+              await page.evaluate(() => {
+                const t = (window as unknown as Hooks)
+                  .__nyanUi!.snapshot()
+                  .texts?.find?.((x) => x.id === 'title.full.label');
+                return t?.text ?? '';
+              }),
+            { timeout: 10_000 },
+          )
+          .toBe('Exit full screen');
+        await tap(page, 'title.full');
+        await expect
+          .poll(async () => await page.evaluate(() => document.fullscreenElement === null), {
+            timeout: 10_000,
+          })
+          .toBe(true);
+      }
+
       // One real click on Play, then one on a counter button after the morning card.
       await tap(page, 'title.play');
       await expect.poll(async () => (await state(page)).phase).toBe('morning');
       await tap(page, 'morning.card.0');
       await expect.poll(async () => (await state(page)).phase).toBe('service');
+
+      // A short pot tap is a real hit only if the dock records its squash-tint
+      // feedback: a click that misses leaves the phase (and feedback) unchanged.
+      const before = await page.evaluate(
+        () => (window as unknown as Hooks).__nyanCounter?.shortHoldFeedback ?? 0,
+      );
       await tap(page, 'counter.pot');
-      await expect.poll(async () => (await state(page)).phase).toBe('service');
+      await expect
+        .poll(
+          async () =>
+            await page.evaluate(
+              () => (window as unknown as Hooks).__nyanCounter?.shortHoldFeedback ?? 0,
+            ),
+          { timeout: 10_000 },
+        )
+        .toBeGreaterThan(before);
+      expect((await state(page)).phase, 'still in service after the pot click').toBe('service');
 
       await page.screenshot({ path: testInfo.outputPath('service.png'), scale: 'css' });
     } finally {
