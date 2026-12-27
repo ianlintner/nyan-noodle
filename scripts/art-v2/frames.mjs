@@ -24,6 +24,8 @@ import { tierTileFrames } from './pieces/tierTiles.mjs';
 import { remodelSkinFrames } from './pieces/remodelSkins.mjs';
 import { shopPropFrames } from './pieces/shopProps.mjs';
 import { decorPropFrames } from './pieces/decorProps.mjs';
+import { a2CatFrames } from './rig/animsA2.mjs';
+import { a2AccessoryFrames } from './rig/accessoriesA2.mjs';
 
 // Built pixel buffers are deterministic, but callers may mutate the frames they
 // receive (tests do). Cache the immutable builder output privately per manifest
@@ -61,6 +63,8 @@ export function buildAllManifestFrames(defs = FRAMES) {
         ...remodelSkinFrames(),
         ...shopPropFrames(),
         ...decorPropFrames(),
+        ...a2CatFrames(),
+        ...a2AccessoryFrames(),
       ].map((f) => [f.key, f.image]),
     );
   }

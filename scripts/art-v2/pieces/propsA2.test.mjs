@@ -82,7 +82,8 @@ describe('NN-A2.2 36-piece furniture catalogue', () => {
     const a2 = buildA2Frames();
     expect(a2).toHaveLength(52 + 32);
     expect(a2.slice(52).map((f) => f.key)).toEqual(PROP_A2_SPECS.map(([id]) => `prop/${id}`));
-    expect(FRAMES.slice(276).map((f) => f.key)).toEqual(a2.slice(52).map((f) => f.key));
+    // NN-A2.3 appends its 445 rows after this 32-frame A2.2 block.
+    expect(FRAMES.slice(276, 308).map((f) => f.key)).toEqual(a2.slice(52).map((f) => f.key));
     expect(pieces).toHaveLength(32);
     expect(set(pieces.map((f) => f.key)).size).toBe(32);
     for (const [id, w, h] of PROP_A2_SPECS) {

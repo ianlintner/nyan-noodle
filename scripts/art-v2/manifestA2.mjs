@@ -62,8 +62,8 @@ export const ANIMATED_PROP_FRAMES = {
 };
 
 /** @returns {{key:string,category:string,w:number,h:number,pivot:object|null}[]} */
-export function buildA2Frames(_anims = {}) {
-  void _anims; // accepted for symmetry with future A2 manifest builders
+export function buildA2Frames(anims = {}) {
+  void anims; // accepted for symmetry; the A2.3 table is owned by animsA2.mjs
   const out = [];
   for (const tier of TIER_IDS) {
     for (let i = 0; i < 4; i++) out.push(tile(`${tier}_floor_${i}`));
@@ -87,5 +87,83 @@ export function buildA2Frames(_anims = {}) {
   // stay byte-identical to the merged baseline.
   for (const [id, w, h] of PROP_A2_SPECS)
     out.push({ key: `prop/${id}`, category: 'prop', w, h, pivot: { x: 0.5, y: 1 } });
+  return out;
+}
+
+/**
+ * NN-A2.3 appends strictly after the NN-A2.2 rows: 432 cat frames, 2
+ * expressions and 11 accessories (9 customer + 2 staff uniform tiers).
+ * Kept separate from buildA2Frames() so the NN-A2.2 contract still sees
+ * exactly 52 + 32 rows from that builder.
+ */
+export function buildA2Frames3() {
+  const out = [];
+  const catPivot = { x: 0.5, y: 44 / 48 };
+  // Static key tables keep manifest.mjs importable from browser/jsdom tests:
+  // importing the pixel builders would pull in node:fs via CanvasV2/palette.
+  const coats = [
+    'tabby',
+    'grey',
+    'black',
+    'white',
+    'sakura',
+    'calico',
+    'siamese',
+    'tuxedo',
+    'ragdoll',
+    'tortie',
+    'cream_bobtail',
+    'maneki_vip',
+  ];
+  const counts = {
+    idle: 4,
+    walk: 6,
+    sit: 3,
+    slurp: 6,
+    happy: 4,
+    sleepy: 4,
+    wave: 4,
+    cook: 4,
+    carry: 4,
+    pet: 3,
+    nap: 3,
+  };
+  const accessories = [
+    'yuzu_leaf',
+    'kabuto',
+    'star_pin',
+    'glasses',
+    'hachimaki',
+    'leaf_hood',
+    'kitsune_mask',
+    'sakura_flower',
+    'knit_beanie',
+    'uniform_happi',
+    'uniform_master',
+  ];
+  const newAnims = ['wave', 'cook', 'carry', 'pet', 'nap'];
+  for (const coat of coats)
+    for (const [anim, count] of Object.entries(counts)) {
+      // The 4 A1 coats already have the 6 legacy animations in FRAMES[0..222].
+      if (coats.indexOf(coat) < 4 && !newAnims.includes(anim)) continue;
+      for (let i = 0; i < count; i++)
+        out.push({
+          key: `cat/${coat}/${anim}_${i}`,
+          category: 'cat',
+          w: 32,
+          h: 48,
+          pivot: { ...catPivot },
+        });
+    }
+  for (const expr of ['love', 'surprised'])
+    out.push({ key: `expr/${expr}`, category: 'catOverlay', w: 12, h: 8, pivot: null });
+  for (const id of accessories)
+    out.push({
+      key: `acc/${id}`,
+      category: 'catAccessory',
+      w: 32,
+      h: 48,
+      pivot: { ...catPivot },
+    });
   return out;
 }

@@ -75,8 +75,9 @@ export const headX = (anim, frame) => (anim === 'walk' ? 14 + [0, 1, 2, 1, 0, -1
 export const headY = (anim, frame) =>
   anim === 'slurp' ? 16 + (frame % 2) : anim === 'walk' ? 15 : 14;
 
-/** 3 tail silhouettes: 0 upright NN-A0 tail, 1 curled, 2 low flick. */
+/** 5 tail silhouettes: 0 upright NN-A0, 1 curled, 2 low flick, 3 bobtail, 4 plume. */
 export function drawTail(c, anim, frame, P, shape = 0) {
+  const sway = swayOf(anim, frame);
   if (shape === 1) {
     // Curled tail, tucked beside a sitting cat.
     c.rect(22, 32 + (frame % 2), 3, 6, P.primary);
@@ -94,11 +95,27 @@ export function drawTail(c, anim, frame, P, shape = 0) {
     c.set(25, 41, P.secondary);
     return;
   }
+  if (shape === 3) {
+    // NN-A2.3 bobtail: short, round stump. Inset so the outline never clips.
+    c.ellipse(23, 38, 3, 3, P.primary);
+    c.rect(22, 35, 2, 3, P.secondary);
+    c.set(24, 36, P.highlight ?? P.accent);
+    return;
+  }
+  if (shape === 4) {
+    // NN-A2.3 plume: tall fluffy tail with a bright tip; x <= 26 keeps trim inset.
+    c.rect(22 + sway, 27, 4, 12, P.primary);
+    c.bitmap(21 + sway, 23, ['.pp.', 'pPPp', 'pPPp', '.pp.'], {
+      p: P.secondary,
+      P: P.highlight ?? P.accent,
+    });
+    c.rect(23 + sway, 38, 2, 2, P.secondary);
+    return;
+  }
   if (anim === 'slurp') {
     c.bitmap(23, 27, ['.pp.', 'pssP', '.pp.'], { p: P.secondary, s: P.primary, P: P.accent });
     return;
   }
-  const sway = swayOf(anim, frame);
   c.rect(22 + sway, 29, 3, 10, P.primary);
   c.rect(21 + sway, 26, 2, 4, P.primary);
   c.rect(22 + sway, 25, 2, 2, P.accent);
@@ -158,10 +175,19 @@ export function drawHead(c, anim, frame, P) {
   }
 }
 
-/** 2 ear silhouettes: 0 wide NN-A0 ears, 1 tall pointy ears. */
+/** 3 ear silhouettes: 0 wide NN-A0 ears, 1 tall pointy ears, 2 folded. */
 export function drawEars(c, anim, frame, P, shape = 0) {
   const y = anim === 'slurp' ? 8 + (frame % 2) : anim === 'walk' ? 9 : 6;
   const x = anim === 'walk' ? 14 : 16;
+  if (shape === 2) {
+    // NN-A2.3 folded ears: rounded flaps lying flat against the head.
+    c.ellipse(x - 6, y + 2, 3, 2, P.primary);
+    c.ellipse(x + 6, y + 2, 3, 2, P.primary);
+    c.rect(x - 7, y + 3, 4, 1, P.earInner);
+    c.rect(x + 4, y + 3, 4, 1, P.earInner);
+    c.rect(x - 6, y + 4, 12, 1, P.accent);
+    return;
+  }
   if (shape === 1) {
     c.bitmap(x - 7, y - 1, ['o.....o', 'oo...oo', 'oep.peo', '.pp.pp.'], {
       o: P.primary,
