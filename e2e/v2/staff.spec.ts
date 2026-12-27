@@ -8,6 +8,7 @@ import {
   type TestInfo,
 } from '@playwright/test';
 import path from 'node:path';
+import { createSimState } from '@nyan-noodle/sim';
 import { REFERENCE_VIEWPORTS } from './viewports';
 
 const BASE = process.env.E2E_BASE_PATH ?? '/';
@@ -31,27 +32,26 @@ type Hooks = {
 };
 
 /** A hire-two-staff, Ramen Bar save so stations and Pep are live on day one. */
-const STAFF_SAVE = {
-  format: 'nyan-noodle-save-v2',
-  v2Version: 1,
-  savedAt: '2024-01-01T00:00:00.000Z',
-  ftueDone: true,
-  pace: '1.5x',
-  manualServe: true,
-  state: {
-    tierId: 'ramen-bar',
-    coins: 0,
-    repMilli: 0,
-    dayIndex: 1,
-    staff: {
-      roster: [
-        { id: 1, name: 'Momo', level: 1, wage: 20, stations: 1 },
-        { id: 2, name: 'Taro', level: 3, wage: 30, stations: 1 },
-      ],
-      hired: true,
+const STAFF_SAVE = (() => {
+  const state = createSimState(42, 'ramen-bar');
+  return {
+    format: 'nyan-noodle-save-v2',
+    v2Version: 1,
+    savedAt: '2024-01-01T00:00:00.000Z',
+    ftueDone: true,
+    pace: '1.5x',
+    manualServe: true,
+    state: {
+      ...state,
+      staff: {
+        roster: [
+          { id: 1, name: 'Momo', level: 1, wage: 20, stations: 1 },
+          { id: 2, name: 'Taro', level: 3, wage: 30, stations: 1 },
+        ],
+      },
     },
-  },
-};
+  };
+})();
 
 async function openStaff(
   browser: Browser,
@@ -143,10 +143,21 @@ test.describe('NN-G4.3 staff service', () => {
       );
       expect(cmds.length).toBeGreaterThan(before);
       expect(cmds.some((c) => c.cmd.t === 'pep')).toBe(true);
-      // Gold-rim orders carry the '*' marker; routine bowls never do.
-      await page.evaluate(() => (window as unknown as Hooks).__nyanV2!.bridgeAdvance!(6000));
-      const texts = (await snap(page)).texts;
-      expect(texts.some((t) => t.text.includes('*'))).toBe(true);
+      // Gold-rim orders carry the '*' marker; routine bowls never do. Advance
+      // the simulated clock while polling because arrival cadence is seeded.
+      await expect
+        .poll(
+          async () => {
+            const seen = (await snap(page)).texts.some((t) => t.text.includes('*'));
+            if (!seen)
+              await page.evaluate(() =>
+                (window as unknown as Hooks).__nyanV2!.bridgeAdvance!(1500),
+              );
+            return seen;
+          },
+          { timeout: 45_000 },
+        )
+        .toBe(true);
       await page.screenshot({ path: path.join('test-results', 'desktop-1920--v2-ramen-bar.png') });
     } finally {
       await context.close();
