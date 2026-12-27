@@ -45,6 +45,24 @@ function encodeSheetPng(w, h, rgba) {
   ]);
 }
 
+/**
+ * One source pixel over an opaque ground, matching CanvasV2.blit's blend:
+ * partial alpha composites, full alpha replaces, zero alpha leaves ground.
+ */
+export function compositePixel(sheetRgba, di, imageRgba, si) {
+  const sa = imageRgba[si + 3];
+  if (sa === 0) return;
+  if (sa === 255) {
+    for (let k = 0; k < 3; k++) sheetRgba[di + k] = imageRgba[si + k];
+    sheetRgba[di + 3] = 255;
+    return;
+  }
+  const t = sa / 255;
+  for (let k = 0; k < 3; k++)
+    sheetRgba[di + k] = (imageRgba[si + k] * t + sheetRgba[di + k] * (1 - t)) & 255;
+  sheetRgba[di + 3] = 255;
+}
+
 /** Every frame builder, ordered by the shared manifest table. */
 export function orderedFrames() {
   return buildAllManifestFrames();
@@ -87,17 +105,11 @@ export function buildSheets() {
           const sy = dy + y * scale;
           for (let x = 0; x < image.w; x++) {
             const si = (y * image.w + x) * 4;
-            if (!image.rgba[si + 3]) continue;
             const sx = dx + x * scale;
             for (let oy = 0; oy < scale; oy++) {
               const rowStart = (sy + oy) * sheet.w;
-              for (let ox = 0; ox < scale; ox++) {
-                const di = (rowStart + sx + ox) * 4;
-                sheet.rgba[di] = image.rgba[si];
-                sheet.rgba[di + 1] = image.rgba[si + 1];
-                sheet.rgba[di + 2] = image.rgba[si + 2];
-                sheet.rgba[di + 3] = 255;
-              }
+              for (let ox = 0; ox < scale; ox++)
+                compositePixel(sheet.rgba, (rowStart + sx + ox) * 4, image.rgba, si);
             }
           }
         }

@@ -147,7 +147,7 @@ export const COAT_IDS_A2 = Object.keys(COATS_A2);
  * Signature markings drawn after the head/ears. These are what make each
  * breed read instantly on the contact sheet. Every value must be a v2 token.
  */
-export function coatSignature(c, coat, frame, P, hy = 14, hx = 16) {
+export function coatSignature(c, coat, frame, P, hy = 14, hx = 16, withFace = true) {
   const t = frame % 2;
   switch (coat) {
     case 'sakura':
@@ -166,14 +166,18 @@ export function coatSignature(c, coat, frame, P, hy = 14, hx = 16) {
       c.rect(18, 29, 3, 3, 'catBlack');
       break;
     case 'siamese':
-      // Seal mask, dark ears/paws/tail tip and vivid blue eyes.
+      // Seal mask, dark ears/paws/tail tip. Eyes are stamped only for the
+      // legacy idle face: blink/happy/sleepy/slurp and all new poses own
+      // their eye shapes and must not be repainted with open blue eyes.
       c.rect(hx - 5, hy + 5, 11, 3, 'siameseSeal');
       c.rect(hx - 4, hy + 8, 9, 2, 'siameseSeal');
       c.rect(10, 42, 4, 2, 'siameseSeal');
       c.rect(19, 42, 4, 2, 'siameseSeal');
       c.set(24, 38, 'siameseSeal');
-      c.rect(hx - 5, hy + 6, 2, 2, 'seafoamGlaze');
-      c.rect(hx + 3, hy + 6, 2, 2, 'seafoamGlaze');
+      if (withFace) {
+        c.rect(hx - 5, hy + 6, 2, 2, 'seafoamGlaze');
+        c.rect(hx + 3, hy + 6, 2, 2, 'seafoamGlaze');
+      }
       break;
     case 'tuxedo':
       // Crisp white bib, muzzle and four socks on an obsidian coat.
@@ -186,8 +190,10 @@ export function coatSignature(c, coat, frame, P, hy = 14, hx = 16) {
       // Fluffy neck ruff and soft seal ear wash with blue eyes.
       c.bitmap(9, 24, ['w..w', 'wwww', '.ww.'], { w: 'catWhite' });
       c.rect(21, 25, 3, 3, 'catWhite');
-      c.rect(hx - 5, hy + 6, 2, 2, 'seafoamGlaze');
-      c.rect(hx + 3, hy + 6, 2, 2, 'seafoamGlaze');
+      if (withFace) {
+        c.rect(hx - 5, hy + 6, 2, 2, 'seafoamGlaze');
+        c.rect(hx + 3, hy + 6, 2, 2, 'seafoamGlaze');
+      }
       c.rect(10, 26, 4, 2, 'siameseSeal');
       break;
     case 'tortie':

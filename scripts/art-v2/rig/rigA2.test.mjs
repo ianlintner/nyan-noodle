@@ -11,8 +11,18 @@ import { describe, expect, it } from 'vitest';
 import { ANIMATIONS, FRAMES, CATEGORIES } from '../manifest.mjs';
 import { buildFrames } from '../build.mjs';
 import { COATS_A2, COAT_IDS_A2 } from './coatsA2.mjs';
-import { NEW_ANIMS, ALL_COUNTS, a2CatFrames } from './animsA2.mjs';
+import { NEW_ANIMS, ALL_COUNTS, a2CatFrames, buildA2CatFrame } from './animsA2.mjs';
 import { A2_ACCESSORY_IDS, a2AccessoryFrames } from './accessoriesA2.mjs';
+import { CanvasV2, PALETTE_V2 } from '../canvas.mjs';
+import { PALETTE_MAP } from './layers.mjs';
+import { compositePixel } from '../contact-sheet.mjs';
+
+const hexAt = (image, x, y) => {
+  const i = (y * image.w + x) * 4;
+  return `#${[image.rgba[i], image.rgba[i + 1], image.rgba[i + 2]]
+    .map((v) => v.toString(16).padStart(2, '0'))
+    .join('')}`;
+};
 
 /** Count 4-connected opaque components: every cat must be one silhouette. */
 const opaqueComponents = (image) => {
@@ -166,5 +176,70 @@ describe('NN-A2.3 breed roster and animation matrix', () => {
     expect(a2CatFrames()).toHaveLength(432);
     for (const id of ['love', 'surprised'])
       expect(FRAMES.some((f) => f.key === `expr/${id}`)).toBe(true);
+  });
+});
+
+describe('NN-A2.3 pose composition and sheet alpha', () => {
+  it('draws one nose per face and a distinct slurp expression', () => {
+    for (const coat of COAT_IDS_A2) {
+      const P = COATS_A2[coat];
+      const walk = buildA2CatFrame(coat, 'walk', 0);
+      // One profile nose on the leading side; no second front-facing nose.
+      const hasNose = (() => {
+        for (let y = 18; y < 28; y++)
+          for (let x = 2; x < 14; x++) if (hexAt(walk, x, y) === PALETTE_V2[P.nose]) return true;
+        return false;
+      })();
+      expect(hasNose, `${coat} walk profile nose`).toBe(true);
+      expect(hexAt(walk, 16, 25), `${coat} walk front nose`).not.toBe(PALETTE_V2[P.nose]);
+      const slurp = buildA2CatFrame(coat, 'slurp', 1);
+      expect(hexAt(slurp, 14, 29), `${coat} slurp mouth`).toBe(PALETTE_V2[P.dark]);
+    }
+  });
+
+  it('keeps closed, happy and sleepy eyes free of breed eye overpaint', () => {
+    for (const [coat, eye] of [
+      ['siamese', 'seafoamGlaze'],
+      ['ragdoll', 'seafoamGlaze'],
+    ]) {
+      const blink = buildA2CatFrame(coat, 'idle', 2);
+      // A blink is a flat closed line, never the idle blue 2x2 eye block.
+      expect(hexAt(blink, 11, 21), `${coat} blink`).not.toBe(PALETTE_V2.seafoamGlaze);
+      expect(hexAt(blink, 11, 21), `${coat} blink`).not.toBe(PALETTE_V2[COATS_A2[coat].highlight]);
+      const nap = buildA2CatFrame(coat, 'nap', 0);
+      // Sleeping eyes are closed ink lines, never open blue eye blocks.
+      expect(hexAt(nap, 11, 37), `${coat} nap closed eye`).not.toBe(PALETTE_V2[eye]);
+      const idle = buildA2CatFrame(coat, 'idle', 0);
+      expect(hexAt(idle, 11, 20), `${coat} idle blue eye`).toBe(PALETTE_V2[eye]);
+    }
+  });
+
+  it('poses props and limbs distinctly across cook, carry, pet and nap', () => {
+    for (const coat of ['tabby', 'sakura', 'maneki_vip']) {
+      const P = COATS_A2[coat] ?? PALETTE_MAP[coat];
+      const cook = buildA2CatFrame(coat, 'cook', 0);
+      expect(hexAt(cook, 22, 18)).toBe(PALETTE_V2[P.blush]);
+      const carry = buildA2CatFrame(coat, 'carry', 0);
+      expect(hexAt(carry, 8, 35)).toBe(PALETTE_V2[P.primary]);
+      expect(hexAt(carry, 20, 35)).toBe(PALETTE_V2[P.secondary]);
+      const pet = buildA2CatFrame(coat, 'pet', 0);
+      expect(hexAt(pet, 22, 30)).toBe(PALETTE_V2.blossomPale);
+      const nap = buildA2CatFrame(coat, 'nap', 0);
+      expect(hexAt(nap, 22, 34)).toBe(PALETTE_V2[P.primary]);
+    }
+  });
+
+  it('alpha-composites partial pixels onto the sheet ground, matching CanvasV2.blit', () => {
+    const src = new Uint8Array([200, 100, 50, 128]);
+    const ground = new Uint8Array([20, 40, 60, 255]);
+    const expected = new CanvasV2(1, 1, new Uint8Array([20, 40, 60, 255]));
+    expected.blit({ w: 1, h: 1, rgba: src }, 0, 0);
+    compositePixel(ground, 0, src, 0);
+    expect([...ground]).toEqual([...expected.rgba]);
+    // Opaque pixels replace the ground; zero-alpha pixels leave it untouched.
+    compositePixel(ground, 0, new Uint8Array([1, 2, 3, 255]), 0);
+    expect([...ground]).toEqual([1, 2, 3, 255]);
+    compositePixel(ground, 0, new Uint8Array([9, 9, 9, 0]), 0);
+    expect([...ground]).toEqual([1, 2, 3, 255]);
   });
 });

@@ -156,8 +156,12 @@ export function drawPattern(c, anim, frame, P) {
   c.set(16, 22 + dy, P.gold);
 }
 
-/** Rounded head, brow and muzzle. */
-export function drawHead(c, anim, frame, P) {
+/**
+ * Rounded head, brow and muzzle. `withMuzzle: false` leaves the muzzle/nose
+ * to the caller's expression layer (used by the A2 rig to avoid drawing two
+ * noses). Default stays byte-identical for the frozen A1 frames.
+ */
+export function drawHead(c, anim, frame, P, withMuzzle = true) {
   const hx = headX(anim, frame);
   const hy = headY(anim, frame);
   c.ellipse(hx + 1, hy + 1, 10, 8, P.primary);
@@ -166,6 +170,7 @@ export function drawHead(c, anim, frame, P) {
   c.rect(hx + 8, hy + 2, 2, 8, P.secondary);
   c.rect(hx - 6, hy, 12, 2, P.gold);
   c.bitmap(hx - 2, hy + 2, ['p.p', '.p.', 'p.p'], { p: P.accent });
+  if (!withMuzzle) return;
   if (anim === 'walk') {
     c.rect(hx - 10, hy + 8, 4, 3, P.muzzle);
     c.set(hx - 10, hy + 8, P.nose);
