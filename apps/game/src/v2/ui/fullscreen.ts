@@ -3,6 +3,10 @@
  * into full screen, in which case the iframe's own document has no
  * fullscreenElement: ask the parent page (this page, then the hub) before
  * offering to enter it again.
+ *
+ * Keep these helpers in sync with apps/game/src/display/fullscreen.ts (the
+ * original version). It cannot be imported directly: that module also owns
+ * v1 scene buttons and the v1 theme.
  */
 function documents(): Document[] {
   const docs = [document];

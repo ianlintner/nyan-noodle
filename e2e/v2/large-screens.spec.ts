@@ -94,12 +94,13 @@ for (const size of SIZES) {
       expect(vp.uiZoom, 'UI zoom').toBe(size.uiZoom);
       expect(vp.frameW / vp.devW, 'frame share of the display').toBeGreaterThanOrEqual(0.95);
       expect((7 * vp.uiZoom) / vp.effDpr, 'capital CSS px').toBeGreaterThanOrEqual(14);
+      await waitTarget(page, 'title.full');
       const full = await page.evaluate(() =>
         (window as unknown as Hooks)
           .__nyanUi!.snapshot()
           .targets.find((t) => t.id === 'title.full' && t.visible !== false),
       );
-      expect(full, 'visible Full screen button on the title screen').toBeDefined();
+      expect(full?.cssRect.w, 'visible Full screen button on the title screen').toBeGreaterThan(0);
       await page.screenshot({ path: testInfo.outputPath('title.png'), scale: 'css' });
 
       // One real click on Play, then one on a counter button after the morning card.

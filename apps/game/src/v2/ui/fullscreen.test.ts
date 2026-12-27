@@ -11,10 +11,13 @@ describe('title full-screen control', () => {
   it('places a labelled control between the crest and Play on desktop', () => {
     for (const [w, h, dpr] of [
       [1440, 900, 2],
+      [1512, 982, 2],
+      [1728, 1117, 2],
       [1366, 768, 1],
       [1920, 1080, 1],
-      [3440, 1440, 1],
+      [2560, 1440, 1],
       [3840, 2160, 1],
+      [3440, 1440, 1],
     ] as const) {
       const vp = computeViewport(w, h, dpr, NO_INSETS);
       const t = titleLayout(vp);
@@ -24,6 +27,26 @@ describe('title full-screen control', () => {
       expect(full.y).toBeGreaterThanOrEqual(t.crest.y + t.crest.h);
       expect(full.y + full.h).toBeLessThan(t.play.y);
       expect(Math.abs(full.x + full.w / 2 - vp.uiW / 2)).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('keeps the control across the whole non-phone size range', () => {
+    // Regression: the button must not silently vanish when the crest-to-Play
+    // gap is tight, e.g. the shortest desktop/tablet viewports we support.
+    for (const [w, h, dpr] of [
+      [1024, 600, 1],
+      [1280, 720, 1],
+      [1366, 700, 1],
+      [1600, 900, 1],
+      [1920, 1200, 1],
+      [2560, 1080, 1],
+      [3440, 1440, 1],
+      [3840, 2160, 1],
+    ] as const) {
+      const vp = computeViewport(w, h, dpr, NO_INSETS);
+      const t = titleLayout(vp);
+      expect(t.full, `${w}x${h} full button`).not.toBeNull();
+      expect(t.full!.y + t.full!.h).toBeLessThan(t.play.y);
     }
   });
 

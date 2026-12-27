@@ -78,10 +78,11 @@ export function computeViewport(
   const maxDim = Math.max(cssW, cssH);
   const size = minDim < 600 ? 'phone' : minDim < 1024 && maxDim < 1300 ? 'tablet' : 'desktop';
 
-  // Capitals are 7 UI texels tall (ui/text.ts); keep the same reading size on
-  // laptops, then grow in whole steps as the display gets taller. At 4K one
-  // capital is 28 device px instead of the old 21, so the interface keeps its
-  // share of the screen instead of shrinking to 1% of its height.
+  // Capitals are 7 UI texels tall (ui/text.ts). CSS height is the readability
+  // axis: an OS-scaled 4K panel reports a smaller CSS height and keeps laptop
+  // text sizes, while a 4K panel at 100% scaling grows a whole step. Grow in
+  // whole steps, and leave phone layouts on their old 1.5 tier. At 4K one
+  // capital is 28 device px instead of the old 21.
   const uiTiers = size === 'phone' ? 1.5 : cssH < 1300 ? 2 : cssH < 1900 ? 3 : 4;
   const uiZoom = Math.max(1, Math.round(effDpr * uiTiers)) + (opts.largeUi ? 1 : 0);
   const uiW = Math.floor(devW / uiZoom);
