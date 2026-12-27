@@ -141,6 +141,20 @@ describe('worldTargets', () => {
     },
   );
 
+  it.each(VIEWPORTS)('%s shows the order of three cats side by side', (label, w, h, dpr) => {
+    const view = computeViewport(w, h, dpr, NO_INSETS);
+    for (const tier of TIERS.filter((t) => t !== 'cart')) {
+      const state = fullHouse(tier);
+      const seats = state.day!.seats.map((id, seat) => (seat < 3 ? id : null));
+      const cats = state.day!.cats.filter((c) => c.seat! < 3);
+      const three: LiveState = { ...state, day: { ...state.day!, seats, cats } };
+      for (const focus of [0, 1, 2]) {
+        const zones = plan(tier, three, view, 100 + focus, cameraOn(tier, view, 1));
+        expect(zones.map((z) => z.seat).sort(), `${label} ${tier}`).toEqual([0, 1, 2]);
+      }
+    }
+  });
+
   it.each(VIEWPORTS)('%s hangs every bubble over the head, not the face', (_label, w, h, dpr) => {
     const view = computeViewport(w, h, dpr, NO_INSETS);
     const [x, y, sw, sh] = [view.stage.x, view.stage.y, view.stage.w, view.stage.h].map(
