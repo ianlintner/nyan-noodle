@@ -3,12 +3,9 @@
  * display, UI zooms in whole steps with height, and real clicks still land.
  * The two reference phone layouts stay on the old geometry.
  */
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
 const BASE = process.env.E2E_BASE_PATH ?? '/';
-const SHOTS = path.join(process.env.HERMES_SCRATCH_DIR ?? '/tmp', 'nn-v2-large-screens');
 
 type Rect = { x: number; y: number; w: number; h: number };
 type Vp = {
@@ -103,8 +100,7 @@ for (const size of SIZES) {
           .targets.find((t) => t.id === 'title.full' && t.visible !== false),
       );
       expect(full, 'visible Full screen button on the title screen').toBeDefined();
-      await fs.mkdir(SHOTS, { recursive: true });
-      await page.screenshot({ path: path.join(SHOTS, `${size.label}-title.png`), scale: 'css' });
+      await page.screenshot({ path: testInfo.outputPath('title.png'), scale: 'css' });
 
       // One real click on Play, then one on a counter button after the morning card.
       await tap(page, 'title.play');
@@ -114,8 +110,7 @@ for (const size of SIZES) {
       await tap(page, 'counter.pot');
       await expect.poll(async () => (await state(page)).phase).toBe('service');
 
-      await fs.mkdir(SHOTS, { recursive: true });
-      await page.screenshot({ path: path.join(SHOTS, `${size.label}.png`), scale: 'css' });
+      await page.screenshot({ path: testInfo.outputPath('service.png'), scale: 'css' });
     } finally {
       await context.close();
     }
