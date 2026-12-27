@@ -151,9 +151,12 @@ describe('validateAtlasV2', () => {
 });
 
 describe('contact sheets', () => {
+  // Rendering all six sheets is CPU-bound and slower than the 5 s default on a
+  // loaded CI runner. Give the regeneration room to finish instead of timing
+  // out before its byte comparison can report a real regression.
   it('regenerates the committed sheets byte-for-byte', () => {
     const sheets = buildSheets();
     expect(sheets.size).toBe(6);
     for (const [path, bytes] of sheets) expect(bytes.equals(readFileSync(path))).toBe(true);
-  });
+  }, 60_000);
 });

@@ -131,10 +131,12 @@ describe('v2 atlas build', () => {
     }
   });
 
+  // Rebuilding all three atlases twice is CPU-bound; the 5 s default times out
+  // on a loaded CI runner before the comparison can report a regression.
   it('is deterministic', () => {
     expect([...buildAtlases().keys()]).toEqual([...atlases.keys()]);
     for (const [path, buf] of atlases) expect(sha(buildAtlases().get(path))).toBe(sha(buf));
-  });
+  }, 60_000);
 
   it('matches the committed files exactly', () => {
     for (const [path, buf] of atlases) {

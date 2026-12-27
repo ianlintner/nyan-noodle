@@ -46,12 +46,14 @@ describe('frame table', () => {
 });
 
 describe('spike outputs', () => {
+  // Each build renders 36 art pieces and two full-resolution stills; the 5 s
+  // default is too tight when several test workers share a CI runner.
   it('is deterministic across two builds', () => {
     const a = buildSpike();
     const b = buildSpike();
     expect([...a.keys()].sort()).toEqual([...b.keys()].sort());
     for (const [path, buf] of a) expect(Buffer.compare(buf, b.get(path)), path).toBe(0);
-  });
+  }, 60_000);
 
   it('emits the piece sheets and two correctly sized stills', () => {
     const out = buildSpike();
@@ -71,12 +73,12 @@ describe('spike outputs', () => {
       w: 1920,
       h: 1080,
     });
-  });
+  }, 60_000);
 
   it('has no off-palette pixels in any piece sheet', () => {
     for (const [path, buf] of buildSpike()) {
       if (!path.startsWith('docs/art/spike/pieces/')) continue;
       expect(offPalettePixels(decodePng(buf)), path).toEqual([]);
     }
-  });
+  }, 60_000);
 });
