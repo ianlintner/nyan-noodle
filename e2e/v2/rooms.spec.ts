@@ -343,9 +343,15 @@ test.describe('five shop rooms', () => {
     );
     try {
       // Morning copy must stay on screen even with the widest special.
+      await tap(page, 'title.play');
+      await waitPhase(page, 'morning');
       await page.waitForTimeout(400);
       await page.screenshot({ path: path.join('test-results', 'phone-portrait--v2-morning.png') });
-      await startDay(page);
+      expect((await frame(page)).texts.filter((t) => t.id.endsWith('.tag')).length).toBeGreaterThan(
+        0,
+      );
+      await tap(page, 'morning.card.0');
+      await waitPhase(page, 'service');
       await advanceTo(page, 264);
       await expect
         .poll(async () => (await frame(page)).state.waitingCats, { timeout: 20_000 })
