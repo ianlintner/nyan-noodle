@@ -26,6 +26,40 @@ const CORE_PROPS = [
   'chalkboard_easel',
   'album_stand',
 ];
+const EXPECTED_NEW_IDS = [
+  'bar_counter',
+  'booth',
+  'big_pot',
+  'sink',
+  'steamer',
+  'condiment',
+  'wait_bench',
+  'menu_board',
+  'noren_banner',
+  'sakura_bonsai',
+  'stone_basin',
+  'koi_tank_0',
+  'koi_tank_1',
+  'koi_tank_2',
+  'koi_tank_3',
+  'kotatsu_booth',
+  'lantern_garland',
+  'cushion_table',
+  'maneki_neko_0',
+  'maneki_neko_1',
+  'gold_bell',
+  'lofi_radio_0',
+  'lofi_radio_1',
+  'lofi_radio_2',
+  'sake_barrel',
+  'lantern_stand',
+  'furin_chime_0',
+  'furin_chime_1',
+  'furin_chime_2',
+  'umbrella_stand',
+  'shoji_screen',
+  'cat_shrine',
+];
 const set = (ids) => new Set(ids);
 const pieceId = (id) => id.replace(/_\d+$/, '');
 const pieces = [...shopPropFrames(), ...decorPropFrames()];
@@ -41,6 +75,9 @@ const isInk = (image, x, y) => {
 describe('NN-A2.2 36-piece furniture catalogue', () => {
   it('declares 24 new pieces = 32 prop frames after the frozen prefix', () => {
     expect(PROP_A2_SPECS).toHaveLength(32);
+    // The inventory is pinned literally, not derived from the shared spec.
+    expect(PROP_A2_SPECS.map(([id]) => id)).toEqual(EXPECTED_NEW_IDS);
+    expect(set(EXPECTED_NEW_IDS).size).toBe(32);
     expect(set(PROP_A2_SPECS.map(([id]) => pieceId(id))).size).toBe(24);
     const a2 = buildA2Frames();
     expect(a2).toHaveLength(52 + 32);
@@ -124,6 +161,92 @@ describe('NN-A2.2 36-piece furniture catalogue', () => {
           }
         expect(moved, `${name} ${i} -> ${(i + 1) % count}`).toBeGreaterThan(2);
       }
+    }
+  });
+
+  it('keeps the ink rim one pixel thick and preserves coloured edge detail', () => {
+    const solid = (image, x, y) => {
+      if (x < 0 || y < 0 || x >= image.w || y >= image.h) return false;
+      return image.rgba[(y * image.w + x) * 4 + 3] !== 0;
+    };
+    const isToken = (image, x, y, token) => {
+      const [r, g, b] = tokenColor(token);
+      const i = (y * image.w + x) * 4;
+      return image.rgba[i] === r && image.rgba[i + 1] === g && image.rgba[i + 2] === b;
+    };
+    for (const [key, image] of byKey) {
+      let ring = 0;
+      let innerDetail = 0;
+      for (let y = 0; y < image.h; y++)
+        for (let x = 0; x < image.w; x++) {
+          if (!solid(image, x, y)) continue;
+          const neighbours = [
+            [x - 1, y],
+            [x + 1, y],
+            [x, y - 1],
+            [x, y + 1],
+          ];
+          if (neighbours.some(([nx, ny]) => !solid(image, nx, ny))) {
+            expect(isToken(image, x, y, 'ink'), `${key} ring (${x},${y})`).toBe(true);
+            ring++;
+          } else if (
+            !isInk(image, x, y) &&
+            neighbours.some(
+              ([nx, ny]) =>
+                solid(image, nx, ny) &&
+                [
+                  [nx - 1, ny],
+                  [nx + 1, ny],
+                  [nx, ny - 1],
+                  [nx, ny + 1],
+                ].some(([px, py]) => !solid(image, px, py)),
+            )
+          )
+            innerDetail++;
+        }
+      expect(ring, key).toBeGreaterThan(8);
+      // Painting both the ring and the original edge ink leaves no coloured
+      // detail adjacent to the rim, which is the two-pixel-band defect.
+      expect(innerDetail, `${key} has coloured detail beside the rim`).toBeGreaterThan(0);
+    }
+    // Explicit regression: the bright chime strings survive the sealing pass.
+    for (const i of [0, 1, 2]) {
+      const dx = [0, -2, 2][i];
+      expect(isToken(byKey.get(`prop/furin_chime_${i}`), 14 - dx, 5, 'pebbleLight')).toBe(true);
+    }
+  });
+
+  it('puts koi bubbles in the water and spins radio reels about fixed hubs', () => {
+    const isToken = (image, x, y, token) => {
+      const [r, g, b] = tokenColor(token);
+      const i = (y * image.w + x) * 4;
+      return image.rgba[i] === r && image.rgba[i + 1] === g && image.rgba[i + 2] === b;
+    };
+    for (let i = 0; i < 4; i++) {
+      const image = byKey.get(`prop/koi_tank_${i}`);
+      for (const x of [11, 17, 21]) {
+        let bright = 0;
+        for (let y = 16; y <= 33; y++)
+          if (isToken(image, x, y, 'pebbleLight') || isToken(image, x, y, 'seafoamGlaze')) bright++;
+        expect(bright, `koi_tank_${i} bubble column ${x}`).toBeGreaterThan(0);
+      }
+      for (let y = 9; y <= 13; y++)
+        for (let x = 8; x <= 23; x++)
+          expect(isToken(image, x, y, 'pebbleLight'), `koi_tank_${i} stray bubble`).toBe(false);
+    }
+    for (let i = 0; i < 3; i++) {
+      const image = byKey.get(`prop/lofi_radio_${i}`);
+      for (const cx of [10, 22])
+        for (const [x, y] of [
+          [cx - 1, 16],
+          [cx, 16],
+          [cx - 1, 17],
+          [cx, 17],
+        ])
+          expect(isInk(image, x, y), `lofi_radio_${i} hub (${x},${y})`).toBe(true);
+      // Horizontal spoke only in phase 0; tilted-up spoke only in phase 2.
+      expect(isToken(image, 14, 17, 'woodUmber'), `lofi_radio_${i} horizontal spoke`).toBe(i === 0);
+      expect(isToken(image, 12, 14, 'woodUmber'), `lofi_radio_${i} tilted spoke`).toBe(i === 2);
     }
   });
 });

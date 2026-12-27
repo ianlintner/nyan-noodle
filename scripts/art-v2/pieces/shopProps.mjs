@@ -4,24 +4,20 @@
 // banners, hanging chimes) so all pieces read apart at contact-sheet scale.
 import { CanvasV2 } from '../canvas.mjs';
 
-// Paint the perimeter ink and a 1px outer ink ring around every opaque blob.
-// Leaving a transparent margin inside each frame keeps the ring in-bounds.
+// Add exactly one outer ink ring around each opaque silhouette. The original
+// edge pixels are left untouched so fine details (chime strings, highlights)
+// keep their colour; the new ring becomes the frame's perimeter, all ink.
+// Every shape leaves a transparent margin, so the ring is always in bounds.
 function seal(c) {
   const solid = (x, y) => c.inside(x, y) && c.at(x, y)[3] !== 0;
   const outside = [];
-  const edge = [];
   for (let y = 0; y < c.h; y++)
     for (let x = 0; x < c.w; x++) {
-      if (!solid(x, y)) {
-        if (solid(x - 1, y) || solid(x + 1, y) || solid(x, y - 1) || solid(x, y + 1))
-          outside.push([x, y]);
-        continue;
-      }
-      if (!solid(x - 1, y) || !solid(x + 1, y) || !solid(x, y - 1) || !solid(x, y + 1))
-        edge.push([x, y]);
+      if (solid(x, y)) continue;
+      if (solid(x - 1, y) || solid(x + 1, y) || solid(x, y - 1) || solid(x, y + 1))
+        outside.push([x, y]);
     }
   for (const [x, y] of outside) c.set(x, y, 'ink');
-  for (const [x, y] of edge) c.set(x, y, 'ink');
   return c.toImage();
 }
 
@@ -135,7 +131,7 @@ function condiment() {
     c.rect(16, 15, 5, 2, 'stone');
     c.rect(16, 20, 5, 3, 'misoOrange');
     c.rect(25, 9, 4, 17, 'bambooMid'); // scallion pot
-    c.ellipse(27, 8, 4, 3, 'scallion');
+    c.ellipse(26, 8, 3, 3, 'scallion');
     c.rect(25, 26, 4, 1, 'tealTile');
   });
 }
@@ -174,6 +170,8 @@ function norenBanner() {
     c.rect(2, 1, 60, 1, 'woodLight');
     c.rect(2, 5, 60, 22, 'norenIndigo');
     c.rect(2, 5, 60, 2, 'duskPeriwinkle');
+    c.rect(3, 25, 58, 1, 'duskPeriwinkle'); // lit hem reads on the night ground
+    c.rect(3, 26, 58, 1, 'pebbleLight');
     for (const x of [22, 42]) c.rect(x, 6, 2, 21, 'nightBlue'); // panel splits
     c.rect(6, 12, 9, 8, 'cream'); // painted bowl marks
     c.ellipse(10, 11, 5, 2, 'cream');
@@ -269,6 +267,7 @@ function umbrellaStand() {
     c.rect(7, 2, 3, 34, 'bambooMid'); // closed umbrella shafts
     c.rect(13, 1, 3, 35, 'rosewood');
     c.rect(20, 3, 3, 33, 'woodLight');
+    for (const x of [7, 13, 20]) c.rect(x, 10, 1, 22, 'pebbleLight'); // lit shafts on night ground
     c.rect(6, 2, 5, 7, 'plumRose'); // folded canopy tips
     c.rect(12, 1, 5, 6, 'crimsonDeep');
     c.rect(19, 3, 5, 6, 'norenIndigo');
@@ -326,6 +325,7 @@ function furinChime(phase) {
     c.rect(2, 1, 28, 2, 'woodDark'); // hanging bar
     c.rect(15 - dx, 3, 2, 4, 'pebbleLight'); // bright string on night ground
     c.ellipse(16 - dx, 9, 5, 4, 'seafoamGlaze'); // glass bell
+    c.rect(12 - dx, 8, 8, 1, 'pebbleLight'); // lit rim separates the bell on night ground
     c.rect(12 - dx, 9, 8, 5, 'tealTile');
     c.ellipse(16 - dx, 14, 4, 2, 'norenIndigo');
     c.rect(13 - dx, 5, 3, 2, 'pebbleLight'); // specular glint

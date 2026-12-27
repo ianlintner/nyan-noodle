@@ -3,22 +3,20 @@
 // every consecutive pair and on wrap-around, with a sealed 1px ink rim.
 import { CanvasV2 } from '../canvas.mjs';
 
+// Add exactly one outer ink ring around each opaque silhouette. The original
+// edge pixels are left untouched so fine details keep their colour; the new
+// ring becomes the frame's perimeter, all ink. Shapes leave a transparent
+// margin, so the ring is always in bounds.
 function seal(c) {
   const solid = (x, y) => c.inside(x, y) && c.at(x, y)[3] !== 0;
   const outside = [];
-  const edge = [];
   for (let y = 0; y < c.h; y++)
     for (let x = 0; x < c.w; x++) {
-      if (!solid(x, y)) {
-        if (solid(x - 1, y) || solid(x + 1, y) || solid(x, y - 1) || solid(x, y + 1))
-          outside.push([x, y]);
-        continue;
-      }
-      if (!solid(x - 1, y) || !solid(x + 1, y) || !solid(x, y - 1) || !solid(x, y + 1))
-        edge.push([x, y]);
+      if (solid(x, y)) continue;
+      if (solid(x - 1, y) || solid(x + 1, y) || solid(x, y - 1) || solid(x, y + 1))
+        outside.push([x, y]);
     }
   for (const [x, y] of outside) c.set(x, y, 'ink');
-  for (const [x, y] of edge) c.set(x, y, 'ink');
   return c.toImage();
 }
 
@@ -74,7 +72,7 @@ function koiTank(phase) {
   const fishY = [20, 17, 19, 23][phase];
   const partnerX = [22, 19, 12, 15][phase];
   const partnerY = [26, 24, 25, 20][phase];
-  const bubbleY = [9, 6, 11, 8][phase];
+  const bubbleY = [23, 18, 25, 20][phase];
   return frame(32, 48, (c) => {
     c.rect(4, 8, 24, 36, 'woodDark'); // walnut cabinet
     c.rect(5, 9, 22, 3, 'woodLight');
@@ -84,6 +82,7 @@ function koiTank(phase) {
     c.rect(8, 16, 16, 2, 'tealTile'); // glass surface glint
     c.rect(8, 20, 16, 2, 'seafoamGlaze'); // lit band lifts the water on night ground
     c.rect(7, 15, 2, 19, 'pebbleLight'); // left glass edge
+    c.rect(24, 15, 1, 19, 'pebbleLight'); // right glass edge lifts the tank off the night ground
     c.rect(8, 33, 16, 2, 'mossDeep'); // gravel bed
     c.rect(10, 34, 4, 1, 'stone');
     c.rect(19, 34, 3, 1, 'pebbleLight');
@@ -167,10 +166,14 @@ function lofiRadio(phase) {
     c.ellipse(10, 17, 4, 4, 'cream');
     c.ellipse(22, 17, 4, 4, 'cream');
     for (const cx of [10, 22]) {
-      const dy = spoke === 0 ? 0 : spoke === 1 ? 2 : -2;
-      c.rect(cx - 3, 17 + dy, 6, 1, 'woodUmber'); // turning spokes
-      c.rect(cx + dy, 14, 1, 6, 'woodUmber');
-      c.rect(cx - 1, 16, 2, 2, 'ink'); // hub
+      // True rotation around the fixed hub: a diameter at 0/60/120 degrees.
+      const angle = (spoke * Math.PI) / 3;
+      for (let r = -4; r <= 4; r++) {
+        const x = cx + Math.round(r * Math.cos(angle));
+        const y = 17 + Math.round(r * Math.sin(angle));
+        c.set(x, y, 'woodUmber');
+      }
+      c.rect(cx - 1, 16, 2, 2, 'ink'); // hub stays centred in every phase
     }
     c.rect(5, 24, 22, 3, 'woodLight'); // dial rail
     c.rect(6, 25, 10, 1, 'seafoamGlaze'); // glowing VU scale
