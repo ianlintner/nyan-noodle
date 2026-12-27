@@ -15,8 +15,10 @@ import {
   STALL_ARRIVAL_TICKS,
   WALK_IN_TICKS,
   YAWN_WAIT_TICKS,
+  equipmentLevel,
 } from './constants';
 import { jitterOffset, nextU32 } from './rng';
+import { switchFocus } from './counter';
 import type { CatVisit, DayTally, LiveDay, LiveEvent, LivePhase } from './types';
 
 type Writable<T> = { -readonly [K in keyof T]: T[K] };
@@ -93,7 +95,11 @@ function arrivalBase(state: SimState): { lull: number; rush: number } {
 }
 
 function scheduleArrival(state: SimState, d: Draft, tick: number): void {
-  const base = arrivalBase(state)[tick < LULL_END_TICK ? 'lull' : 'rush'];
+  const raw = arrivalBase(state)[tick < LULL_END_TICK ? 'lull' : 'rush'];
+  const base = Math.max(
+    10,
+    Math.round((raw * 100) / (100 + equipmentLevel(state.equipment?.signboard) * 8)),
+  );
   const [u32, seed] = nextU32(d.rng.arrivals);
   d.rng.arrivals = seed;
   d.nextArrivalTick = tick + base + jitterOffset(u32, base, ARRIVAL_JITTER_PCT);
@@ -216,16 +222,7 @@ export function stepCats(d: Draft, events: LiveEvent[]): void {
         cat.seat = null;
         cat.stateSinceTick = d.tick;
         d.tally.missed += 1;
-        if (d.counter.focusCatId === cat.id) {
-          d.counter = {
-            ...d.counter,
-            focusCatId: null,
-            broth: null,
-            brothScore: null,
-            noodleScore: null,
-            toppingsAdded: [],
-          };
-        }
+        if (d.counter.focusCatId === cat.id) switchFocus(d, null);
         events.push({ type: 'yawn', tick: d.tick, catId: cat.id });
         events.push({ type: 'leave', tick: d.tick, catId: cat.id });
       }
