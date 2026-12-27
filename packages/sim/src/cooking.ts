@@ -203,15 +203,14 @@ export function scoreBowl(
         noodles.fraction * NOODLE_WEIGHT +
         toppings.fraction * TOPPING_WEIGHT),
   );
-  const capped = clampInt(quality, 0, 100);
-  // A ruined step is felt even when the other two were played perfectly.
-  const weakest = weakestStep({ quality: capped, broth, noodles, toppings });
-  let final = capped;
-  if (weakest.fraction < RUINED_STEP_FRACTION) {
-    final = Math.min(
-      final,
-      weakest.step === 'broth' ? COLD_BROTH_QUALITY_CAP : RUINED_STEP_QUALITY_CAP,
-    );
+  let final = clampInt(quality, 0, 100);
+  // Apply each ruined-step cap independently: improving a different step must
+  // never raise or lower the penalty earned by a ruined one.
+  if (broth.fraction < RUINED_STEP_FRACTION) {
+    final = Math.min(final, COLD_BROTH_QUALITY_CAP);
+  }
+  if (noodles.fraction < RUINED_STEP_FRACTION || toppings.fraction < RUINED_STEP_FRACTION) {
+    final = Math.min(final, RUINED_STEP_QUALITY_CAP);
   }
   return { quality: clampInt(final, 0, 100), broth, noodles, toppings };
 }
@@ -226,8 +225,10 @@ export const MIN_ACCEPT_QUALITY = 40;
 export function tipForQuality(quality: number, basePrice: number): number {
   if (quality < MIN_ACCEPT_QUALITY) return 0;
   const band = Math.floor((quality - MIN_ACCEPT_QUALITY) / 10); // 0..6
-  const rate = [0.04, 0.07, 0.12, 0.18, 0.25, 0.32, 0.4][band] ?? 0.4;
-  return Math.round(basePrice * rate);
+  // Ceil (not round) keeps a ruined bowl's tip visibly below a flawless one
+  // even at the cheapest cart price, where rounding collapsed both to 2 coins.
+  const rate = [0.04, 0.08, 0.12, 0.16, 0.2, 0.3, 0.4][band] ?? 0.4;
+  return Math.ceil(basePrice * rate);
 }
 
 /** Rush bonus: extra tip granted when the whole order is finished fast. */

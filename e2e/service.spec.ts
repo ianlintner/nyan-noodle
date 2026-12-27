@@ -115,12 +115,16 @@ test('a cold broth is named on the result line and paid less', async ({ page }) 
     await expr<void>(`a.addToppingByIndex(${i})`);
   }
   const beforeCoins = await expr<number>('a.coins()');
+  const price = (await expr<Ticket[]>('a.tickets()'))[0]!.price;
   await expr<void>('a.serve()');
   const result = await expr<{ stage: { text: string } }>('a.stageArt()');
   const quality = (await expr<number[]>('a.qualities()'))[0]!;
   expect(result.stage.text).toContain('Broth: cold');
   expect(quality).toBeGreaterThanOrEqual(40);
   expect(quality).toBeLessThan(60);
-  expect(await expr<number>('a.coins()')).toBeGreaterThan(beforeCoins);
+  const gain = (await expr<number>('a.coins()')) - beforeCoins;
+  expect(gain).toBeGreaterThan(price);
+  // A ruined broth must tip strictly less than a flawless bowl at this price.
+  expect(gain - price).toBeLessThan(Math.ceil(price * 0.4));
   expect(await expr<number[]>('a.completed()')).toContain(0);
 });

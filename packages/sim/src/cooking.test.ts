@@ -139,6 +139,35 @@ describe('a ruined broth is felt', () => {
     expect(tipForQuality(scorched.quality, 10)).toBeLessThan(tipForQuality(steady.quality, 10));
   });
 
+  it('improving toppings never lowers quality when broth becomes the weakest step', () => {
+    // Lukewarm broth (0.4) is ruined; missing toppings (0) are the weakest
+    // until the player places every topping, which used to switch the cap from
+    // 78 to 55 and *lower* quality as a reward for better play.
+    const lukewarm = {
+      ...goodRest,
+      broth: { inBandFraction: 0.4, overheated: false },
+    };
+    const missing = scoreBowl('shoyu', [], {
+      ...lukewarm,
+      toppings: { applied: [] },
+    });
+    const complete = scoreBowl('shoyu', [], lukewarm);
+    expect(complete.toppings.fraction).toBeGreaterThan(missing.toppings.fraction);
+    expect(complete.quality).toBeGreaterThanOrEqual(missing.quality);
+    expect(complete.quality).toBe(55);
+  });
+
+  it('a scorched bowl tips less than a steady bowl at the cheapest cart price', () => {
+    const scorched = settleBowl('shoyu', [], 6, {
+      ...goodRest,
+      broth: { inBandFraction: 1, overheated: true },
+    }, 0, 2, 10);
+    const steady = settleBowl('shoyu', [], 6, perfect(), 0, 2, 10);
+    expect(scorched.quality).toBeLessThan(steady.quality);
+    expect(scorched.tip).toBeLessThan(steady.tip);
+    expect(scorched.bonusCoins).toBeLessThan(steady.bonusCoins);
+  });
+
   it('a steady bowl keeps full quality and names the weakest step', () => {
     const steady = scoreBowl('shoyu', [], perfect());
     expect(steady.quality).toBe(100);
