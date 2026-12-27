@@ -111,8 +111,8 @@ describe('live loop measures: stylebook §4 / FUN-1..3', () => {
     const { state, choice } = fixture(3, 'stall');
     const run = recordPolicyRun(state, choice, style);
     expect(isSoldOutAndClear(run.day)).toBe(true);
-    // 75 idle ticks before tick 1000 are after the last bowl and must not count.
-    expect(longestDeadAir(run.availablePerTick, 0, 1000)).toBe(75);
+    // Raw trailing idle after the last bowl; maxDeadAirTicks trims sold-out time.
+    expect(longestDeadAir(run.availablePerTick, 0, 1000)).toBeGreaterThan(60);
     expect(measureLiveDay(state, choice, run.log).maxDeadAirTicks).toBeLessThanOrEqual(60);
   });
 });

@@ -3,7 +3,7 @@ import type { RecipeId, ToppingId } from '../recipes';
 export type BrothId = RecipeId;
 export type StaffId = number;
 
-export type StationRole = 'broth' | 'noodles' | 'toppings' | 'floor';
+export type StationRole = 'broth' | 'noodles' | 'toppings' | 'floor' | 'all-round';
 
 export interface StationState {
   readonly staffId: StaffId;
@@ -37,6 +37,7 @@ export interface CounterState {
   readonly noodleScore: number | null;
   readonly toppingsAdded: readonly ToppingId[];
   readonly manualServe: boolean;
+  readonly toppingScoreOverride?: number;
 }
 
 export type CatState = 'queued' | 'walkingIn' | 'ordering' | 'waiting' | 'eating' | 'leaving';

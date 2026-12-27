@@ -76,4 +76,12 @@ export const SPECIAL_EFFECTS: Readonly<Record<SpecialId, string>> = {
   'regulars-night': '+1 heart spark per bowl',
 };
 
-export const STATION_ROLES = ['broth', 'noodles', 'toppings', 'floor', 'broth'] as const;
+export const STATION_ROLES = ['broth', 'noodles', 'toppings', 'floor', 'all-round'] as const;
+
+/**
+ * Imported saves may carry malformed equipment levels. Live arithmetic must
+ * never produce NaN, so clamp to the owned 0..3 integer range at every read.
+ */
+export function equipmentLevel(raw: unknown): number {
+  return typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 && raw <= 3 ? raw : 0;
+}

@@ -7,7 +7,7 @@ import { accessoryFrames } from './accessories.mjs';
 import { portraitFrames } from './portraits.mjs';
 import { PALETTE_MAP, drawTail, drawEars, headY } from './layers.mjs';
 import { CanvasV2, PALETTE_V2 } from '../canvas.mjs';
-import { buildPages, MANIFEST } from '../build.mjs';
+import { MANIFEST } from '../build.mjs';
 import { packPage } from '../pack-atlas.mjs';
 import { FRAMES } from '../manifest.mjs';
 import { validateAtlasV2 } from '../validate.mjs';
@@ -82,7 +82,7 @@ describe('cat rig v2', () => {
     }
   });
 
-  it('exposes 3 distinct tail shapes and 2 distinct ear shapes', () => {
+  it('exposes 5 distinct tail shapes and 3 distinct ear shapes', () => {
     expect(Object.keys(PALETTE_MAP)).toEqual(['tabby', 'grey', 'black', 'white']);
     expect(PALETTE_MAP.black.eye).toBe('brothGold');
     expect(PALETTE_MAP.black.earInner).toBe('charcoalFur');
@@ -91,10 +91,10 @@ describe('cat rig v2', () => {
       layer(c, 'idle', 0, PALETTE_MAP.tabby, shape);
       return Buffer.from(c.rgba).toString('hex');
     };
-    const tails = [0, 1, 2].map((shape) => draw(drawTail, shape));
-    const ears = [0, 1].map((shape) => draw(drawEars, shape));
-    expect(new Set(tails).size).toBe(3);
-    expect(new Set(ears).size).toBe(2);
+    const tails = [0, 1, 2, 3, 4].map((shape) => draw(drawTail, shape));
+    const ears = [0, 1, 2].map((shape) => draw(drawEars, shape));
+    expect(new Set(tails).size).toBe(5);
+    expect(new Set(ears).size).toBe(3);
   });
 
   it('keeps every cat a single silhouette, with black ear wedges attached and moving', () => {
@@ -152,13 +152,15 @@ describe('cat rig v2', () => {
     expect(rgbaHex(frame, 12, headY('idle', 0) + 6)).toBe(PALETTE_V2.brothGold);
   });
 
-  it('adds 4 expressions, 4 accessories and 8 portraits', () => {
+  it('has 6 expressions, 3 A1 customer accessories + 1 apron and 8 A1 portraits', () => {
     const expressions = expressionFrames();
     expect(expressions.map((f) => f.key)).toEqual([
       'expr/neutral',
       'expr/blink',
       'expr/happy',
       'expr/sleepy',
+      'expr/love',
+      'expr/surprised',
     ]);
     for (const { image } of expressions) expect([image.w, image.h]).toEqual([12, 8]);
     expect(stampExpression(new CanvasV2(12, 8), 'blink').at(1, 2)[3]).toBe(255);
@@ -189,16 +191,29 @@ describe('cat rig v2', () => {
         const group = frames.filter((f) => f.key.startsWith(`cat/${coat}/${anim}_`));
         const dup = group[1].key;
         const source = group[0];
-        const pages = structuredClone(buildPages());
-        const cats = pages.find((p) => p.name === 'cats-0');
+        // Project the SHIPPED manifest down to this group so the test still
+        // exercises real manifest entries (not a hand-built substitute).
+        const shipped = FRAMES.filter((f) => f.key.startsWith(`cat/${coat}/${anim}_`));
+        expect(
+          shipped.map((f) => f.key),
+          `${coat}/${anim}`,
+        ).toEqual(group.map((f) => f.key));
+        expect(
+          shipped.every((f) => f.category === 'cat'),
+          `${coat}/${anim}`,
+        ).toBe(true);
+        const manifest = {
+          FRAMES: shipped,
+          CATEGORIES: MANIFEST.CATEGORIES,
+          ANIMATIONS: { [anim]: MANIFEST.ANIMATIONS[anim] },
+        };
         const packed = packPage(
           'cats-0',
-          frames.map((f) => (f.key === dup ? { ...f, image: source.image } : f)),
-          MANIFEST,
+          group.map((f) => (f.key === dup ? { ...f, image: source.image } : f)),
+          manifest,
         );
-        cats.image = packed.image;
-        cats.json = packed.json;
-        const errors = validateAtlasV2(pages, MANIFEST).filter((e) =>
+        const pages = [{ name: 'cats-0', image: packed.image, json: packed.json }];
+        const errors = validateAtlasV2(pages, manifest).filter((e) =>
           e.startsWith(`${dup}: static:`),
         );
         expect(errors, `${dup}`).toHaveLength(1);

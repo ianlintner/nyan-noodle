@@ -16,6 +16,7 @@ import type { EquipmentId, SimState } from '../state';
 import { createSimState } from '../state';
 import type { DayReport } from '../state';
 import { DAY_TICKS } from './constants';
+import { isGoldRimOrder } from './stations';
 import { dealMorningSpecials } from './specials';
 import { settle } from './settle';
 import { startDay, step } from './step';
@@ -56,46 +57,93 @@ function focused(day: LiveDay): CatVisit | undefined {
   return day.cats.find((c) => c.id === day.counter.focusCatId);
 }
 
-/** The next single cooking command for the currently focused cat. */
-function cookStep(day: LiveDay, stop: (cat: CatVisit) => number, hold: number): Command | null {
+type CookRole = 'broth' | 'noodles' | 'toppings';
+function staffed(day: LiveDay, role: CookRole): boolean {
+  return day.stations.some((s) => s.role === role && s.level >= 1);
+}
+
+/**
+ * Next legal player command for a focused cat. Covered cooking steps are left
+ * to the hired station (never override an armed timer); a completed bowl still
+ * gets an explicit `serve` when manual serving is enabled.
+ */
+function nextCook(
+  day: LiveDay,
+  stop: (cat: CatVisit) => number,
+  hold: number,
+  opts: { chill?: boolean; goldRim?: boolean } = {},
+): Command | null {
   const cat = focused(day);
   if (!cat || cat.state !== 'waiting' || cat.served) return null;
   const counter = day.counter;
-  if (counter.broth === null) return { t: 'ladle', broth: cat.recipeId, hold };
-  if (counter.broth !== cat.recipeId) return null;
-  if (counter.noodleScore === null) return { t: 'noodles', stop: stop(cat) };
+  const gold = opts.goldRim === true;
   const missing = cat.requiredToppings.find((id) => !counter.toppingsAdded.includes(id));
-  if (missing !== undefined) return { t: 'topping', id: missing };
-  return { t: 'serve' };
+  if (counter.broth !== null && counter.noodleScore !== null && missing === undefined) {
+    return counter.manualServe ? { t: 'serve' } : null;
+  }
+  if (counter.broth === null) {
+    if (!gold && staffed(day, 'broth')) return null;
+    return { t: 'ladle', broth: cat.recipeId, hold };
+  }
+  if (counter.broth !== cat.recipeId) return null;
+  if (counter.noodleScore === null) {
+    if (!gold && staffed(day, 'noodles')) return null;
+    return { t: 'noodles', stop: stop(cat) };
+  }
+  // Chill adds only the first topping when Mochi is not on staff, then serves
+  // the two-topping bowl with what it has on the next reaction tick.
+  if (opts.chill && !staffed(day, 'toppings')) {
+    if (counter.toppingsAdded.length === 0) {
+      const first = cat.requiredToppings[0];
+      if (first !== undefined) return { t: 'topping', id: first };
+    }
+    if (cat.requiredToppings.length > 1 && counter.toppingsAdded.length >= 1) {
+      return { t: 'serve' };
+    }
+  }
+  if (missing !== undefined) {
+    if (!gold && staffed(day, 'toppings')) return null;
+    return { t: 'topping', id: missing };
+  }
+  return null;
 }
 
 /**
  * `chill`: every 15 ticks, one cooking command only. Broth hold 300 / noodle stop 350
  * yields a Warm bowl but never a failed one (C1 clamps quality to >= 60). Only the first
- * topping is added; a two-topping cat is served on the next reaction tick with what it has.
+ * topping is added when Mochi is not hired; two-topping bowls are served with what they have.
  */
 function chillPolicy(): Policy {
   return (_state, day) => {
     if (day.tick % 15 !== 0) return [];
-    const cat = focused(day);
-    if (cat && cat.state === 'waiting' && !cat.served) {
-      const counter = day.counter;
-      if (counter.broth !== null && counter.noodleScore !== null) {
-        if (counter.toppingsAdded.length === 0) {
-          const first = cat.requiredToppings[0];
-          if (first !== undefined) return [{ t: 'topping', id: first }];
-        }
-        // A single-topping bowl auto-serves on the topping command; a still-waiting
-        // focused cat therefore has a second topping outstanding.
-        if (cat.requiredToppings.length > 1 && counter.toppingsAdded.length >= 1) {
-          return [{ t: 'serve' }];
-        }
-      }
+    const hasStaff = day.stations.some((s) => s.level >= 1);
+    const focus = focused(day);
+    const goldRimWaiting = day.cats.find(
+      (c) => c.state === 'waiting' && !c.served && isGoldRimOrder(c, hasStaff),
+    );
+    if (
+      goldRimWaiting &&
+      day.counter.focusCatId !== goldRimWaiting.id &&
+      ((goldRimWaiting.waitTicks ?? 0) >= 40 ||
+        (day.counter.broth === null && day.counter.noodleScore === null))
+    ) {
+      return [{ t: 'focus', cat: goldRimWaiting.id }];
     }
-    const cooking = cookStep(day, () => CHILL_STOP, CHILL_HOLD);
+    const goldRim = focus?.state === 'waiting' && !focus.served && isGoldRimOrder(focus, hasStaff);
+    const cooking = nextCook(day, () => CHILL_STOP, CHILL_HOLD, {
+      chill: true,
+      goldRim,
+    });
     if (cooking) return [cooking];
-    const waiting = oldestWaiting(day);
-    return waiting ? [{ t: 'focus', cat: waiting.id }] : [];
+    if (hasStaff && !goldRim && day.counter.focusCatId === null) {
+      const waiting = oldestWaiting(day);
+      if (waiting) return [{ t: 'focus', cat: waiting.id }];
+    }
+    if (!hasStaff && day.counter.broth === null && day.counter.focusCatId === null) {
+      const waiting = oldestWaiting(day);
+      if (waiting) return [{ t: 'focus', cat: waiting.id }];
+    }
+    return [];
   };
 }
 
@@ -118,6 +166,15 @@ function advancedPolicy(style: 'reference' | 'master'): Policy {
     if (event) return [{ t: 'event', id: event.id, action: 'clear' }];
 
     const waiting = oldestWaiting(day);
+    const goldRimWaiting = day.cats.find(
+      (c) =>
+        c.state === 'waiting' &&
+        !c.served &&
+        isGoldRimOrder(
+          c,
+          day.stations.some((s) => s.level >= 1),
+        ),
+    );
     if (!reference && waiting) {
       const station = day.stations.find(
         (s) => s.role === 'broth' && day.tick >= s.pepCooldownUntilTick,
@@ -133,18 +190,30 @@ function advancedPolicy(style: 'reference' | 'master'): Policy {
       if (needy) return [{ t: 'pet', cat: needy.id }];
     }
 
-    const hasBrothStaff = day.stations.some((s) => s.role === 'broth' && s.level >= 1);
-    if (reference && day.counter.broth === null) {
-      if (day.counter.focusCatId === null && waiting) return [{ t: 'focus', cat: waiting.id }];
-      // At Stall+, Momo ladles; reference resumes with noodles once broth is present.
-      if (hasBrothStaff) return [];
+    const hasStaff = day.stations.some((s) => s.level >= 1);
+    const focus = focused(day);
+    const goldRim =
+      focus !== undefined &&
+      focus.state === 'waiting' &&
+      !focus.served &&
+      isGoldRimOrder(focus, hasStaff);
+    // Priority bowls are always hand-crafted by the player, even in a fully
+    // staffed kitchen: staff skip them so the 95-100 quality craft stays possible.
+    if (
+      goldRimWaiting &&
+      day.counter.focusCatId !== goldRimWaiting.id &&
+      ((goldRimWaiting.waitTicks ?? 0) >= 40 ||
+        (day.counter.broth === null && day.counter.noodleScore === null))
+    ) {
+      return [{ t: 'focus', cat: goldRimWaiting.id }];
     }
-    if (!reference && day.counter.broth === null && day.counter.focusCatId === null && waiting) {
-      return [{ t: 'focus', cat: waiting.id }];
-    }
+    // Stations own the routine cooking steps they cover; the player only
+    // hand-crafts gold-rim bowls and serves bowls when manual serving is on.
     const stop = (cat: CatVisit): number => FIRM_STOP[cat.firmness];
-    const cooking = cookStep(day, stop, BROTH_HOLD);
-    return cooking ? [cooking] : [];
+    const cooking = nextCook(day, stop, BROTH_HOLD, { goldRim });
+    if (cooking) return [cooking];
+    if (day.counter.focusCatId === null && waiting) return [{ t: 'focus', cat: waiting.id }];
+    return [];
   };
 }
 
