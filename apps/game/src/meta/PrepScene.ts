@@ -72,6 +72,9 @@ export class PrepScene extends Phaser.Scene {
   private apply(result: ActionResult): void {
     if (!result.ok) return this.msg.say(describeProgressionError(result.reason), false);
     session.update(result.state);
+    // Prep purchases are final as soon as they happen: a reload before opening
+    // the shop must return to exactly the state the player was looking at.
+    void session.save().catch(() => undefined);
     this.msg.say('');
     this.render();
   }

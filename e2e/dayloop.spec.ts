@@ -220,7 +220,7 @@ test.describe('day loop meta', () => {
     expect(JSON.parse(stored!).state.clock.day).toBe(4); // saved at the day-3 report, clock already rolled to day 4
 
     // Reload -> title offers Continue with the right summary -> state is identical.
-    // (The day-4 stock purchase after the last report is not saved, so compare the saved state.)
+    // Prep purchases are saved too, so the day-4 stock buy survives the reload.
     await page.reload();
     await titleReady(page);
     const summary = await page.evaluate(() => (window as unknown as W).__nyanTitle!.summary());
@@ -231,7 +231,7 @@ test.describe('day loop meta', () => {
       () => (window as unknown as W).__nyan?.registry.get('prepReady') === true,
     );
     const after = await page.evaluate(() => (window as unknown as W).__nyanPrep!.state());
-    expect(after).toEqual(JSON.parse(stored!).state);
+    expect(after).toEqual(before);
     expect(after.revenueHistory).toEqual(before.revenueHistory);
     expect(after.lastReport).toEqual(before.lastReport);
     expect(after.economy.lifetimeEarned).toBe(before.economy.lifetimeEarned);
