@@ -186,9 +186,66 @@ export function encodePng(w, h, rgba) {
   ]);
 }
 
+/**
+ * Walk a PNG container itself, without decoding pixels: signature, chunk
+ * lengths and CRCs, IHDR first and exactly once, IEND last, contiguous IDATs,
+ * and no bytes after IEND. A browser rejects a file whose structure is broken
+ * even when a lenient decoder could still read its pixels.
+ * @returns {string[]} every structural problem found (empty when valid).
+ */
+export function pngContainerErrors(buf) {
+  const errors = [];
+  if (buf.length < 8 || !buf.subarray(0, 8).equals(SIG)) {
+    errors.push('bad signature');
+    return errors;
+  }
+  let off = 8;
+  let first = true;
+  let sawIend = false;
+  let sawIdat = false;
+  let idatClosed = false;
+  while (off + 8 <= buf.length && !sawIend) {
+    const len = buf.readUInt32BE(off);
+    const type = buf.toString('ascii', off + 4, off + 8);
+    if (/[^A-Za-z]/.test(type)) {
+      errors.push(`chunk at ${off} has a non-letter type`);
+      break;
+    }
+    const end = off + 12 + len;
+    if (len > 0x7fffffff || end > buf.length) {
+      errors.push(`${type} chunk runs past the end of the file`);
+      break;
+    }
+    const data = buf.subarray(off + 8, off + 8 + len);
+    const stored = buf.readUInt32BE(off + 8 + len);
+    const computed = crc32(Buffer.concat([buf.subarray(off + 4, off + 8), data])) >>> 0;
+    if (stored !== computed)
+      errors.push(`${type} chunk at ${off} has CRC ${stored}, expected ${computed}`);
+    if (first && type !== 'IHDR') errors.push('first chunk is not IHDR');
+    first = false;
+    if (type === 'IHDR' && off !== 8) errors.push('IHDR repeated');
+    if (type === 'IEND') {
+      if (len !== 0) errors.push('IEND is not empty');
+      sawIend = true;
+    } else if (type === 'IDAT') {
+      if (idatClosed) errors.push('IDAT chunks are not contiguous');
+      sawIdat = true;
+    } else if (sawIdat) idatClosed = true;
+    off = end;
+  }
+  if (!sawIend) errors.push('no IEND chunk');
+  if (!sawIdat) errors.push('no IDAT chunk');
+  if (off < buf.length) errors.push(`${buf.length - off} bytes after IEND`);
+  return errors;
+}
+
 /** Decode an 8-bit RGBA/RGB non-interlaced PNG. Returns { w, h, rgba }. */
 export function decodePng(buf) {
   if (!buf.subarray(0, 8).equals(SIG)) throw new Error('Not a PNG');
+  // A broken container must fail here: callers compare committed art against
+  // what they regenerate, and both files have to be PNGs a browser can draw.
+  const broken = pngContainerErrors(buf);
+  if (broken.length) throw new Error(`Invalid PNG container: ${broken.join('; ')}`);
   let off = 8;
   let w = 0;
   let h = 0;

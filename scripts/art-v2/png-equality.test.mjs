@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { crc32, deflateSync } from 'node:zlib';
-import { encodePng } from '../art/core.mjs';
+import { decodePng, encodePng, pngContainerErrors } from '../art/core.mjs';
 import { expectPngEqual } from './png-equality.mjs';
 
 const chunk = (type, data) => {
@@ -49,5 +49,23 @@ describe('PNG equality for committed art', () => {
   it('rejects a real dimension change', () => {
     const resized = encodePng(1, 1, rgba.subarray(0, 4));
     expect(() => expectPngEqual(resized, committed, expect, 'size')).toThrow();
+  });
+
+  it('rejects a broken container even when the pixels decode', () => {
+    // Flipping one bit of the IHDR CRC leaves the pixels intact but makes the
+    // file invalid: Chromium refuses to draw it.
+    const badCrc = Buffer.from(committed);
+    badCrc[29] ^= 0x01;
+    expect(pngContainerErrors(badCrc).length).toBeGreaterThan(0);
+    expect(() => expectPngEqual(badCrc, committed, expect, 'crc')).toThrow();
+    expect(() => expectPngEqual(committed, badCrc, expect, 'crc-ref')).toThrow();
+    expect(() => decodePng(badCrc)).toThrow(/Invalid PNG container/);
+    expect(pngContainerErrors(committed)).toEqual([]);
+
+    // Truncating IEND, or appending junk, also breaks the container.
+    const noIend = committed.subarray(0, committed.length - 12);
+    const junk = Buffer.concat([committed, Buffer.from([0])]);
+    expect(() => expectPngEqual(noIend, committed, expect, 'iend')).toThrow();
+    expect(() => expectPngEqual(junk, committed, expect, 'junk')).toThrow();
   });
 });
