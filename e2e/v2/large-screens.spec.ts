@@ -210,8 +210,8 @@ for (const size of SIZES) {
           expect(rects.length, `${w}x${h}@${dpr}+largeUi Play built`).toBeGreaterThanOrEqual(1);
           for (let i = 0; i < rects.length; i++) {
             for (let j = i + 1; j < rects.length; j++) {
-              const a = rects[i];
-              const b = rects[j];
+              const a = rects[i]!;
+              const b = rects[j]!;
               const apart =
                 a.x >= b.x + b.w || b.x >= a.x + a.w || a.y >= b.y + b.h || b.y >= a.y + a.h;
               expect(apart, `${w}x${h}@${dpr}+largeUi title controls overlap`).toBe(true);
