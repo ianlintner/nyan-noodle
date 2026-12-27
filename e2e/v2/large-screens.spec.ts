@@ -105,13 +105,29 @@ for (const size of SIZES) {
           .targets.find((t) => t.id === 'title.full' && t.visible !== false),
       );
       expect(full?.cssRect.w, 'visible Full screen button on the title screen').toBeGreaterThan(0);
+      // The rect has to be inside the viewport, not clipped off the screen.
+      const r = full!.cssRect;
+      expect(r.x, 'full button left edge').toBeGreaterThanOrEqual(0);
+      expect(r.y, 'full button top edge').toBeGreaterThanOrEqual(0);
+      expect(r.x + r.w, 'full button right edge').toBeLessThanOrEqual(size.width);
+      expect(r.y + r.h, 'full button bottom edge').toBeLessThanOrEqual(size.height);
+      // ... and as tall in CSS px as the counter-zone touch floor (32 UI px).
+      const uiScale = await page.evaluate(() => {
+        const v = (window as unknown as Hooks).__nyanV2!.viewport!();
+        return v.uiZoom / v.effDpr;
+      });
+      expect(r.h, 'full button height').toBeGreaterThanOrEqual(32 * uiScale - 0.5);
       await page.screenshot({ path: testInfo.outputPath('title.png'), scale: 'css' });
 
       // The title control is a real full-screen toggle: a click enters full
       // screen (headless Chromium grants it as the click is a user gesture)
       // and the caption then offers the way back out.
       const fullscreenEnabled = await page.evaluate(() => document.fullscreenEnabled === true);
-      if (fullscreenEnabled) {
+      expect(
+        fullscreenEnabled,
+        'headless Chromium grants full screen, so the toggle branch must run',
+      ).toBe(true);
+      {
         await tap(page, 'title.full');
         await expect
           .poll(async () => await page.evaluate(() => document.fullscreenElement !== null), {

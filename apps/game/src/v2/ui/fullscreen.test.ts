@@ -1,7 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { NO_INSETS, computeViewport } from '../boot/viewport';
 import { layout } from './layout/table';
-import { FULL_BTN_H, FULL_BTN_W, titleLayout } from './TitleOverlay';
+import {
+  FULL_BTN_H,
+  FULL_BTN_W,
+  FULL_GAP,
+  FULL_MIN_W,
+  fullLabelFits,
+  titleLayout,
+} from './TitleOverlay';
 import { fullscreenAvailable, isFullscreen, toggleFullscreen, watchFullscreen } from './fullscreen';
 
 const setFullscreenElement = (element: Element | null): void => {
@@ -69,13 +76,47 @@ describe('title full-screen control', () => {
           other.y >= full.y + full.h;
         expect(apart, `${label} overlaps ${JSON.stringify(other)}`).toBe(true);
       }
-      expect(full.w, `${label} width`).toBeGreaterThanOrEqual(96);
+      expect(full.w, `${label} width`).toBeGreaterThanOrEqual(FULL_MIN_W);
       expect(full.h, `${label} height`).toBeGreaterThanOrEqual(32);
       expect(full.x).toBeGreaterThanOrEqual(0);
       expect(full.y).toBeGreaterThanOrEqual(0);
       expect(full.x + full.w).toBeLessThanOrEqual(model.uiW);
       expect(full.y + full.h).toBeLessThanOrEqual(model.uiH);
     }
+  });
+
+  it('keeps the longest caption inside its skin at every size the control uses', () => {
+    // createPrimaryButton draws the label at x + floor(w/2) - 3*(len-1) and the
+    // glyphs span 6*len - 1, so a 97-wide skin overflowed "Exit full screen" by
+    // 1 px. Every rect the layout returns must contain the label box.
+    expect(fullLabelFits(97)).toBe(false);
+    expect(fullLabelFits(FULL_MIN_W)).toBe(true);
+    for (const [w, h, dpr, largeUi] of [
+      [1366, 768, 1, false],
+      [1024, 600, 1.25, false],
+      [600, 600, 1, true],
+      [820, 1180, 2, false],
+      [3840, 2160, 1, false],
+    ] as const) {
+      const vp = computeViewport(w, h, dpr, NO_INSETS, largeUi ? { largeUi: true } : {});
+      const full = titleLayout(vp).full!;
+      expect(fullLabelFits(full.w), `${w}x${h}@${dpr} label inside its skin`).toBe(true);
+      expect(full.w).toBeGreaterThanOrEqual(FULL_MIN_W);
+    }
+  });
+
+  it('uses the HUD strip between the status pill and the gear when the crest gap is short', () => {
+    // A short viewport where the crest-to-Play gap cannot host the control, so
+    // it moves into the HUD strip, clear of the pill and gear.
+    const vp = computeViewport(900, 600, 1, NO_INSETS, { largeUi: true });
+    const r = layout(vp);
+    const t = titleLayout(vp);
+    const full = t.full!;
+    expect(full).not.toBeNull();
+    expect(full.y + full.h).toBeLessThanOrEqual(r.hudTop.y + r.hudTop.h);
+    expect(full.x).toBeGreaterThanOrEqual(r.statusPill.x + r.statusPill.w + FULL_GAP);
+    expect(full.x + full.w).toBeLessThanOrEqual(r.gearBtn.x - FULL_GAP);
+    expect(full.y).toBeGreaterThanOrEqual(r.hudTop.y);
   });
 
   it('leaves the two reference phone layouts alone', () => {

@@ -18,23 +18,42 @@ export const FULL_BTN_W = 140;
 export const FULL_BTN_H = 32;
 /** Minimum distance from any other title control (crest, Play, pill, gear). */
 export const FULL_GAP = 6;
+/** Longest caption the control shows ("Exit full screen"). */
+export const FULL_LABEL_MAX = 'Exit full screen';
+/** Horizontal advance per glyph and the half-advance centring offset (ui/text.ts, ui/kit/buttons.ts). */
+const X_ADVANCE = 6;
+const HALF_ADVANCE = X_ADVANCE / 2;
+
+/**
+ * Where `createPrimaryButton` starts the caption inside a skin of width `w`,
+ * and how wide the glyphs are: the label starts at
+ * `floor(w / 2) - HALF_ADVANCE * (len - 1)` and spans
+ * `X_ADVANCE * len - 1`, so a width below `FULL_MIN_W` pushes "Exit full
+ * screen" (len 16, 95 UI px of glyphs) past the right edge of the skin: at
+ * w = 97 the label runs from x+3 to x+98, one pixel outside. 100 keeps a 3 px
+ * inset on both sides.
+ */
+export function fullLabelFits(w: number): boolean {
+  const len = FULL_LABEL_MAX.length;
+  const start = Math.floor(w / 2) - HALF_ADVANCE * Math.max(1, len - 1);
+  return start >= 0 && start + X_ADVANCE * len - 1 <= w;
+}
+/** The narrowest skin width that keeps the longest caption inside the skin. */
+export const FULL_MIN_W = 100;
+/** Touch-target floor for a counter-zone control (ui/hit.ts). */
+export const FULL_MIN_H = 32;
+
 /**
  * Sizes tried, in order, when the preferred one does not fit. Every size
- * clears the 32 UI px counter-zone touch floor, and the narrowest keeps the
- * longest caption ("Exit full screen", 95 UI px of glyphs) inside its skin.
+ * clears the 32 UI px counter-zone touch floor, and every size is at least
+ * FULL_MIN_W so the longest caption stays inside its skin.
  */
 const FULL_SIZES: readonly (readonly [number, number])[] = [
   [FULL_BTN_W, FULL_BTN_H],
   [128, 32],
   [112, 32],
-  [100, 32],
+  [FULL_MIN_W, 32],
 ];
-/** Widest caption the control can show, in UI px, for the minimum width. */
-export const FULL_LABEL_PX = 95;
-/** The narrowest the control may be: one caption plus 1 UI px each side. */
-export const FULL_MIN_W = FULL_LABEL_PX + 2;
-/** Touch-target floor for a counter-zone control (ui/hit.ts). */
-export const FULL_MIN_H = 32;
 
 const overlap = (a: Rect, b: Rect): boolean =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -47,7 +66,8 @@ const gapY = (a: Rect, b: Rect): number => Math.max(b.y - (a.y + a.h), a.y - (b.
  * Tiers, in order, each trying the sizes above:
  *  1. under the crest, between it and Play (the normal desktop case);
  *  2. in the HUD strip, right of the status pill and left of the gear;
- *  3. between the gear/crest and the bottom of the dock, clear of Play.
+ *  3. between the gear/crest and the bottom of the dock, clear of Play;
+ *  4. beside or below Play inside the dock, at FULL_MIN_W (cramped tablets).
  * If no tier fits, the layout is impossible to satisfy and throws rather than
  * returning a hidden or overlapping control.
  */
@@ -68,15 +88,19 @@ export function titleLayout(vp: ViewportModel): TitleLayout {
   const play = r.primaryBtn;
   if (vp.size === 'phone') return { crest, play, full: null };
 
+  // `hudTop` is the container the pill and gear sit in, not an obstacle of its
+  // own: the strip tier places the control inside it, clear of the pill.
+  const obstacles: readonly Rect[] = [r.statusPill, r.gearBtn, play, crest];
+  const onScreen = (rect: Rect): boolean =>
+    rect.x >= 0 && rect.x + rect.w <= vp.uiW && rect.y >= 0 && rect.y + rect.h <= vp.uiH;
+  // Clearance: apart on both axes by FULL_GAP, i.e. no overlap and no
+  // corner-touching either. One axis may be negative (a widget above the crest
+  // has no horizontal relation to it); the other must clear FULL_GAP.
   const fits = (rect: Rect): boolean =>
-    [r.hudTop, r.statusPill, r.gearBtn, play, crest].every(
+    obstacles.every(
       (other) =>
-        !overlap(rect, other) && (gapX(rect, other) >= FULL_GAP || gapY(rect, other) >= FULL_GAP),
-    ) &&
-    rect.x >= 0 &&
-    rect.x + rect.w <= vp.uiW &&
-    rect.y >= 0 &&
-    rect.y + rect.h <= vp.uiH;
+        !overlap(rect, other) && Math.max(gapX(rect, other), gapY(rect, other)) >= FULL_GAP,
+    ) && onScreen(rect);
 
   const centered = (fy: number, fw: number, fh: number): Rect => ({
     x: Math.floor((vp.uiW - fw) / 2),
@@ -91,12 +115,14 @@ export function titleLayout(vp: ViewportModel): TitleLayout {
     const rect = centered(fy, fw, fh);
     if (fy + fh <= play.y - FULL_GAP && fits(rect)) return { crest, play, full: rect };
   }
-  // Tier 2: the HUD strip, between the status pill and the gear.
+  // Tier 2: the HUD strip, between the status pill and the gear. This tier is
+  // for short viewports where the crest-to-Play gap cannot host the control,
+  // so the pill and gear set the bounds; `fits` then re-checks every control.
   const stripLeft = r.statusPill.x + r.statusPill.w + FULL_GAP;
   const stripRight = r.gearBtn.x - FULL_GAP;
   for (const [fw, fh] of FULL_SIZES) {
-    if (stripRight - stripLeft < fw) break;
     if (fh > r.hudTop.h) continue;
+    if (stripRight - stripLeft < fw) break;
     const rect: Rect = {
       x: stripLeft + Math.floor((stripRight - stripLeft - fw) / 2),
       y: r.hudTop.y + Math.floor((r.hudTop.h - fh) / 2),
@@ -112,22 +138,19 @@ export function titleLayout(vp: ViewportModel): TitleLayout {
     if (below + fh <= play.y - FULL_GAP && fits(rect)) return { crest, play, full: rect };
   }
   // Tier 4: cramped layouts (small tablets at large UI scale) have no free gap
-  // above Play. Place the control in the left or right column, aligned with
-  // Play, at the smallest caption-fitting size; no overlap, on screen.
+  // above Play. Place the control beside Play, or below it inside the dock,
+  // at the smallest caption-fitting size; no overlap, on screen.
   const clear = (rect: Rect): boolean =>
-    [r.hudTop, r.statusPill, r.gearBtn, play, crest].every((other) => !overlap(rect, other)) &&
-    rect.x >= 0 &&
-    rect.x + rect.w <= vp.uiW &&
-    rect.y >= 0 &&
-    rect.y + rect.h <= vp.uiH;
+    obstacles.every((other) => !overlap(rect, other)) && onScreen(rect);
   const dockBottom = vp.uiH - FULL_GAP;
   const spots: readonly (readonly [number, number])[] = [
+    // Below Play, inside the dock: always free of the HUD strip, so it is the
+    // first spot tried when the pill and gear leave no column room.
+    [Math.floor((vp.uiW - FULL_MIN_W) / 2), play.y + play.h + FULL_GAP],
     // Right column, inside the dock.
     [vp.uiW - FULL_MIN_W - FULL_GAP, play.y],
     // Left column, inside the dock.
     [FULL_GAP, play.y],
-    // Below Play, inside the dock.
-    [Math.floor((vp.uiW - FULL_MIN_W) / 2), play.y + play.h + FULL_GAP],
   ];
   for (const [fx, fy] of spots) {
     const rect: Rect = {
