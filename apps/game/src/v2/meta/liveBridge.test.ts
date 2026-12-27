@@ -122,6 +122,7 @@ describe('LiveBridge commands, focus and settle', () => {
     const notices: BridgeNotice[] = [];
     b.subscribe((n) => notices.push(n));
     for (let i = 0; i < 60; i++) b.advance(100);
+    const day = b.getState().day!;
     const cat = day.cats.find((c) => c.state === 'waiting' && c.petCooldownTicks === 0);
     expect(cat, 'a waiting pettable cat exists').toBeDefined();
     const catId = cat!.id;
@@ -163,10 +164,7 @@ describe('LiveBridge commands, focus and settle', () => {
     const setCats = (cats: unknown[]) => {
       (b.getState() as unknown as { day: { cats: unknown[] } }).day.cats = cats;
     };
-    const dayMut = b.getState().day as unknown as {
-      counter: { focusCatId: number | null };
-      stations: unknown[];
-    };
+    const dayMut = b.getState().day as unknown as { counter: { focusCatId: number | null } };
     const cmds = b as unknown as { queuedCmds: unknown[]; autoFocus(): void };
     const auto = () => {
       cmds.queuedCmds = [];
@@ -176,7 +174,7 @@ describe('LiveBridge commands, focus and settle', () => {
       (b as unknown as { queuedCmds: { t: string; cat?: number }[] }).queuedCmds.find(
         (c) => c.t === 'focus',
       ) as { cat: number } | undefined;
-    dayMut.stations = [stationStub];
+    (b.getState().day as unknown as { stations: unknown[] }).stations = [stationStub];
     dayMut.counter.focusCatId = null;
     setCats([routine, gold, { ...routine, id: 103, seat: 2, stateSinceTick: 12, regularIndex: 4 }]);
     auto();
