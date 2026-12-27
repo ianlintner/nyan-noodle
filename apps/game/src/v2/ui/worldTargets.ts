@@ -13,8 +13,9 @@ export type WorldCamera = {
   readonly scrollX: number;
   readonly scrollY: number;
 };
-/** At most four world-space cat targets, even in the 18-seat Grand Hall. */
+/** At most four cat and two staff world targets, even in the 18-seat Grand Hall. */
 export const MAX_WORLD_CAT_TARGETS = 4;
+export const MAX_WORLD_STAFF_TARGETS = 2;
 /** Every cat target is one 30x30 UI px square. */
 export const CAT_TARGET = 30;
 const HALF = CAT_TARGET / 2;
@@ -34,12 +35,19 @@ type Point = { readonly x: number; readonly y: number };
 export type WorldZone = {
   readonly seat: number;
   readonly catId: number;
+  /** NN-G4.3: set for a ready staff target, in place of a customer cat. */
+  readonly staffId?: number;
   /** The hit box, over the middle of the cat. */
   readonly rect: Rect;
   /** What `OrderBubble.sync` hangs the bubble from, so that it clears the head. */
   readonly bubbleFrom: Point;
 };
-type Candidate = { readonly seat: number; readonly cat: CatVisit; readonly at: Point };
+type Candidate = {
+  readonly seat: number;
+  readonly cat: CatVisit | null;
+  readonly staffId?: number;
+  readonly at: Point;
+};
 
 /** Focused, then holding a tip, then waiting for food, then everyone else seated. */
 function rank(cat: CatVisit, focusedCatId: number | undefined): number {
@@ -70,6 +78,8 @@ export function planWorldTargets(opts: {
   readonly vp: ViewportModel;
   readonly anchors: RoomAnchors;
   readonly focusedCatId?: number;
+  /** Ready-to-pep hired staff ids, at most MAX_WORLD_STAFF_TARGETS are used. */
+  readonly readyStaffIds?: readonly number[];
 }): { readonly zones: readonly WorldZone[] } {
   const { cam, vp, anchors, focusedCatId } = opts;
   const day = opts.state.day;
@@ -96,11 +106,17 @@ export function planWorldTargets(opts: {
     const at = worldToStageUi({ x: feet.x, y: feet.y - CAT_MIDDLE }, cam, vp);
     if (onStage(at)) seated.push({ seat, cat, at });
   });
+  const staff: Candidate[] = [];
+  (opts.readyStaffIds ?? []).slice(0, MAX_WORLD_STAFF_TARGETS).forEach((staffId, idx) => {
+    const feet = anchors.staffAnchor(staffId);
+    const at = worldToStageUi({ x: feet.x, y: feet.y - CAT_MIDDLE }, cam, vp);
+    if (onStage(at)) staff.push({ seat: idx, cat: null, staffId, at });
+  });
   const order = [...seated].sort((a, b) => {
-    const byRank = rank(a.cat, focusedCatId) - rank(b.cat, focusedCatId);
+    const byRank = rank(a.cat!, focusedCatId) - rank(b.cat!, focusedCatId);
     if (byRank !== 0) return byRank;
-    const bothWait = rank(a.cat, focusedCatId) === 2;
-    return (bothWait ? b.cat.waitTicks - a.cat.waitTicks : 0) || a.seat - b.seat;
+    const bothWait = rank(a.cat!, focusedCatId) === 2;
+    return (bothWait ? b.cat!.waitTicks - a.cat!.waitTicks : 0) || a.seat - b.seat;
   });
 
   const gap = Math.ceil((8 * vp.effDpr) / vp.uiZoom);
@@ -121,14 +137,16 @@ export function planWorldTargets(opts: {
     if (!onStage(p)) return false;
     const { rect, bubble } = boxes(p);
     if (!zones.every((z) => apart(z.rect, rect, gap) && apart(z.bubble, bubble, 0))) return false;
-    return seated.every(
+    // Never hover a tap box over the middle of another occupied stool.
+    const others = own.cat ? seated : staff;
+    return others.every(
       (o) => o === own || Math.abs(o.at.x - p.x) >= HALF || Math.abs(o.at.y - p.y) >= HALF,
     );
   };
   // One bubble width apart also clears the bubbles of two cats in the same row.
   const step = Math.max(CAT_TARGET + gap, BUBBLE_W);
-  for (const c of order) {
-    if (zones.length >= MAX_WORLD_CAT_TARGETS) break;
+  const place = (c: Candidate, limit: number): void => {
+    if (zones.length >= limit) return;
     const slides = zones
       .flatMap(({ rect }): Point[] => {
         const mid = { x: rect.x + HALF, y: rect.y + HALF };
@@ -144,7 +162,26 @@ export function planWorldTargets(opts: {
       .sort((a, b) => a.far - b.far)
       .map(({ p }) => p);
     const at = [c.at, ...slides].find((p) => fits(p, c));
-    if (at) zones.push({ seat: c.seat, catId: c.cat.id, ...boxes(at) });
+    if (at)
+      zones.push({
+        seat: c.seat,
+        catId: c.cat?.id ?? -1,
+        ...(c.staffId !== undefined ? { staffId: c.staffId } : {}),
+        ...boxes(at),
+      });
+  };
+  for (const c of order) {
+    if (zones.length >= MAX_WORLD_CAT_TARGETS) break;
+    place(c, MAX_WORLD_CAT_TARGETS);
+  }
+  // Staff share the same greedy 2D separation pass. A tight room may skip one:
+  // counter.pep stays clickable as the always-available fallback.
+  let staffPlaced = 0;
+  for (const s of staff) {
+    if (staffPlaced >= MAX_WORLD_STAFF_TARGETS) break;
+    const before = zones.length;
+    place(s, zones.length + 1);
+    if (zones.length > before) staffPlaced += 1;
   }
   return { zones };
 }

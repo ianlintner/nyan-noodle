@@ -359,9 +359,13 @@ export class LiveBridge {
     if (this.queuedCmds.some((c) => c.t === 'focus')) return;
     const focused = day.cats.find((c) => c.id === day.counter.focusCatId);
     if (focused && focused.state === 'waiting' && !focused.served) return;
-    const oldest = day.cats
-      .filter((c) => c.state === 'waiting' && !c.served)
-      .sort((a, b) => a.stateSinceTick - b.stateSinceTick || a.id - b.id)[0];
+    const waiting = day.cats.filter((c) => c.state === 'waiting' && !c.served);
+    const hasStaff = day.stations.length > 0;
+    // Gold-rim bowls are the player's to hand-craft, so they outrank the
+    // routine orders the staff will cook themselves. Ties break by seat order.
+    const goldRim = hasStaff ? waiting.filter((c) => live.isGoldRimOrder(c, true)) : [];
+    const pool = goldRim.length > 0 ? goldRim : waiting;
+    const oldest = pool.sort((a, b) => a.stateSinceTick - b.stateSinceTick || a.id - b.id)[0];
     if (!oldest) return;
     const cmd: Command = { t: 'focus', cat: oldest.id };
     // tick() stamps every drained command exactly once; do not log here too.

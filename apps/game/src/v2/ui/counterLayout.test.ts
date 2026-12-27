@@ -136,5 +136,33 @@ describe('counterLayout', () => {
     expect(verbSfx('counter.sweep')).toBe('click');
     expect(verbSfx('counter.event')).toBe('click');
     expect(verbSfx('counter.top.0')).toBe('topping');
+    expect(verbSfx('counter.pep')).toBe('click');
+  });
+
+  it('adds a one-tap Pep slot only when a staff cat is ready and no event owns it', () => {
+    const base: CounterLayoutOpts = {
+      phase: 'rush',
+      manualServe: true,
+      hasBroth: true,
+      hasNoodles: true,
+      toppingCount: 2,
+      hasActiveEvent: false,
+      readyPepStaffId: null,
+    };
+    const dock = { x: 0, y: 0, w: 320, h: 120 };
+    expect(allCounterSlots(layoutCounter(dock, base)).some((s) => s.id === 'counter.pep')).toBe(
+      false,
+    );
+    const ready = { ...base, readyPepStaffId: 0 };
+    expect(allCounterSlots(layoutCounter(dock, ready)).some((s) => s.id === 'counter.pep')).toBe(
+      true,
+    );
+    const event = { ...ready, hasActiveEvent: true };
+    const busy = allCounterSlots(layoutCounter(dock, event));
+    expect(busy.some((s) => s.id === 'counter.pep')).toBe(false);
+    expect(busy.some((s) => s.id === 'counter.event')).toBe(true);
+    for (let i = 0; i < busy.length; i++)
+      for (let j = i + 1; j < busy.length; j++)
+        expect(overlap(busy[i]!.rect, busy[j]!.rect)).toBe(false);
   });
 });

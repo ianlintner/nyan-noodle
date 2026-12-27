@@ -8,6 +8,7 @@ import { CAT_MIDDLE, CAT_TOP, roomAnchorsFor } from '../world/roomAnchors';
 import { BUBBLE_H, BUBBLE_W, bubbleAt } from './kit/bubble';
 import {
   MAX_WORLD_CAT_TARGETS,
+  MAX_WORLD_STAFF_TARGETS,
   planWorldTargets,
   worldToStageUi,
   type LiveState,
@@ -197,4 +198,83 @@ describe('worldTargets', () => {
     const away = { zoom: 2, scrollX: 900, scrollY: 900 };
     expect(plan('grand-hall', fullHouse('grand-hall'), vp, undefined, away)).toEqual([]);
   });
+
+  it('includes up to two ready staff targets alongside the cat targets', () => {
+    const state = fullHouse('ramen-bar');
+    const withStaff = {
+      ...state,
+      day: {
+        ...state.day!,
+        stations: [0, 1].map((i) => ({
+          staffId: i + 1,
+          role: 'broth',
+          level: 1,
+          pepUntilTick: -1,
+          pepCooldownUntilTick: 0,
+          busyUntilTick: -1,
+        })),
+      },
+    } as unknown as LiveState;
+    const zones = planWorldTargets({
+      state: withStaff,
+      cam: cameraOn('ramen-bar', vp),
+      vp,
+      anchors: anchorsOf('ramen-bar'),
+      focusedCatId: 100,
+      readyStaffIds: [0, 1],
+    }).zones;
+    expect(zones.filter((z) => z.staffId !== undefined)).toHaveLength(MAX_WORLD_STAFF_TARGETS);
+    expect(zones.filter((z) => z.staffId === undefined)).toHaveLength(MAX_WORLD_CAT_TARGETS);
+    for (let i = 0; i < zones.length; i++)
+      for (let j = i + 1; j < zones.length; j++) {
+        const css = (edgeGap(zones[i]!.rect, zones[j]!.rect) * vp.uiZoom) / vp.effDpr;
+        expect(css, 'U3: combined cat + staff gap').toBeGreaterThanOrEqual(8);
+      }
+  });
+
+  it.each(['ramen-bar', 'grand-hall'] as const)(
+    'keeps combined targets spaced in a partially occupied, scrolled %s',
+    (tier) => {
+      const view = computeViewport(1366, 768, 1, NO_INSETS);
+      const state = fullHouse(tier, (seat) => (seat % 3 === 0 ? { state: 'queued' } : {}));
+      const withStaff = {
+        ...state,
+        day: {
+          ...state.day!,
+          stations: [0, 1].map((i) => ({
+            staffId: i + 1,
+            role: 'broth',
+            level: 1,
+            pepUntilTick: -1,
+            pepCooldownUntilTick: 0,
+            busyUntilTick: -1,
+          })),
+        },
+      } as unknown as LiveState;
+      const cam = cameraOn(tier, view, 1);
+      const zones = planWorldTargets({
+        state: withStaff,
+        cam,
+        vp: view,
+        anchors: anchorsOf(tier),
+        readyStaffIds: [0, 1],
+      }).zones;
+      expect(zones.length).toBeLessThanOrEqual(12); // U5
+      const stage = {
+        x: view.stage.x / view.uiZoom,
+        y: view.stage.y / view.uiZoom,
+        w: view.stage.w / view.uiZoom,
+        h: view.stage.h / view.uiZoom,
+      };
+      for (const z of zones) {
+        expect(z.rect.x).toBeGreaterThanOrEqual(stage.x);
+        expect(z.rect.x + z.rect.w).toBeLessThanOrEqual(stage.x + stage.w);
+      }
+      for (let i = 0; i < zones.length; i++)
+        for (let j = i + 1; j < zones.length; j++)
+          expect(
+            (edgeGap(zones[i]!.rect, zones[j]!.rect) * view.uiZoom) / view.effDpr,
+          ).toBeGreaterThanOrEqual(8);
+    },
+  );
 });
