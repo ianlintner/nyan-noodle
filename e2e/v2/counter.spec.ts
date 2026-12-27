@@ -228,51 +228,68 @@ test.describe('v2 counter dock', () => {
   test('short hold under 220ms emits no ladle command but shows feedback', async ({
     browser,
   }, info) => {
-    const { page, context } = await open(browser, info, REFERENCE_VIEWPORTS[0]!);
+    const { page, context, cdp } = await open(browser, info, REFERENCE_VIEWPORTS[0]!);
     try {
-      let outcome: { ladles: number; feedback: number; holdMs: number } | null = null;
-      for (let attempt = 0; attempt < 3 && !outcome; attempt++) {
-        await enterService(page, true);
-        await page.waitForFunction(
-          () => (window as unknown as Hooks).__nyanV2!.bridgeState!().waitingCats > 0,
-          undefined,
-          { timeout: 30_000 },
-        );
-        const before = await page.evaluate(() => ({
-          ladles: (window as unknown as Hooks).__nyanV2!.bridgeCommands!().filter(
-            (s) => s.cmd.t === 'ladle',
-          ).length,
-          feedback: (window as unknown as Hooks).__nyanCounter?.shortHoldFeedback ?? 0,
-        }));
-        const pot = (await rectOf(page, 'counter.pot'))!;
-        expect(pot).not.toBeNull();
-        // An immediate real touch release is strictly below the 220 ms ladle
-        // threshold even on a loaded CI runner; a fixed wait is not (it can be
-        // delayed past the threshold by browser scheduling under load).
-        await page.touchscreen.tap(pot.x + pot.w / 2, pot.y + pot.h / 2);
-        await page.waitForTimeout(120);
-        const after = await page.evaluate(() => ({
-          ladles: (window as unknown as Hooks).__nyanV2!.bridgeCommands!().filter(
-            (s) => s.cmd.t === 'ladle',
-          ).length,
-          feedback: (window as unknown as Hooks).__nyanCounter?.shortHoldFeedback ?? 0,
-          holdMs: (window as unknown as Hooks).__nyanCounter?.shortHoldMs ?? 0,
-        }));
-        if (after.feedback > before.feedback && after.ladles === before.ladles) outcome = after;
-        else {
-          await page.reload();
-          await page.waitForFunction(
-            () => (window as unknown as Hooks).__nyanV2?.sceneStarts === 1,
-            undefined,
-            { timeout: 40_000 },
-          );
-        }
-      }
-      expect(outcome, 'a sub-220ms pot hold produced squash-tint feedback').not.toBeNull();
-      expect(outcome!.holdMs).toBeGreaterThan(0);
-      expect(outcome!.holdMs).toBeLessThan(220);
-      expect(outcome!.ladles).toBe(0);
-      expect(outcome!.feedback).toBeGreaterThan(0);
+      await enterService(page, true);
+      await page.waitForFunction(
+        () => (window as unknown as Hooks).__nyanV2!.bridgeState!().waitingCats > 0,
+        undefined,
+        { timeout: 30_000 },
+      );
+      const before = await page.evaluate(() => ({
+        ladles: (window as unknown as Hooks).__nyanV2!.bridgeCommands!().filter(
+          (s) => s.cmd.t === 'ladle',
+        ).length,
+        feedback: (window as unknown as Hooks).__nyanCounter?.shortHoldFeedback ?? 0,
+      }));
+      const pot = (await rectOf(page, 'counter.pot'))!;
+      expect(pot).not.toBeNull();
+      // A real tap sends press and release in one batch, so on a slow host
+      // both can land in the same frame and the game records a 0 ms hold.
+      // Give the test control of the clock instead: once the pot's pointerdown
+      // has been recorded, performance.now reports a further 120 ms for the
+      // release. That is a known hold of at least one frame, still well below
+      // the 220 ms ladle threshold, and independent of host speed.
+      await page.evaluate(() => {
+        const real = performance.now.bind(performance);
+        let held = false;
+        performance.now = () => {
+          const t = real();
+          if (!held && (window as unknown as Hooks).__nyanCounter?.firstGestureAtMs) held = true;
+          return held ? t + 120 : t;
+        };
+      });
+      const x = Math.round(pot.x + pot.w / 2);
+      const y = Math.round(pot.y + pot.h / 2);
+      await Promise.all([
+        cdp.send('Input.dispatchTouchEvent', {
+          type: 'touchStart',
+          modifiers: 0,
+          touchPoints: [{ x, y }],
+        }),
+        cdp.send('Input.dispatchTouchEvent', {
+          type: 'touchEnd',
+          modifiers: 0,
+          touchPoints: [],
+        }),
+      ]);
+      await page.waitForFunction(
+        (n: number) => ((window as unknown as Hooks).__nyanCounter?.shortHoldFeedback ?? 0) > n,
+        before.feedback,
+      );
+      const after = await page.evaluate(() => ({
+        ladles: (window as unknown as Hooks).__nyanV2!.bridgeCommands!().filter(
+          (s) => s.cmd.t === 'ladle',
+        ).length,
+        feedback: (window as unknown as Hooks).__nyanCounter?.shortHoldFeedback ?? 0,
+        holdMs: (window as unknown as Hooks).__nyanCounter?.shortHoldMs ?? 0,
+      }));
+      expect(after.holdMs, 'the held pot reported a frame-spanning hold').toBeGreaterThan(0);
+      expect(after.holdMs, 'the hold stayed below the 220ms ladle threshold').toBeLessThan(220);
+      expect(after.ladles, 'a sub-220ms hold never ladles').toBe(before.ladles);
+      expect(after.feedback, 'a sub-220ms hold shows squash-tint feedback').toBeGreaterThan(
+        before.feedback,
+      );
     } finally {
       await context.close();
     }

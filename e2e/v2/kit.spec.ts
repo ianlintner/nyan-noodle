@@ -337,20 +337,37 @@ test.describe('v2 Kit B (G1.6)', () => {
   for (const label of ['phone-portrait', 'desktop-1920'] as const)
     test(`${label} completes tap, hold, drag and swipe gestures`, async ({ browser }, testInfo) => {
       await withPage(browser, testInfo, label, async (page) => {
-        const cdp =
-          label === 'phone-portrait' ? await page.context().newCDPSession(page) : undefined;
+        // CDP is used for both branches: queuing the press/move/release on one
+        // connection keeps each gesture inside the 350 ms swipe window even on
+        // a loaded host, and gives both branches the same event ordering.
+        const cdp = await page.context().newCDPSession(page);
+        const hasTouch = label === 'phone-portrait';
         const pt = (p: { x: number; y: number }) => ({ x: Math.round(p.x), y: Math.round(p.y) });
         const touch = (
           type: 'touchStart' | 'touchMove' | 'touchEnd',
           p?: { x: number; y: number },
-        ) => cdp!.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [pt(p)] : [] });
+        ) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [pt(p)] : [] });
+        let lastPoint = { x: 0, y: 0 };
+        const mouse = (
+          type: 'mouseMoved' | 'mousePressed' | 'mouseReleased',
+          p?: { x: number; y: number },
+        ) => {
+          if (p) lastPoint = pt(p);
+          return cdp.send('Input.dispatchMouseEvent', {
+            type,
+            ...lastPoint,
+            button: type === 'mouseMoved' ? 'none' : 'left',
+            buttons: type === 'mouseReleased' ? 0 : 1,
+            clickCount: 1,
+          });
+        };
         const down = (p: { x: number; y: number }) =>
-          cdp ? touch('touchStart', p) : page.mouse.move(p.x, p.y).then(() => page.mouse.down());
+          hasTouch ? touch('touchStart', p) : mouse('mousePressed', p);
         const move = (p: { x: number; y: number }) =>
-          cdp ? touch('touchMove', p) : page.mouse.move(p.x, p.y);
-        const up = () => (cdp ? touch('touchEnd') : page.mouse.up());
+          hasTouch ? touch('touchMove', p) : mouse('mouseMoved', p);
+        const up = () => (hasTouch ? touch('touchEnd') : mouse('mouseReleased'));
         const tap = (p: { x: number; y: number }) =>
-          cdp ? page.touchscreen.tap(p.x, p.y) : page.mouse.click(p.x, p.y);
+          hasTouch ? page.touchscreen.tap(p.x, p.y) : page.mouse.click(p.x, p.y);
         await tap(center(await rect(page, 'kit.b.tab.1')));
         await waitKit(page, 'tab', 'Kit B');
         await down(center(await rect(page, 'kit.b.tray.0')));
@@ -371,17 +388,23 @@ test.describe('v2 Kit B (G1.6)', () => {
         const swipe = { x: (await snap(page)).cssW / 2, y: closeRect.y + closeRect.h + 16 };
         // CDP messages are ordered on the wire; batching keeps the swipe
         // inside the 350 ms / 0.25 px-per-ms gate even on a loaded host.
+        // Wait for each swipe's result before sending the next: a swipe that
+        // landed must not be followed by another over a closing sheet.
         for (let attempt = 0; attempt < 3; attempt++) {
-          if (cdp) {
-            void touch('touchStart', swipe);
-            void touch('touchMove', { x: swipe.x, y: swipe.y + 60 });
-            await touch('touchEnd');
-          } else {
-            await down(swipe);
-            await move({ x: swipe.x, y: swipe.y + 60 });
-            await up();
+          const swipes = await kit<number>(page, 'swipeCount');
+          void down(swipe);
+          void move({ x: swipe.x, y: swipe.y + 60 });
+          await up();
+          try {
+            await page.waitForFunction(
+              (n: number) => (window as unknown as Hooks).__nyanKit!.swipeCount!() > n,
+              swipes,
+              { timeout: 1_000 },
+            );
+            break;
+          } catch {
+            // No swipe registered; the sheet is still open for another try.
           }
-          if (await kit<number>(page, 'swipeCount')) break;
         }
         await page.waitForFunction(
           () =>
