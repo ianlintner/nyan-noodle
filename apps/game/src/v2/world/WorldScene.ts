@@ -5,7 +5,7 @@ import type { V2Flags } from '../boot/flag';
 import { preloadV2Atlases } from '../boot/atlasFrame';
 import { preloadV2Assets } from '../boot/preload';
 import { ROOM_SIZES, roomZoom, type RoomId, type ViewportModel } from '../boot/viewport';
-import { applyWorldCamera, crowdZoom, type FollowTarget } from './camera';
+import { applyWorldCamera, crowdSeatWindow, crowdZoom, type FollowTarget } from './camera';
 import { CAT_MIDDLE, CAT_TOP, type RoomAnchors } from './roomAnchors';
 import { createRoomStage, type RoomStageHandle } from './roomStage';
 import type { LiveBridge, BridgeNotice } from '../meta/liveBridge';
@@ -238,13 +238,22 @@ export class WorldScene extends Phaser.Scene {
     const crowd = zoom > base && this.cats && waiting.length >= 4;
     const feetOf = (cat: LiveDay['cats'][number]): FollowTarget | null =>
       this.cats?.feetOf(cat.id) ?? null;
+    const focus = day?.counter.focusCatId ?? null;
+    const focused = focus === null ? undefined : day?.cats.find((c) => c.id === focus);
+    const feet = focused ? feetOf(focused) : null;
     const group = (): FollowTarget | null => {
       if (!crowd) return null;
-      const bySeat = waiting
-        .map((cat) => ({ cat, seat: day!.seats.indexOf(cat.id) }))
-        .filter((s) => s.seat >= 0)
-        .sort((a, b) => a.seat - b.seat)
-        .slice(0, 4);
+      const seatOf = (cat: LiveDay['cats'][number]) => day!.seats.indexOf(cat.id);
+      const focusSeat = focused ? seatOf(focused) : -1;
+      const window = crowdSeatWindow(
+        waiting.map(seatOf).filter((s) => s >= 0),
+        focusSeat >= 0 ? focusSeat : null,
+      );
+      // The cat in focus always wins: if it is being served (and so is no
+      // longer waiting), framing the waiting row would push it off stage and
+      // hide its bubble and "Tap the tip" prompt.
+      if (focus !== null && !window.includes(focusSeat)) return null;
+      const bySeat = window.map((seat) => ({ cat: waiting.find((c) => seatOf(c) === seat)! }));
       const points = bySeat.map(({ cat }) => feetOf(cat)).filter((p): p is FollowTarget => !!p);
       if (points.length < 4) return null;
       return {
@@ -268,9 +277,6 @@ export class WorldScene extends Phaser.Scene {
       this.crowdZoomLevel = zoom > base ? zoom : undefined;
       this.updateCamera();
     }
-    const focus = day.counter.focusCatId;
-    const focused = focus === null ? undefined : day.cats.find((c) => c.id === focus);
-    const feet = focused ? feetOf(focused) : null;
     const wanted =
       goal ?? (feet ? { x: feet.x, y: feet.y - CAT_MIDDLE } : this.getRoomAnchors().stoveCentre());
     const from = this.followTarget;

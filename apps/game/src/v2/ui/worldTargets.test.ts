@@ -3,7 +3,7 @@ vi.mock('phaser', () => ({ default: {} }));
 import { defaultItems, type live, type ShopTierId } from '@nyan-noodle/sim';
 import { DEFAULT_CHOICE, LiveBridge } from '../meta/liveBridge';
 import { computeViewport, NO_INSETS, ROOM_SIZES, type Rect } from '../boot/viewport';
-import { cameraScroll, crowdZoom } from '../world/camera';
+import { cameraScroll, crowdSeatWindow, crowdZoom } from '../world/camera';
 import { CAT_MIDDLE, CAT_TOP, roomAnchorsFor } from '../world/roomAnchors';
 import { BUBBLE_H, BUBBLE_W, bubbleAt } from './kit/bubble';
 import {
@@ -254,6 +254,50 @@ describe('worldTargets', () => {
               `${label} ${tier}: bubbles stay readable`,
             ).toBeGreaterThanOrEqual(0);
           }
+      }
+    },
+  );
+
+  // The focused cat must never be pushed off stage by crowd framing: when a
+  // fifth cat joins the row, the camera follows the window containing it.
+  it.each(VIEWPORTS.filter(([label]) => label.startsWith('phone-')))(
+    '%s keeps the focused cat on stage when five cats wait',
+    (label, w, h, dpr) => {
+      const view = computeViewport(w, h, dpr, NO_INSETS);
+      for (const tier of TIERS) {
+        const base = fullHouse(tier);
+        if (base.day!.seats.length < 5) continue;
+        const cats = base.day!.cats.slice(0, 5);
+        const state = {
+          ...base,
+          day: {
+            ...base.day!,
+            cats,
+            seats: cats.map((c) => c.id),
+            counter: { ...base.day!.counter, focusCatId: cats[4]!.id },
+          },
+        };
+        const anchors = anchorsOf(tier);
+        const seatOf = (cat: (typeof cats)[number]) => state.day.seats.indexOf(cat.id);
+        const window = crowdSeatWindow(cats.map(seatOf), seatOf(cats[4]!));
+        expect(window, `${label} ${tier}`).toEqual([1, 2, 3, 4]);
+        const points = window.map((s) => anchors.seatFeet(s));
+        const goal = {
+          x: points.reduce((sum, p) => sum + p.x, 0) / 4,
+          y: points.reduce((sum, p) => sum + p.y, 0) / 4 - CAT_MIDDLE,
+        };
+        const baseZoom = Math.min(
+          Math.floor(view.stage.w / ROOM_SIZES[tier].w),
+          Math.floor(view.stage.h / ROOM_SIZES[tier].h),
+          Math.ceil((20 * view.effDpr) / 32),
+        );
+        const zoom = crowdZoom(Math.max(1, baseZoom), view.effDpr, 5);
+        const cam = cameraScroll(view.stage, ROOM_SIZES[tier], view.effDpr, goal, false, zoom);
+        const zones = plan(tier, state, view, cats[4]!.id, cam);
+        expect(
+          zones.map((z) => z.seat),
+          `${label} ${tier}`,
+        ).toContain(4);
       }
     },
   );

@@ -27,6 +27,21 @@ export function cameraZoom(stage: Rect, room: RoomBounds, effDpr: number): numbe
 }
 
 /**
+ * Which four waiting stools the crowd camera frames. When the player has
+ * focused one of them, the window must include that stool — otherwise the
+ * focused cat can end up outside the view even though four others are shown.
+ */
+export function crowdSeatWindow(seats: readonly number[], focusSeat: number | null): number[] {
+  const sorted = [...seats].sort((a, b) => a - b);
+  if (sorted.length <= 4) return sorted;
+  if (focusSeat === null) return sorted.slice(0, 4);
+  const index = sorted.indexOf(focusSeat);
+  if (index < 0) return sorted.slice(0, 4);
+  const start = Math.min(Math.max(0, index - 1), sorted.length - 4);
+  return sorted.slice(start, start + 4);
+}
+
+/**
  * Four stools are 64 texels apart. A 30 UI px target needs 8 CSS px clear of
  * the next one, so at fit zoom on a phone the boxes collide. Widen the view by
  * one whole zoom step when a crowd sits down; the camera then pans to the
