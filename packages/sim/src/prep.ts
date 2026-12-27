@@ -47,6 +47,9 @@ export function toggleMenu(state: SimState, id: RecipeId): ActionResult {
 
 export function adjustPrice(state: SimState, id: RecipeId, delta: number): ActionResult {
   if (!state.unlockedRecipes.includes(id)) return { ok: false, reason: 'not-owned' };
+  // Only whole steps are price changes; junk (NaN, fractions, Infinity) must not reach the
+  // saved state, where it would serialize as `null` and poison the next load.
+  if (!Number.isInteger(delta)) return { ok: false, reason: 'unknown' };
   const next = Math.min(
     PRICE_ADJUST_MAX,
     Math.max(PRICE_ADJUST_MIN, state.priceAdjust[id] + delta),
@@ -56,6 +59,9 @@ export function adjustPrice(state: SimState, id: RecipeId, delta: number): Actio
 
 /** Buy up to `bowls` of stock (clamped by the cap and what the player can afford). */
 export function buyStock(state: SimState, bowls: number): ActionResult {
+  // Reject malformed quantities (NaN, fractions, Infinity): `Math.min(NaN, ...)` is NaN and
+  // would be written into the save as `null`.
+  if (!Number.isInteger(bowls) || bowls < 1) return { ok: false, reason: 'unknown' };
   const room = stockCap(state.tierId) - state.stock;
   const affordable = Math.floor(state.economy.fishCoins / STOCK_BOWL_COST);
   const n = Math.min(bowls, room, affordable);

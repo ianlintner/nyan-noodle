@@ -12,6 +12,14 @@ export interface SaveSummary {
   readonly savedAt: string;
 }
 
+/**
+ * Result of asking the session to persist a change. `attempt` identifies the save (newer
+ * attempts have larger numbers) so a caller can tell when a later attempt has superseded it.
+ */
+export type SaveOutcome =
+  | { readonly ok: true; readonly attempt: number }
+  | { readonly ok: false; readonly attempt: number };
+
 export function summarize(save: SaveFile): SaveSummary {
   const s = save.state;
   return {
@@ -28,6 +36,14 @@ export class Session {
   private current: SimState | null = null;
   /** Last save-slot problem, shown on the title screen. */
   lastError: string | null = null;
+
+  /** True while the live state has changes that have not reached storage yet. */
+  savePending = false;
+  /** True when the most recent save attempt failed (and no newer attempt has succeeded). */
+  saveFailed = false;
+  /** Incremented for every save attempt; lets callers ignore stale outcomes. */
+  saveAttempts = 0;
+  private lastSave: Promise<void> = Promise.resolve();
 
   /**
    * Secondary-corruption warning from the last read: a valid save was returned, but another
@@ -143,8 +159,42 @@ export class Session {
     this.current = next;
   }
 
-  async save(): Promise<void> {
-    await this.store.write(createSave(this.state, new Date().toISOString()));
+  /**
+   * Write the live state to the save slot. Saves are serialized so a slow, older write can
+   * never land after (and overwrite) a newer one; the returned promise settles only when that
+   * write has finished, with `ok: false` if no backend accepted it.
+   */
+  save(): Promise<SaveOutcome> {
+    const attempt = ++this.saveAttempts;
+    this.savePending = true;
+    // Snapshot now: the write should store the state the caller asked for, not a later one.
+    const save = createSave(this.state, new Date().toISOString());
+    const write = this.lastSave.then(() => this.store.write(save));
+    const settled = write
+      .then(
+        () => true,
+        () => true,
+      )
+      .then(() => undefined);
+    this.lastSave = settled;
+    return write.then(
+      (): SaveOutcome => {
+        if (this.saveAttempts === attempt) {
+          // Only the newest attempt decides `savePending`; an older one finishing first
+          // leaves it set for the newer write that is still queued behind it.
+          this.savePending = false;
+          this.saveFailed = false;
+        }
+        return { ok: true, attempt };
+      },
+      (): SaveOutcome => {
+        if (this.saveAttempts === attempt) {
+          this.savePending = false;
+          this.saveFailed = true;
+        }
+        return { ok: false, attempt };
+      },
+    );
   }
 
   exportString(): string {

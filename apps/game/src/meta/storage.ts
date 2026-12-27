@@ -21,6 +21,18 @@ function request<T>(req: IDBRequest<T>): Promise<T> {
   });
 }
 
+/**
+ * Resolves once the whole transaction has committed (not merely when its `put` request
+ * succeeded): a reload right after the promise settles must find the value in IndexedDB.
+ */
+function committed(tx: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('IndexedDB transaction failed'));
+    tx.onabort = () => reject(tx.error ?? new Error('IndexedDB transaction aborted'));
+  });
+}
+
 /** Opens lazily; every call rejects if IndexedDB is unavailable (private mode, blocked, ...). */
 export function indexedDbBackend(
   factory: IDBFactory | undefined = globalThis.indexedDB,
@@ -40,18 +52,22 @@ export function indexedDbBackend(
   };
   const store = async (mode: IDBTransactionMode): Promise<IDBObjectStore> =>
     (await open()).transaction(STORE, mode).objectStore(STORE);
+  /** Writes settle on transaction commit; the request result itself only means "queued". */
+  const commit = async (run: (s: IDBObjectStore) => unknown): Promise<void> => {
+    const s = await store('readwrite');
+    const tx = s.transaction;
+    const done = committed(tx);
+    run(s);
+    await done;
+  };
   return {
     name: 'indexeddb',
     async get(key) {
       const value = await request((await store('readonly')).get(key));
       return typeof value === 'string' ? value : null;
     },
-    async set(key, value) {
-      await request((await store('readwrite')).put(value, key));
-    },
-    async remove(key) {
-      await request((await store('readwrite')).delete(key));
-    },
+    set: (key, value) => commit((s) => s.put(value, key)),
+    remove: (key) => commit((s) => s.delete(key)),
   };
 }
 

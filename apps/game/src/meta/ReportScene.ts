@@ -60,17 +60,13 @@ export class ReportScene extends Phaser.Scene {
     );
     // Day-end autosave.
     this.msg.say('Saving...');
-    session
-      .save()
-      .then(() => {
-        this.registry.set('savedDay', report.day);
-        // The player may already have left for the next scene; its text is gone by then.
-        if (this.sys.isActive()) this.msg.say('Day saved');
-      })
-      .catch(() => {
-        if (this.sys.isActive())
-          this.msg.say('Could not save - use Export on the title screen', false);
-      });
+    void session.save().then((outcome) => {
+      if (outcome.ok) this.registry.set('savedDay', report.day);
+      // The player may already have left for the next scene; its text is gone by then.
+      if (!this.sys.isActive()) return;
+      if (outcome.ok) this.msg.say('Day saved');
+      else this.msg.say('Could not save - use Export on the title screen', false);
+    });
     this.exposeDebugApi(report);
     this.registry.set('reportReady', true);
   }

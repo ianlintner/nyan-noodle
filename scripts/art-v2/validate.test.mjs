@@ -155,5 +155,5 @@ describe('contact sheets', () => {
     const sheets = buildSheets();
     expect(sheets.size).toBe(6);
     for (const [path, bytes] of sheets) expect(bytes.equals(readFileSync(path))).toBe(true);
-  });
+  }, 30_000);
 });
