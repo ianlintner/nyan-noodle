@@ -16,7 +16,13 @@ export const BASE = process.env.E2E_BASE_PATH ?? '/';
 export type Ref = (typeof REFERENCE_VIEWPORTS)[number];
 export type Rect = { x: number; y: number; w: number; h: number };
 export type Snapshot = {
-  texts: Array<{ id: string; text: string; cssRect: Rect; parentRect: Rect }>;
+  texts: Array<{
+    id: string;
+    text: string;
+    capHeightCss: number;
+    cssRect: Rect;
+    parentRect: Rect;
+  }>;
   targets: Array<{ id: string; cssRect: Rect }>;
 };
 export type Bridge = {

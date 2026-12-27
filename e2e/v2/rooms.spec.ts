@@ -129,9 +129,9 @@ test.describe('five shop rooms', () => {
           const f = await frame(page);
           const seats = expectCatTargets(f, tier, `${label} ${tier}`);
           expect(f.state.waitingCats, `${label} ${tier}`).toBe(tier === 'cart' ? 2 : 3);
-          expect(seats, `${label} ${tier}: every waiting cat shows its order`).toHaveLength(
-            f.state.waitingCats,
-          );
+          const waiting = f.state.waitingSeats;
+          expect(waiting, `${label} ${tier}: they all sit`).toHaveLength(f.state.waitingCats);
+          expect(seats, `${label} ${tier}: every waiting cat shows its order`).toEqual(waiting);
           expect(await textOf(page, 'hud.status')).toBe(TIER_LABEL[tier]);
           await page.screenshot({
             path: path.join('test-results', 'shops', `${label}--${tier}.png`),

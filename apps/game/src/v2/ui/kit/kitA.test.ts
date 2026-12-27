@@ -26,7 +26,7 @@ describe('Kit A sizing (pure descriptors)', () => {
     expect([PILL_W, PILL_H]).toEqual([72, 30]);
     expect([CARD_W, CARD_H]).toEqual([96, 120]);
     expect([TOAST_W, TOAST_H]).toEqual([200, 32]);
-    expect([BUBBLE_W, BUBBLE_H]).toEqual([36, 36]);
+    expect([BUBBLE_W, BUBBLE_H]).toEqual([27, 17]);
     expect([ARC_W, ARC_H]).toEqual([32, 32]);
   });
 
