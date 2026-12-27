@@ -70,7 +70,7 @@ test('mobile touch: fit, one full service, and portrait/landscape screenshots', 
   test.setTimeout(120_000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
-  await page.goto('/?scene=service&seed=2026&count=4');
+  await page.goto('/?sharp=full&scene=service&seed=2026&count=4');
   await waitReady(page, 'serviceReady');
 
   const fit = await page.evaluate(() => (window as unknown as MobileWindow).__nyanFit);
@@ -159,7 +159,7 @@ test('mobile touch: fit, one full service, and portrait/landscape screenshots', 
     () => (window as unknown as MobileWindow).__nyanFit?.portrait === false,
   );
   const landscapeFit = await page.evaluate(() => (window as unknown as MobileWindow).__nyanFit);
-  expect(landscapeFit!.integer).toBe(true);
+  expect(landscapeFit!.height).toBeCloseTo(390, 0);
   const layout = await call<{ portrait: boolean; railRows: number }>(page, 'a.layout()', 'service');
   expect(layout.portrait).toBe(false);
   expect(layout.railRows).toBe(1);
@@ -179,7 +179,7 @@ test('mobile touch: shop pinch-zoom and build rotate/cancel', async ({ page }) =
   test.setTimeout(120_000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
-  await page.goto('/?scene=shop&seed=2026&mode=build');
+  await page.goto('/?sharp=full&scene=shop&seed=2026&mode=build');
   await waitReady(page, 'shopReady');
   expect(await call<string>(page, 'a.mode()', 'shop')).toBe('build');
 
@@ -258,7 +258,7 @@ test('mobile touch: button hit areas cover full visual face and survive rotation
   test.setTimeout(120_000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
-  await page.goto('/');
+  await page.goto('/?sharp=full');
   await page.waitForFunction(
     () =>
       (
@@ -271,7 +271,7 @@ test('mobile touch: button hit areas cover full visual face and survive rotation
       window as unknown as {
         __nyan: {
           canvas: HTMLCanvasElement;
-          scale: { canvasBounds: { x: number; y: number; width: number; height: number } };
+          scale: { width: number };
           scene: {
             getScenes(active: boolean): {
               cameras: { main: unknown };
@@ -293,9 +293,9 @@ test('mobile touch: button hit areas cover full visual face and survive rotation
     ).__nyan;
     const scene = g.scene.getScenes(true)[0]!;
     const cam = scene.cameras.main;
+    const k = g.scale.width / 480; // pointers are in canvas pixels
     const probe = (obj: unknown, gx: number, gy: number) =>
-      scene.input.manager.hitTest({ x: gx, y: gy, worldX: gx, worldY: gy, camera: cam }, [obj], cam)
-        .length > 0;
+      scene.input.manager.hitTest({ x: gx * k, y: gy * k, camera: cam }, [obj], cam).length > 0;
     return scene.input._list.map((obj) => ({
       label: obj.list?.find((ch) => ch.type === 'Text')?.text ?? obj.type,
       center: probe(obj, obj.x + obj.width / 2, obj.y + obj.height / 2),

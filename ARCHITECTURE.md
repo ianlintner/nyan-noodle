@@ -45,6 +45,7 @@ The kitchen hands the qualities of the bowls the player hand-cooked to the shop;
 | A furniture piece                                | `packages/sim/src/catalog.ts` + `layoutRules.ts` if it has placement rules                                       |
 | A shop tier                                      | `packages/sim/src/shop.ts` + `balance.ts` gates, premium and `STOCK_CAP_BY_TIER`; layout migration in `build.ts` |
 | A cat breed, trait or regular                    | `packages/sim/src/breeds.ts` / `regulars.ts`; trait icons in `apps/game/src/theme/traits.ts`                     |
+| Canvas size, sharpness or full screen            | `apps/game/src/display/` + `computeViewportFit` in `config.ts`; scenes keep using native 480x270 units           |
 | Touch or pointer handling                        | `apps/game/src/service/touch.ts` (kitchen), `shop/touch.ts` (pinch/drag); hit areas via `theme/hitArea.ts`       |
 | A sound or audio setting                         | `apps/game/src/audio/` (`synth.ts` voices, `manager.ts` buses, `settings.ts` persistence)                        |
 | An upgrade, staff or star-gated unlock           | `packages/sim/src/progression.ts`                                                                                |

@@ -74,3 +74,11 @@ export function stageVessels(cooking: Rect, bar: Rect): { pot: Rect; basket: Rec
     },
   };
 }
+
+/** From the middle of a topping icon to the bottom of the lower of its two name lines. */
+const TOPPING_ROW_BELOW = 28;
+
+/** Height of the topping icons: under the bowl, but with both name lines inside the panel. */
+export function toppingRowY(bowlY: number, cooking: Rect): number {
+  return Math.min(bowlY + 44, cooking.y + cooking.h - TOPPING_ROW_BELOW);
+}

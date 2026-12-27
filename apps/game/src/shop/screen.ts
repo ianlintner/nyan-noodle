@@ -18,15 +18,11 @@ export function cellScreenPoint(
   x: number,
   y: number,
 ): { x: number; y: number } {
-  const cam = scene.cameras.main;
-  const rect = scene.game.canvas.getBoundingClientRect();
-  const k = rect.width / NATIVE_WIDTH;
-  const wx = (x + 1) * TILE_SIZE + TILE_SIZE / 2;
-  const wy = (y + 1) * TILE_SIZE + TILE_SIZE / 2;
-  return {
-    x: rect.left + (wx - cam.worldView.x) * cam.zoom * k,
-    y: rect.top + (wy - cam.worldView.y) * cam.zoom * k,
-  };
+  return worldScreenPoint(
+    scene,
+    (x + 1) * TILE_SIZE + TILE_SIZE / 2,
+    (y + 1) * TILE_SIZE + TILE_SIZE / 2,
+  );
 }
 
 /** Map a world-space point (actor feet, pops) to page coordinates. */
@@ -37,9 +33,10 @@ export function worldScreenPoint(
 ): { x: number; y: number } {
   const cam = scene.cameras.main;
   const rect = scene.game.canvas.getBoundingClientRect();
-  const k = rect.width / NATIVE_WIDTH;
+  // The camera zoom already includes the canvas resolution, so scale from canvas pixels.
+  const k = (cam.zoom * rect.width) / scene.scale.width;
   return {
-    x: rect.left + (wx - cam.worldView.x) * cam.zoom * k,
-    y: rect.top + (wy - cam.worldView.y) * cam.zoom * k,
+    x: rect.left + (wx - cam.worldView.x) * k,
+    y: rect.top + (wy - cam.worldView.y) * k,
   };
 }

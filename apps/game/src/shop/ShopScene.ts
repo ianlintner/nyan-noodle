@@ -13,8 +13,9 @@ import {
   type ShopTierId,
   type SimState,
 } from '@nyan-noodle/sim';
-import { NATIVE_HEIGHT, NATIVE_WIDTH, TILE_SIZE } from '../config';
+import { NATIVE_HEIGHT, TILE_SIZE } from '../config';
 import { PALETTE } from '../theme/palette';
+import { addHudCamera } from '../display/nativeView';
 import type { ButtonHandle } from '../theme/hud';
 import { buildShopHud, overBottomButtons, shopBuildSummary } from './hudView';
 import { BuildController, type BuildTool } from '../build/BuildController';
@@ -24,8 +25,7 @@ import { ATLAS_JSON, ATLAS_PNG } from '../assets';
 import { CameraRig } from './CameraRig';
 import { ShopDirector } from './director';
 import { ShopInteraction } from './interact';
-import { buildLayout } from './layout';
-import type { ShopLayout } from './layout';
+import { buildLayout, type ShopLayout } from './layout';
 import { startSteam } from './steam';
 import { overBuildTouch, type ShopTouchUi } from './touch';
 import { cellScreenPoint, nativeScreenPoint } from './screen';
@@ -143,8 +143,7 @@ export class ShopScene extends Phaser.Scene {
     createCatAnimations(this);
     this.cameras.main.setBackgroundColor(PALETTE.nightBlue);
     this.cameras.main.setRoundPixels(true);
-    this.uiCam = this.cameras.add(0, 0, NATIVE_WIDTH, NATIVE_HEIGHT);
-    this.uiCam.setRoundPixels(true);
+    this.uiCam = addHudCamera(this).setRoundPixels(true);
     const register = (o: Phaser.GameObjects.GameObject): void => {
       this.uiCam.ignore(o);
     };
@@ -366,6 +365,7 @@ export class ShopScene extends Phaser.Scene {
     const api = {
       beat: () => this.beat,
       zoom: () => this.rig.zoom,
+      center: () => ({ x: this.cameras.main.midPoint.x, y: this.cameras.main.midPoint.y }),
       plan: () => this.plan,
       events: () => this.director?.events ?? [],
       counts: () =>

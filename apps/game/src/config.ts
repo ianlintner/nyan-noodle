@@ -1,4 +1,4 @@
-/** Native pixel resolution: 30x16.875 tiles of 16px. A native pixel maps to a whole number of device pixels. */
+/** Native layout size: 30x16.875 tiles of 16px. Scenes are laid out in these units at every screen size. */
 export const NATIVE_WIDTH = 480;
 export const NATIVE_HEIGHT = 270;
 export const TILE_SIZE = 16;
@@ -12,16 +12,34 @@ export function computeIntegerZoom(viewportWidth: number, viewportHeight: number
   return Math.max(1, fit);
 }
 
+/**
+ * Most canvas pixels drawn per native pixel. 8 is a 3840x2160 canvas (8.3 million pixels, about
+ * 33 MB per colour buffer): sharp on every MacBook and on a 4K screen, and a hard ceiling for
+ * anything larger, where the browser scales the canvas up.
+ */
+export const MAX_RENDER_SCALE = 8;
+
+/** A slow machine is never taken below this, where small text stops being readable. */
+export const MIN_RENDER_SCALE = 2;
+
+/**
+ * Give up at most this share of the width to land on a whole number of device pixels per native
+ * pixel, where nothing is resampled. A bigger gap is filled instead of left as a wide border.
+ */
+const SNAP_TOLERANCE = 0.04;
+
 export interface ViewportFit {
-  /** Phaser canvas zoom. Integer when a whole native frame fits the viewport. */
+  /** CSS pixels per native pixel. */
   zoom: number;
+  /** Canvas pixels per native pixel, always whole: the canvas is 480x270 times this. */
+  renderScale: number;
   /** CSS size of the scaled canvas in page pixels. */
   width: number;
   height: number;
   /** Letterbox offsets: the canvas is centred in the viewport. */
   left: number;
   top: number;
-  /** True when a native pixel is a whole number of device pixels and at least one CSS pixel. */
+  /** True when one canvas pixel is exactly one device pixel, so nothing is resampled. */
   integer: boolean;
   /** True when the viewport is taller than it is wide (phone held upright). */
   portrait: boolean;
@@ -30,29 +48,38 @@ export interface ViewportFit {
 }
 
 /**
- * Fit the native frame into a viewport, preferring a whole number of device pixels per native
- * pixel. A phone in portrait is narrower than 480 CSS pixels, so no whole frame fits: fall back
- * to the exact fractional scale rather than clipping the HUD, and letterbox the rest.
+ * Fit the native frame into a viewport and choose how many pixels to draw it with.
+ *
+ * The frame fills the limiting side of the viewport. The canvas is drawn at a whole multiple of
+ * the native size that is at least as fine as the display, so pixel art stays even and text is
+ * sharp on Retina screens; the browser only ever scales it down slightly (or not at all).
  */
 export function computeViewportFit(
   viewportWidth: number,
   viewportHeight: number,
   dpr = 1,
+  maxScale = MAX_RENDER_SCALE,
 ): ViewportFit {
   const d = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
-  const exact = Math.min(viewportWidth / NATIVE_WIDTH, viewportHeight / NATIVE_HEIGHT);
-  const k = Math.floor(exact * d + 1e-6); // device pixels per native pixel
-  const whole = k >= d; // at least 1 CSS px per native px
-  const zoom = whole ? k / d : Math.max(0.1, exact);
+  const exact = Math.max(
+    0.1,
+    Math.min(viewportWidth / NATIVE_WIDTH, viewportHeight / NATIVE_HEIGHT),
+  );
+  const devicePx = exact * d; // device pixels per native pixel when filling the viewport
+  const whole = Math.floor(devicePx + 1e-6);
+  const snap = whole >= 1 && whole / devicePx >= 1 - SNAP_TOLERANCE;
+  const zoom = snap ? whole / d : exact;
+  const renderScale = Math.min(maxScale, snap ? whole : Math.ceil(devicePx));
   const width = NATIVE_WIDTH * zoom;
   const height = NATIVE_HEIGHT * zoom;
   return {
     zoom,
+    renderScale,
     width,
     height,
     left: Math.max(0, Math.floor(((viewportWidth - width) / 2) * d) / d),
     top: Math.max(0, Math.floor(((viewportHeight - height) / 2) * d) / d),
-    integer: whole,
+    integer: snap && renderScale === whole,
     portrait: viewportHeight > viewportWidth,
     dpr: d,
   };

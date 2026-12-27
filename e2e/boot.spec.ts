@@ -56,14 +56,15 @@ const titleScene = (page: Page) =>
 test('boot scene renders palette swatches and panel', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
-  await page.goto('/?scene=boot');
+  await page.goto('/?scene=boot&sharp=full');
   await page.waitForFunction(
     () => (window as unknown as NyanWindow).__nyan?.registry.get('bootReady') === true,
   );
   const canvas = page.locator('canvas');
   await expect(canvas).toHaveCount(1);
   const size = await canvas.evaluate((c: HTMLCanvasElement) => ({ w: c.width, h: c.height }));
-  expect(size).toEqual({ w: 480, h: 270 });
+  // 1280x720 holds 2.67 device pixels per native pixel, so the canvas is drawn at 3x.
+  expect(size).toEqual({ w: 1440, h: 810 });
 
   // Sample rendered pixels: first swatch (ink) and the sample panel body (cream).
   const sample = (x: number, y: number) =>
@@ -79,8 +80,8 @@ test('boot scene renders palette swatches and panel', async ({ page }) => {
         }),
       [x, y],
     );
-  expect(await sample(16, 16)).toEqual([0x2b, 0x1d, 0x2e]);
-  expect(await sample(400, 100)).toEqual([0xff, 0xf3, 0xd6]);
+  expect(await sample(16 * 3, 16 * 3)).toEqual([0x2b, 0x1d, 0x2e]);
+  expect(await sample(400 * 3, 100 * 3)).toEqual([0xff, 0xf3, 0xd6]);
 
   await page.screenshot({ path: 'test-results/boot.png' });
   expect(errors).toEqual([]);

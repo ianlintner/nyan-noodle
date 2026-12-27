@@ -46,7 +46,16 @@ for (const tier of ['cart', 'stall', 'small-shop'] as const) {
     expect(Number.isInteger(await api((a) => a.zoom()))).toBe(true);
     await shoot('start');
 
-    let maxSeated = 0;
+    // Sample every frame in the page: at 8x speed a visit can start and end during one screenshot.
+    await page.evaluate(() => {
+      const w = window as unknown as ShopWindow & { __maxSeated: number };
+      w.__maxSeated = 0;
+      const sample = (): void => {
+        w.__maxSeated = Math.max(w.__maxSeated, w.__nyanShop?.counts().seated ?? 0);
+        requestAnimationFrame(sample);
+      };
+      sample();
+    });
     let maxQueued = 0;
     let sortViolations = 0;
     let shotSeated = false;
@@ -55,7 +64,6 @@ for (const tier of ['cart', 'stall', 'small-shop'] as const) {
 
     for (let i = 0; i < 900; i++) {
       const c = await api((a) => a.counts());
-      maxSeated = Math.max(maxSeated, c.seated);
       maxQueued = Math.max(maxQueued, c.queued);
       sortViolations += await api((a) => a.sortViolations());
       // Occupancy never exceeds the sim's seat count.
@@ -73,6 +81,9 @@ for (const tier of ['cart', 'stall', 'small-shop'] as const) {
     }
 
     expect(await api((a) => a.done())).toBe(true);
+    const maxSeated = await page.evaluate(
+      () => (window as unknown as { __maxSeated: number }).__maxSeated,
+    );
     expect(maxSeated).toBeGreaterThanOrEqual(Math.min(seats, 2));
     expect(sortViolations).toBe(0);
 

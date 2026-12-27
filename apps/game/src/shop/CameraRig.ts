@@ -1,5 +1,6 @@
 import type Phaser from 'phaser';
 import { NATIVE_HEIGHT, NATIVE_WIDTH } from '../config';
+import { renderScale, renderScaleEpoch, setNativeView } from '../display/nativeView';
 
 export const MIN_ZOOM = 1;
 export const MAX_ZOOM = 4;
@@ -22,8 +23,10 @@ export function clampCenter(center: number, mapSize: number, viewSize: number, m
 export class CameraRig {
   private cx: number;
   private cy: number;
+  private level = MIN_ZOOM;
   private dragging = false;
-  private last = { x: 0, y: 0 };
+  private readonly last = { x: 0, y: 0 };
+  private dragEpoch = 0;
 
   constructor(
     private readonly scene: Phaser.Scene,
@@ -49,12 +52,11 @@ export class CameraRig {
   }
 
   get zoom(): number {
-    return this.scene.cameras.main.zoom;
+    return this.level;
   }
 
   setZoom(zoom: number): void {
-    const z = Math.round(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom)));
-    this.scene.cameras.main.setZoom(z);
+    this.level = Math.round(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom)));
     this.apply();
   }
 
@@ -70,12 +72,12 @@ export class CameraRig {
   }
 
   private apply(): void {
-    const cam = this.scene.cameras.main;
-    const viewW = NATIVE_WIDTH / cam.zoom;
-    const viewH = NATIVE_HEIGHT / cam.zoom;
+    const viewW = NATIVE_WIDTH / this.level;
+    const viewH = NATIVE_HEIGHT / this.level;
     this.cx = clampCenter(this.cx, this.mapWidth, viewW);
     this.cy = clampCenter(this.cy, this.mapHeight, viewH);
-    cam.centerOn(Math.round(this.cx), Math.round(this.cy));
+    const camera = this.scene.cameras.main;
+    setNativeView(camera, Math.round(this.cx), Math.round(this.cy), this.level);
   }
 
   private bindInput(): void {
@@ -114,15 +116,30 @@ export class CameraRig {
     });
     this.scene.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
       this.dragging = this.dragEnabled;
-      this.last = { x: p.x, y: p.y };
+      this.last.x = p.x / renderScale(this.scene);
+      this.last.y = p.y / renderScale(this.scene);
+      this.dragEpoch = renderScaleEpoch(this.scene);
     });
     this.scene.input.on('pointerup', () => {
       this.dragging = false;
     });
     this.scene.input.on('pointermove', (p: Phaser.Input.Pointer) => {
       if (!this.dragging) return;
-      this.pan(-(p.x - this.last.x) / this.zoom, -(p.y - this.last.y) / this.zoom);
-      this.last = { x: p.x, y: p.y };
+      const scale = renderScale(this.scene);
+      const epoch = renderScaleEpoch(this.scene);
+      if (epoch !== this.dragEpoch) {
+        // The canvas resolution changed mid-drag. The pointer is still at the same native
+        // place: rebase on it instead of turning the scale change into a camera jump.
+        this.dragEpoch = epoch;
+        this.last.x = p.x / scale;
+        this.last.y = p.y / scale;
+        return;
+      }
+      const dx = p.x / scale - this.last.x;
+      const dy = p.y / scale - this.last.y;
+      this.pan(-dx / this.zoom, -dy / this.zoom);
+      this.last.x = p.x / scale;
+      this.last.y = p.y / scale;
     });
   }
 }
