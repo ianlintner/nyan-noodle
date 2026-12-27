@@ -2,76 +2,70 @@
 import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
 import { FRAMES } from '../manifest.mjs';
+import {
+  A1_BASE_PORTRAIT_IDS,
+  A1_BASE_INGREDIENT_IDS,
+  A1_BASE_STAMP_IDS,
+  A1_BASE_TOPPING_IDS,
+  A2_PORTRAIT_IDS,
+  A2_KEEPSAKE_IDS,
+  A2_BOWL_IDS,
+  A2_TOPPING_IDS,
+  A2_INGREDIENT_IDS,
+  A2_ICON_IDS,
+  A2_SLICE_IDS,
+  A2_STAMP_IDS,
+  buildA2Frames4,
+} from '../manifestA2.mjs';
 import { buildAllManifestFrames } from '../frames.mjs';
 import { loadPaletteV2 } from '../palette.mjs';
+import { outlineShare } from '../outline.mjs';
+import { PORTRAIT_A2_SPECS } from '../rig/portraitsA2.mjs';
+import { KEEPSAKE_IDS } from './keepsakes.mjs';
+import { BOWL_IDS, TOPPING_IDS, INGREDIENT_IDS } from './foodA2.mjs';
+import { ICON_IDS, SLICE_IDS, STAMP_IDS } from './uiA2.mjs';
 
 const sha = (rgba) => createHash('sha256').update(rgba).digest('hex');
 const frames = new Map(buildAllManifestFrames().map((f) => [f.key, f.image]));
 const palette = new Set(Object.values(loadPaletteV2()).map((hex) => hex.toLowerCase()));
 
-// §6.2 album roster plus the five sim CoatIds: 01+05+09+12+white = 26 pairs.
-const ALBUM_IDS = [
-  'tabby',
-  'calico',
-  'siamese',
-  'ginger',
-  'tuxedo',
-  'ragdoll',
-  'tortie',
-  'scottish_fold',
-  'grey',
-  'cow_cat',
-  'cream_bobtail',
-  'black',
-  'koi_calico',
-  'lucky_bobtail',
-  'blossom_munchkin',
-  'lofi_maine_coon',
-  'hearth_persian',
-  'lantern_lynx',
-  'sir_pounce',
-  'capt_saba',
-  'idol_mikan',
-  'mayor_whiskerton',
-  'kitsune_cat',
-  'master_kuro',
-  'white',
-  'sakura',
-];
-const INGREDIENTS = [
-  'noodles',
-  'broth_shoyu',
-  'broth_miso',
-  'broth_tonkotsu',
-  'broth_yuzu',
-  'chashu',
-  'egg',
-  'pork',
-  'fish',
-  'nori',
-  'scallion',
-  'chili',
-  'menma',
-  'corn',
-  'yuzu',
-  'butter',
-];
-const KEEPSAKES = [
-  'bell',
-  'flour_scoop',
-  'whistle',
-  'petal_jar',
-  'sketchbook',
-  'chopstick_rest',
-  'origami_lantern',
-  'tea_whisk',
-  'bookmark',
-  'coaster',
-  'omamori',
-  'yarn_ball',
-];
+// The only hand-authored expectations here are the roster contract itself:
+// every new id comes from the manifest tables, which the pixel builders import
+// too (and assert against at module load), so drift cannot hide behind a copy.
+const ALBUM_IDS = [...A1_BASE_PORTRAIT_IDS, ...A2_PORTRAIT_IDS].sort();
+const INGREDIENTS = [...A1_BASE_INGREDIENT_IDS, ...A2_INGREDIENT_IDS].sort();
+const KEEPSAKES = A2_KEEPSAKE_IDS;
+const ALL_TOPPINGS = [...A1_BASE_TOPPING_IDS, ...A2_TOPPING_IDS];
 
 describe('NN-A2.4 food and UI', () => {
+  it('keeps one id table shared by manifest, pixels and tests', () => {
+    expect(PORTRAIT_A2_SPECS.map((spec) => spec[0])).toEqual(A2_PORTRAIT_IDS);
+    expect(KEEPSAKE_IDS).toEqual(A2_KEEPSAKE_IDS);
+    expect(BOWL_IDS).toEqual(A2_BOWL_IDS);
+    expect(TOPPING_IDS).toEqual(A2_TOPPING_IDS);
+    expect(INGREDIENT_IDS).toEqual(A2_INGREDIENT_IDS);
+    expect(ICON_IDS).toEqual(A2_ICON_IDS);
+    expect(SLICE_IDS).toEqual(A2_SLICE_IDS);
+    expect(STAMP_IDS).toEqual(A2_STAMP_IDS);
+    // End-to-end: every manifest row built by A2.4 has a pixel builder, and
+    // no builder emits a frame the manifest does not declare.
+    const manifestKeys = buildA2Frames4()
+      .map((f) => f.key)
+      .sort();
+    const built = [
+      ...PORTRAIT_A2_SPECS.flatMap(([id]) => [`portrait/bubble_${id}`, `portrait/bust_${id}`]),
+      ...KEEPSAKE_IDS.map((id) => `icon/keepsake_${id}`),
+      ...BOWL_IDS.flatMap((id) => [`food/bowl_${id}_counter`, `food/bowl_${id}_table`]),
+      ...TOPPING_IDS.map((id) => `food/top_${id}`),
+      ...INGREDIENT_IDS.map((id) => `icon/ing_${id}`),
+      ...ICON_IDS.map((id) => `icon/${id}`),
+      ...SLICE_IDS.map((id) => `ui/${id}`),
+      ...STAMP_IDS.map((id) => `ui/stamp_${id}`),
+    ].sort();
+    expect(built).toEqual(manifestKeys);
+    expect(built).toHaveLength(90);
+  });
+
   it('maps all 24 Album cats and 5 sim coats to 26 distinct bubble/bust pairs', () => {
     expect(ALBUM_IDS).toHaveLength(26);
     for (const id of ALBUM_IDS) {
@@ -95,13 +89,16 @@ describe('NN-A2.4 food and UI', () => {
     const bustHashes = ALBUM_IDS.map((id) => sha(frames.get(`portrait/bust_${id}`).rgba));
     expect(new Set(bubbleHashes).size).toBe(26);
     expect(new Set(bustHashes).size).toBe(26);
-    // The declared roster is exactly the manifest's portrait keys.
-    const keys = FRAMES.filter((f) => f.key.startsWith('portrait/')).map((f) => f.key);
-    expect(keys).toHaveLength(52);
-    for (const id of ALBUM_IDS) {
-      expect(keys).toContain(`portrait/bubble_${id}`);
-      expect(keys).toContain(`portrait/bust_${id}`);
-    }
+    // The built roster is exactly the ids declared by the manifest tables.
+    const expected = ALBUM_IDS.flatMap((id) => [
+      `portrait/bubble_${id}`,
+      `portrait/bust_${id}`,
+    ]).sort();
+    expect(
+      FRAMES.filter((f) => f.key.startsWith('portrait/'))
+        .map((f) => f.key)
+        .sort(),
+    ).toEqual(expected);
   });
 
   it('covers all 14 stylebook ingredients plus frozen chashu and nori', () => {
@@ -124,20 +121,9 @@ describe('NN-A2.4 food and UI', () => {
     }
   });
 
-  it('adds 9 topping overlays, 4 new bowls, 14 icons, 2 slices and 3 stamps', () => {
-    for (const id of [
-      'chashu',
-      'egg',
-      'nori',
-      'scallion',
-      'menma',
-      'corn',
-      'chili',
-      'yuzu',
-      'naruto',
-    ])
-      expect(frames.get(`food/top_${id}`)).toBeDefined();
-    for (const id of ['yuzu_shio', 'spicy']) {
+  it('declares every topping, bowl, icon, slice and stamp from the shared tables', () => {
+    for (const id of ALL_TOPPINGS) expect(frames.get(`food/top_${id}`)).toBeDefined();
+    for (const id of A2_BOWL_IDS) {
       expect(frames.get(`food/bowl_${id}_counter`)).toBeDefined();
       expect(frames.get(`food/bowl_${id}_table`)).toBeDefined();
     }
@@ -148,21 +134,39 @@ describe('NN-A2.4 food and UI', () => {
         (f) => f.key.startsWith('icon/') && !f.key.includes('ing_') && !f.key.includes('keepsake_'),
       ),
     ).toHaveLength(33);
-    expect(FRAMES.filter((f) => f.key === 'ui/btn_wood' || f.key === 'ui/slot_dish')).toHaveLength(
-      2,
-    );
+    expect(
+      FRAMES.filter(
+        (f) =>
+          A2_SLICE_IDS.includes(f.key.slice('ui/'.length)) &&
+          f.key.startsWith('ui/') &&
+          !f.key.includes('stamp_'),
+      ),
+    ).toHaveLength(2);
     expect(
       FRAMES.filter((f) => f.key.startsWith('ui/stamp_'))
-        .map((f) => f.key)
+        .map((f) => f.key.slice('ui/stamp_'.length))
         .sort(),
-    ).toEqual([
-      'ui/stamp_festival',
-      'ui/stamp_five_star',
-      'ui/stamp_goal_met',
-      'ui/stamp_new_regular',
-      'ui/stamp_purrfect',
-      'ui/stamp_sold_out',
-    ]);
+    ).toEqual([...A1_BASE_STAMP_IDS, ...A2_STAMP_IDS].sort());
+  });
+
+  it('gives every new outlined frame a 1px ink perimeter', () => {
+    const outlined = [
+      ...ALBUM_IDS.flatMap((id) => [`portrait/bubble_${id}`, `portrait/bust_${id}`]),
+      ...KEEPSAKES.map((id) => `icon/keepsake_${id}`),
+      ...INGREDIENTS.map((id) => `icon/ing_${id}`),
+      ...ALL_TOPPINGS.map((id) => `food/top_${id}`),
+      ...A2_BOWL_IDS.flatMap((id) => [`food/bowl_${id}_counter`, `food/bowl_${id}_table`]),
+      ...A2_ICON_IDS.map((id) => `icon/${id}`),
+    ];
+    for (const key of outlined) {
+      const image = frames.get(key);
+      expect(image, key).toBeDefined();
+      // inkPerimeter/rim recolour every opaque perimeter pixel to ink.
+      expect(outlineShare(image), key).toBe(1);
+    }
+    const defs = new Map(FRAMES.map((f) => [f.key, f]));
+    for (const key of outlined)
+      expect(['portrait', 'food', 'icon']).toContain(defs.get(key).category);
   });
 
   it('uses only PALETTE_V2 pixels in every new frame', () => {
@@ -170,30 +174,11 @@ describe('NN-A2.4 food and UI', () => {
       ...ALBUM_IDS.flatMap((id) => [`portrait/bubble_${id}`, `portrait/bust_${id}`]),
       ...KEEPSAKES.map((id) => `icon/keepsake_${id}`),
       ...INGREDIENTS.map((id) => `icon/ing_${id}`),
-      ...['chili', 'yuzu', 'naruto'].map((id) => `food/top_${id}`),
-      ...['yuzu_shio', 'spicy'].flatMap((id) => [
-        `food/bowl_${id}_counter`,
-        `food/bowl_${id}_table`,
-      ]),
-      'ui/btn_wood',
-      'ui/slot_dish',
-      ...['new_regular', 'five_star', 'festival'].map((id) => `ui/stamp_${id}`),
-      ...[
-        'hammer',
-        'padlock',
-        'gift_box',
-        'rain',
-        'sakura_wind',
-        'lantern_fest',
-        'trait_easygoing',
-        'trait_picky',
-        'trait_impatient',
-        'trait_generous',
-        'trait_nightowl',
-        'trait_spicelover',
-        'pip_on',
-        'pip_off',
-      ].map((id) => `icon/${id}`),
+      ...A2_TOPPING_IDS.map((id) => `food/top_${id}`),
+      ...A2_BOWL_IDS.flatMap((id) => [`food/bowl_${id}_counter`, `food/bowl_${id}_table`]),
+      ...A2_SLICE_IDS.map((id) => `ui/${id}`),
+      ...A2_STAMP_IDS.map((id) => `ui/stamp_${id}`),
+      ...A2_ICON_IDS.map((id) => `icon/${id}`),
     ]);
     let checked = 0;
     const bad = [];

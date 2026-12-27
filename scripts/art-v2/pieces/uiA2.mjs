@@ -1,6 +1,7 @@
 // NN-A2.4: 14 remaining UI icons, 2 nine-slices and 3 wax stamps.
 // Trait badges use distinct silhouettes (not just hue) for colourblind safety.
 import { CanvasV2 } from '../canvas.mjs';
+import { A2_ICON_IDS, A2_SLICE_IDS, A2_STAMP_IDS } from '../manifestA2.mjs';
 
 const PLATE = (c) => {
   c.rect(0, 0, 24, 24, 'ink');
@@ -225,6 +226,17 @@ function stamp([key, edge, face, text]) {
   c.set(9, 16, 'glowPale');
   return { key, image: c.toImage() };
 }
+
+export const ICON_IDS = Object.keys(FACES);
+export const SLICE_IDS = SLICES.map(([key]) => key.slice('ui/'.length));
+export const STAMP_IDS = STAMPS.map(([key]) => key.slice('ui/stamp_'.length));
+const sameIds = (a, b) => a.length === b.length && a.every((id, i) => id === b[i]);
+if (
+  !sameIds(ICON_IDS, A2_ICON_IDS) ||
+  !sameIds(SLICE_IDS, A2_SLICE_IDS) ||
+  !sameIds(STAMP_IDS, A2_STAMP_IDS)
+)
+  throw new Error('uiA2 id tables must match the manifest id tables in order');
 
 export function uiA2Frames() {
   return [

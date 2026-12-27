@@ -1,6 +1,7 @@
 // NN-A2.4: 12 counter-shelf keepsakes. Each is a tiny 16x16 trophy with its
 // own silhouette and palette, mapped 1:1 to the ♥4 regulars in 01-game-design.
 import { CanvasV2 } from '../canvas.mjs';
+import { A2_KEEPSAKE_IDS } from '../manifestA2.mjs';
 
 function rim(c) {
   const solid = (x, y) => x >= 0 && y >= 0 && x < c.w && y < c.h && c.at(x, y)[3] !== 0;
@@ -122,6 +123,13 @@ const MAKERS = {
     c.set(10, 11, 'brothGold');
   },
 };
+
+export const KEEPSAKE_IDS = Object.keys(MAKERS);
+if (
+  KEEPSAKE_IDS.length !== A2_KEEPSAKE_IDS.length ||
+  KEEPSAKE_IDS.some((id, i) => id !== A2_KEEPSAKE_IDS[i])
+)
+  throw new Error('KEEPSAKE_IDS must match A2_KEEPSAKE_IDS in order');
 
 export function keepsakeFrames() {
   return Object.entries(MAKERS).map(([id, paint]) => {

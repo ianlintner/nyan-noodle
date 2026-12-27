@@ -2,6 +2,7 @@
 // sizes so every Album cat + sim coat has a distinct, collectible identity.
 // All pixels use PALETTE_V2 tokens and a crisp 1px ink perimeter.
 import { CanvasV2 } from '../canvas.mjs';
+import { A2_PORTRAIT_IDS } from '../manifestA2.mjs';
 
 // Props/markings can extend past the head silhouette. Recolour every opaque
 // perimeter pixel to ink after composition so the outlined categories satisfy
@@ -273,6 +274,13 @@ function bust(id) {
   propAt(c, prop, 24, 13, 2);
   return inkPerimeter(c);
 }
+
+// Fail fast if the pixel table and manifest table drift apart.
+if (
+  PORTRAIT_A2_SPECS.length !== A2_PORTRAIT_IDS.length ||
+  PORTRAIT_A2_SPECS.some((spec, i) => spec[0] !== A2_PORTRAIT_IDS[i])
+)
+  throw new Error('PORTRAIT_A2_SPECS ids must match A2_PORTRAIT_IDS in order');
 
 export function portraitA2Frames() {
   const out = [];

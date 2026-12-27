@@ -93,87 +93,78 @@ export function buildA2Frames(anims = {}) {
 const flat = (key, w, h) => ({ key, w, h, pivot: null });
 
 /**
+ * NN-A2.4 id tables are the single source of truth: both the manifest rows
+ * and the pixel builders import them, so a rename can never desynchronise
+ * the manifest from the ink. Kept fs-free so jsdom tests can import safely.
+ */
+// prettier-ignore
+export const A2_PORTRAIT_IDS = [
+  'calico', 'siamese', 'ginger', 'tuxedo', 'ragdoll', 'tortie',
+  'scottish_fold', 'cow_cat', 'cream_bobtail', 'sakura', 'koi_calico',
+  'lucky_bobtail', 'blossom_munchkin', 'lofi_maine_coon', 'hearth_persian',
+  'lantern_lynx', 'sir_pounce', 'capt_saba', 'idol_mikan',
+  'mayor_whiskerton', 'kitsune_cat', 'master_kuro',
+];
+// Four inherited A1.1 bubble/bust pairs complete the 26-pair roster.
+// prettier-ignore
+export const A1_BASE_PORTRAIT_IDS = ['tabby', 'grey', 'black', 'white'];
+// prettier-ignore
+export const A2_KEEPSAKE_IDS = [
+  'bell', 'flour_scoop', 'whistle', 'petal_jar', 'sketchbook', 'chopstick_rest',
+  'origami_lantern', 'tea_whisk', 'bookmark', 'coaster', 'omamori', 'yarn_ball',
+];
+// prettier-ignore
+export const A2_BOWL_IDS = ['yuzu_shio', 'spicy'];
+// prettier-ignore
+export const A2_TOPPING_IDS = ['chili', 'yuzu', 'naruto'];
+// prettier-ignore
+export const A1_BASE_TOPPING_IDS = ['chashu', 'egg', 'nori', 'scallion', 'menma', 'corn'];
+// prettier-ignore
+export const A2_INGREDIENT_IDS = [
+  'broth_yuzu', 'pork', 'fish', 'chili', 'menma', 'corn', 'yuzu', 'butter',
+];
+// prettier-ignore
+export const A1_BASE_INGREDIENT_IDS = [
+  'noodles', 'broth_shoyu', 'broth_miso', 'broth_tonkotsu',
+  'chashu', 'egg', 'nori', 'scallion',
+];
+// prettier-ignore
+export const A2_ICON_IDS = [
+  'hammer', 'padlock', 'gift_box', 'rain', 'sakura_wind', 'lantern_fest',
+  'trait_easygoing', 'trait_picky', 'trait_impatient', 'trait_generous',
+  'trait_nightowl', 'trait_spicelover', 'pip_on', 'pip_off',
+];
+// prettier-ignore
+export const A2_SLICE_IDS = ['btn_wood', 'slot_dish'];
+// prettier-ignore
+export const A2_STAMP_IDS = ['new_regular', 'five_star', 'festival'];
+// prettier-ignore
+export const A1_BASE_STAMP_IDS = ['purrfect', 'sold_out', 'goal_met'];
+
+/**
  * NN-A2.4 appends strictly after the NN-A2.3 rows: 44 portraits, 12
  * keepsakes, 15 food/ingredients and 19 UI icons/nine-slices/stamps = 90.
  * Kept separate so the A2.1..A2.3 builders keep their exact contracts.
  */
 export function buildA2Frames4() {
   const out = [];
-  // Imported id tables stay here (no pixel-builder import): manifest.mjs is
-  // used from jsdom tests where node:fs must never be pulled in.
-  const PORTRAIT_IDS = [
-    'calico',
-    'siamese',
-    'ginger',
-    'tuxedo',
-    'ragdoll',
-    'tortie',
-    'scottish_fold',
-    'cow_cat',
-    'cream_bobtail',
-    'sakura',
-    'koi_calico',
-    'lucky_bobtail',
-    'blossom_munchkin',
-    'lofi_maine_coon',
-    'hearth_persian',
-    'lantern_lynx',
-    'sir_pounce',
-    'capt_saba',
-    'idol_mikan',
-    'mayor_whiskerton',
-    'kitsune_cat',
-    'master_kuro',
-  ];
-  for (const id of PORTRAIT_IDS) {
+  for (const id of A2_PORTRAIT_IDS) {
     out.push({ ...flat(`portrait/bubble_${id}`, 24, 24), category: 'portrait' });
     out.push({ ...flat(`portrait/bust_${id}`, 48, 48), category: 'portrait' });
   }
-  const KEEPSAKES = [
-    'bell',
-    'flour_scoop',
-    'whistle',
-    'petal_jar',
-    'sketchbook',
-    'chopstick_rest',
-    'origami_lantern',
-    'tea_whisk',
-    'bookmark',
-    'coaster',
-    'omamori',
-    'yarn_ball',
-  ];
-  for (const id of KEEPSAKES)
+  for (const id of A2_KEEPSAKE_IDS)
     out.push({ ...flat(`icon/keepsake_${id}`, 16, 16), category: 'icon' });
-  for (const id of ['yuzu_shio', 'spicy']) {
+  for (const id of A2_BOWL_IDS) {
     out.push({ ...flat(`food/bowl_${id}_counter`, 64, 64), category: 'food' });
     out.push({ ...flat(`food/bowl_${id}_table`, 24, 20), category: 'food' });
   }
-  for (const id of ['chili', 'yuzu', 'naruto'])
+  for (const id of A2_TOPPING_IDS)
     out.push({ ...flat(`food/top_${id}`, 48, 48), category: 'food' });
-  for (const id of ['broth_yuzu', 'pork', 'fish', 'chili', 'menma', 'corn', 'yuzu', 'butter'])
+  for (const id of A2_INGREDIENT_IDS)
     out.push({ ...flat(`icon/ing_${id}`, 32, 32), category: 'icon' });
-  for (const id of [
-    'hammer',
-    'padlock',
-    'gift_box',
-    'rain',
-    'sakura_wind',
-    'lantern_fest',
-    'trait_easygoing',
-    'trait_picky',
-    'trait_impatient',
-    'trait_generous',
-    'trait_nightowl',
-    'trait_spicelover',
-    'pip_on',
-    'pip_off',
-  ])
-    out.push({ ...flat(`icon/${id}`, 24, 24), category: 'icon' });
-  for (const id of ['btn_wood', 'slot_dish'])
-    out.push({ ...flat(`ui/${id}`, 24, 24), category: 'ui' });
-  for (const id of ['new_regular', 'five_star', 'festival'])
-    out.push({ ...flat(`ui/stamp_${id}`, 72, 36), category: 'ui' });
+  for (const id of A2_ICON_IDS) out.push({ ...flat(`icon/${id}`, 24, 24), category: 'icon' });
+  for (const id of A2_SLICE_IDS) out.push({ ...flat(`ui/${id}`, 24, 24), category: 'ui' });
+  for (const id of A2_STAMP_IDS) out.push({ ...flat(`ui/stamp_${id}`, 72, 36), category: 'ui' });
   return out;
 }
 

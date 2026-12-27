@@ -1,6 +1,7 @@
 // NN-A2.4: remaining food frames — 2 counter bowls, 2 table bowls, 3 hero
 // toppings and the 8 ingredient icons missing from the frozen A1.3 set.
 import { CanvasV2 } from '../canvas.mjs';
+import { A2_BOWL_IDS, A2_TOPPING_IDS, A2_INGREDIENT_IDS } from '../manifestA2.mjs';
 
 function rim(c) {
   const solid = (x, y) => x >= 0 && y >= 0 && x < c.w && y < c.h && c.at(x, y)[3] !== 0;
@@ -222,18 +223,29 @@ function plate(c) {
   c.rect(5, 24, 22, 1, 'catGrey');
 }
 
+export const BOWL_IDS = Object.keys(BOWL);
+export const TOPPING_IDS = Object.keys(TOPPINGS);
+export const INGREDIENT_IDS = Object.keys(ING);
+const sameIds = (a, b) => a.length === b.length && a.every((id, i) => id === b[i]);
+if (
+  !sameIds(BOWL_IDS, A2_BOWL_IDS) ||
+  !sameIds(TOPPING_IDS, A2_TOPPING_IDS) ||
+  !sameIds(INGREDIENT_IDS, A2_INGREDIENT_IDS)
+)
+  throw new Error('foodA2 id tables must match the manifest id tables in order');
+
 export function foodA2Frames() {
   const out = [];
-  for (const id of ['yuzu_shio', 'spicy']) {
+  for (const id of BOWL_IDS) {
     out.push({ key: `food/bowl_${id}_counter`, image: counterBowl(id) });
     out.push({ key: `food/bowl_${id}_table`, image: tableBowl(id) });
   }
-  for (const id of Object.keys(TOPPINGS)) {
+  for (const id of TOPPING_IDS) {
     const c = new CanvasV2(48, 48);
     TOPPINGS[id](c);
     out.push({ key: `food/top_${id}`, image: rim(c).toImage() });
   }
-  for (const id of Object.keys(ING)) {
+  for (const id of INGREDIENT_IDS) {
     const c = new CanvasV2(32, 32);
     plate(c);
     ING[id](c);
