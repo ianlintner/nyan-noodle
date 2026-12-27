@@ -11,6 +11,7 @@ import {
   scoreToppings,
   settleBowl,
   tipForQuality,
+  weakestStep,
 } from './cooking';
 import type { CookMeasurements } from './cooking';
 
@@ -25,7 +26,7 @@ describe('scoreBroth', () => {
   it('rewards time in band and penalises raw/scorched', () => {
     expect(scoreBroth({ inBandFraction: 1.0, overheated: false }).fraction).toBe(1);
     expect(scoreBroth({ inBandFraction: 0.1, overheated: false }).fraction).toBe(0);
-    expect(scoreBroth({ inBandFraction: 0.1, overheated: false }).detail).toBe('raw');
+    expect(scoreBroth({ inBandFraction: 0.1, overheated: false }).detail).toBe('cold');
     expect(scoreBroth({ inBandFraction: 0.85, overheated: false }).detail).toBe('perfect');
     expect(scoreBroth({ inBandFraction: 0.7, overheated: false }).fraction).toBe(0.7);
   });
@@ -106,6 +107,64 @@ describe('scoreBowl', () => {
   it('clamps quality to [0, 100]', () => {
     expect(scoreBowl('shoyu', [], perfect()).quality).toBeLessThanOrEqual(100);
     expect(scoreBowl('shoyu', [], perfect()).quality).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('a ruined broth is felt', () => {
+  const goodRest = {
+    noodles: { requested: 'default' as const, stoppedAt: 0.62 },
+    toppings: { applied: ['nori', 'scallion'] },
+  };
+
+  it('a cold broth caps the bowl below the old carry-through score but still sells', () => {
+    const cold = scoreBowl('shoyu', [], {
+      ...goodRest,
+      broth: { inBandFraction: 0, overheated: false },
+    });
+    expect(cold.broth.detail).toBe('cold');
+    expect(cold.quality).toBeLessThan(60);
+    expect(cold.quality).toBeGreaterThanOrEqual(MIN_ACCEPT_QUALITY);
+    expect(weakestStep(cold).label).toBe('Broth: cold');
+  });
+
+  it('a scorched broth costs quality and tips less than a steady hold', () => {
+    const scorched = scoreBowl('shoyu', [], {
+      ...goodRest,
+      broth: { inBandFraction: 1, overheated: true },
+    });
+    const steady = scoreBowl('shoyu', [], perfect());
+    expect(scorched.broth.detail).toBe('scorched');
+    expect(scorched.quality).toBeLessThan(steady.quality);
+    expect(weakestStep(scorched).label).toBe('Broth: scorched');
+    expect(tipForQuality(scorched.quality, 10)).toBeLessThan(tipForQuality(steady.quality, 10));
+  });
+
+  it('a steady bowl keeps full quality and names the weakest step', () => {
+    const steady = scoreBowl('shoyu', [], perfect());
+    expect(steady.quality).toBe(100);
+    expect(weakestStep(steady).label).toBe('Broth: perfect');
+  });
+
+  it('a cold broth pays a smaller tip and still passes a first-time bowl', () => {
+    const base = 10;
+    const cold = settleBowl(
+      'shoyu',
+      [],
+      base,
+      {
+        ...goodRest,
+        broth: { inBandFraction: 0, overheated: false },
+      },
+      0,
+      2,
+      10,
+    );
+    const steady = settleBowl('shoyu', [], base, perfect(), 0, 2, 10);
+    expect(cold.failed).toBe(false);
+    expect(cold.quality).toBeGreaterThanOrEqual(MIN_ACCEPT_QUALITY);
+    expect(cold.tip).toBeGreaterThan(0);
+    expect(cold.tip).toBeLessThan(steady.tip);
+    expect(cold.weakest.label).toBe('Broth: cold');
   });
 });
 

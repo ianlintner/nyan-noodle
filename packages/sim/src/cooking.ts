@@ -50,7 +50,7 @@ export interface CookMeasurements {
 export type StepScore<T> = { readonly fraction: number; readonly detail: T };
 
 /** Per-step quality (0..1) plus a machine-readable verdict for UI feedback. */
-export type BrothVerdict = 'raw' | 'lukewarm' | 'perfect' | 'scorched';
+export type BrothVerdict = 'cold' | 'lukewarm' | 'perfect' | 'scorched';
 export type NoodleVerdict = 'raw' | 'undercooked' | 'perfect' | 'overcooked';
 export type ToppingVerdict = 'missing' | 'wrong-order' | 'complete';
 
@@ -63,9 +63,18 @@ export interface CookScore {
 }
 
 /** Weights (must sum to 1) for each step's contribution to overall quality. */
-const BROTH_WEIGHT = 0.3;
-const NOODLE_WEIGHT = 0.45;
+const BROTH_WEIGHT = 0.35;
+const NOODLE_WEIGHT = 0.4;
 const TOPPING_WEIGHT = 0.25;
+
+/**
+ * A step this far below par ruins the bowl: the other two steps cannot carry
+ * it to a top-tier payout. The cap stays above MIN_ACCEPT_QUALITY so a
+ * first-time player who nails the other steps still sells the bowl.
+ */
+const RUINED_STEP_FRACTION = 0.5;
+const COLD_BROTH_QUALITY_CAP = 55;
+const RUINED_STEP_QUALITY_CAP = 78;
 
 /** Noodle window sweet-spot centres by requested doneness (0..1 on the timer). */
 const NOODLE_TARGETS: Readonly<Record<NoodleResult['requested'], number>> = {
@@ -80,14 +89,13 @@ export function scoreBroth(result: BrothResult): StepScore<BrothVerdict> {
   const base = f < 0.25 ? 0 : f < 0.55 ? 0.4 : f < 0.8 ? 0.7 : f < 0.95 ? 0.9 : 1;
   // Overheating scorches the broth: it caps the score below a flawless hold.
   const fraction = result.overheated ? Math.min(base, 0.6) : base;
-  const verdict: BrothVerdict =
-    result.overheated && base > 0.6
-      ? 'scorched'
-      : f < 0.4
-        ? 'raw'
-        : f < 0.8
-          ? 'lukewarm'
-          : 'perfect';
+  const verdict: BrothVerdict = result.overheated
+    ? 'scorched'
+    : f < 0.25
+      ? 'cold'
+      : f < 0.8
+        ? 'lukewarm'
+        : 'perfect';
   return { fraction, detail: verdict };
 }
 
@@ -138,6 +146,48 @@ export function scoreToppings(
   return { fraction, detail: verdict };
 }
 
+type AnyVerdict = BrothVerdict | NoodleVerdict | ToppingVerdict;
+
+/** Human-readable verdict for the weakest step, used on the result line. */
+const VERDICT_LABEL: Record<AnyVerdict, string> = {
+  cold: 'cold',
+  lukewarm: 'lukewarm',
+  perfect: 'perfect',
+  scorched: 'scorched',
+  raw: 'raw',
+  undercooked: 'undercooked',
+  overcooked: 'overcooked',
+  missing: 'missing',
+  'wrong-order': 'wrong order',
+  complete: 'complete',
+};
+
+/** The step that held this bowl back, with a label for the result line. */
+export interface WeakestStep {
+  readonly step: CookStepId;
+  readonly fraction: number;
+  readonly label: string;
+}
+
+/** Pick the lowest-scoring step; ties go to the step earlier in the kitchen. */
+export function weakestStep(score: CookScore): WeakestStep {
+  const candidates: readonly (readonly [CookStepId, StepScore<AnyVerdict>])[] = [
+    ['broth', score.broth],
+    ['noodles', score.noodles],
+    ['toppings', score.toppings],
+  ];
+  let weakest = candidates[0]!;
+  for (const candidate of candidates) {
+    if (candidate[1].fraction < weakest[1].fraction) weakest = candidate;
+  }
+  const stepName = weakest[0].charAt(0).toUpperCase() + weakest[0].slice(1);
+  return {
+    step: weakest[0],
+    fraction: weakest[1].fraction,
+    label: `${stepName}: ${VERDICT_LABEL[weakest[1].detail] ?? weakest[1].detail}`,
+  };
+}
+
 /** Combine all steps into an overall 0..100 quality and per-step verdicts. */
 export function scoreBowl(
   recipeId: RecipeId,
@@ -153,7 +203,17 @@ export function scoreBowl(
         noodles.fraction * NOODLE_WEIGHT +
         toppings.fraction * TOPPING_WEIGHT),
   );
-  return { quality: clampInt(quality, 0, 100), broth, noodles, toppings };
+  const capped = clampInt(quality, 0, 100);
+  // A ruined step is felt even when the other two were played perfectly.
+  const weakest = weakestStep({ quality: capped, broth, noodles, toppings });
+  let final = capped;
+  if (weakest.fraction < RUINED_STEP_FRACTION) {
+    final = Math.min(
+      final,
+      weakest.step === 'broth' ? COLD_BROTH_QUALITY_CAP : RUINED_STEP_QUALITY_CAP,
+    );
+  }
+  return { quality: clampInt(final, 0, 100), broth, noodles, toppings };
 }
 
 /** Minimum quality for the bowl to be accepted at all (below = failed order). */
@@ -210,6 +270,8 @@ export interface BowlPayout {
   readonly bonusCoins: number;
   readonly reputationDelta: number;
   readonly failed: boolean;
+  /** Weakest step of the bowl, named for the result line (e.g. "Broth: cold"). */
+  readonly weakest: WeakestStep;
 }
 
 export function settleBowl(
@@ -238,6 +300,7 @@ export function settleBowl(
     bonusCoins,
     reputationDelta: failed ? 0 : reputationDeltaForQuality(score.quality),
     failed,
+    weakest: weakestStep(score),
   };
 }
 
