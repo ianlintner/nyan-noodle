@@ -8,11 +8,11 @@ import { hexToNumber } from '../../theme/palette';
 import type { Rect, ViewportModel } from '../boot/viewport';
 import { layout, type SlotId } from './layout/table';
 export { worldToStageUi } from './worldTargets';
-import { planWorldTargets, type WorldCamera } from './worldTargets';
-import type { RoomAnchors } from '../world/roomStage';
+import { CAT_TARGET, planWorldTargets, type WorldCamera, type WorldZone } from './worldTargets';
+import type { RoomAnchors } from '../world/roomAnchors';
 import { registerTarget, setTargetBounds, setTargetVisible } from './hit';
 import { preloadV2Assets } from '../boot/preload';
-import { createToast } from './kit/toast';
+import { TOAST_H, TOAST_W, createToast } from './kit/toast';
 import { getTier, live, type ShopTierId } from '@nyan-noodle/sim';
 import type { LiveBridge } from '../meta/liveBridge';
 import { V2_UI_ATLAS_KEY } from '../boot/preload';
@@ -23,7 +23,7 @@ import { createHudOverlay, type HudOverlayHandle } from './HudOverlay';
 import { createCounterDock, type CounterDockHandle } from './CounterDock';
 import type { CounterLayoutOpts } from './counterLayout';
 import { createTitleOverlay, type TitleOverlayHandle } from './TitleOverlay';
-import { createMorningTray, type MorningTrayHandle } from './MorningTray';
+import { createMorningTray, morningSlots, type MorningTrayHandle } from './MorningTray';
 import { createCoasterModal, type CoasterModalHandle } from './CoasterModal';
 import { createSettingsModal, type SettingsModalHandle } from './SettingsModal';
 import { createFtueGuide, type FtueGuideHandle } from './FtueGuide';
@@ -45,10 +45,8 @@ export class UiScene extends Phaser.Scene {
   private liveAudio?: LiveAudioHandle;
   private unsubscribe?: () => void;
   private lastPhase = '';
-  /** An in-service import aborts to morning but must not dismiss the open sheet. */
-  private keepSettingsOnNextPhase = false;
-  /** An in-service import is resumed only after the settings sheet closes. */
-  private resumeServiceAfterSheetClose = false;
+  /** A bigger shop to welcome the player to, once no sheet covers the screen. */
+  private newShop?: ShopTierId;
   private tierToast?: ReturnType<typeof createToast>;
   private toastUntil = 0;
 
@@ -95,10 +93,6 @@ export class UiScene extends Phaser.Scene {
     this.unsubscribe = bridge.subscribe((notice) => {
       if (notice.kind === 'phase') {
         this.liveAudio?.setMusicMode(musicModeForPhase(notice.phase));
-        if (notice.reason === 'import-abort' && this.settings?.open) {
-          this.keepSettingsOnNextPhase = true;
-          this.resumeServiceAfterSheetClose = true;
-        }
       } else if (notice.kind === 'events') {
         for (const event of notice.events) this.liveAudio?.play(event);
         this.ftue?.onEvents(notice.events, notice.userPets);
@@ -106,8 +100,8 @@ export class UiScene extends Phaser.Scene {
         this.title?.setContinue(!!notice.savedAt);
       } else if (notice.kind === 'settings') {
         if (bridge.getState().save.ftueDone) this.ftue?.destroy();
-      } else if (notice.kind === 'shop' && notice.tierUpgraded && this.vp) {
-        this.showTierToast(this.vp, notice.tierId);
+      } else if (notice.kind === 'shop') {
+        this.newShop = notice.tierUpgraded ? notice.tierId : undefined;
       }
     });
     this.title.setContinue(this.hasContinue(bridge));
@@ -167,15 +161,23 @@ export class UiScene extends Phaser.Scene {
     this.counter?.destroy();
   }
 
+  /** Below the morning cards, which fill the top of the screen on a phone. */
+  private toastAt(vp: ViewportModel): { x: number; y: number } {
+    const { hudTop } = layout(vp);
+    const below = Math.max(hudTop.y + hudTop.h, ...morningSlots(vp).map((s) => s.y + s.h)) + 8;
+    const lowest = vp.uiH - vp.uiSafe.bottom - TOAST_H - 8;
+    return {
+      x: Math.round(hudTop.x + (hudTop.w - TOAST_W) / 2),
+      y: Math.max(0, Math.min(below, lowest)),
+    };
+  }
+
   /** Non-interactive UI-space banner, auto-dismissed after 2.5 seconds. */
   private showTierToast(vp: ViewportModel, tierId: ShopTierId): void {
     this.tierToast?.destroy();
-    const x = (vp.stage.x + vp.stage.w / 2) / vp.uiZoom - 100;
-    const y = (vp.stage.y + 48) / vp.uiZoom;
     this.tierToast = createToast(this, {
       id: 'tier.celebration',
-      x,
-      y,
+      ...this.toastAt(vp),
       body: `Welcome to ${getTier(tierId).name}!`,
     });
     this.toastUntil = this.time.now + 2500;
@@ -185,15 +187,15 @@ export class UiScene extends Phaser.Scene {
   private createWorldTargets(count: number): void {
     while (this.catZones.length < count) {
       const seat = this.catZones.length;
-      const zone = this.add.zone(0, 0, 30, 30).setOrigin(0, 0);
+      const zone = this.add.zone(0, 0, CAT_TARGET, CAT_TARGET).setOrigin(0, 0);
       zone.setInteractive({ useHandCursor: true });
       const id = `world.cat.${seat}`;
       registerTarget(this, zone, {
         id,
         group: 'world',
         zone: 'world',
-        uiW: 30,
-        uiH: 30,
+        uiW: CAT_TARGET,
+        uiH: CAT_TARGET,
         words: 1,
       });
       zone.on('pointerdown', () => this.onCatTap(seat));
@@ -237,6 +239,10 @@ export class UiScene extends Phaser.Scene {
       this.tierToast = undefined;
     }
     this.syncUi();
+    if (this.newShop && this.vp && !this.settings?.open) {
+      this.showTierToast(this.vp, this.newShop);
+      this.newShop = undefined;
+    }
     this.syncWorldTargets();
   }
 
@@ -246,14 +252,6 @@ export class UiScene extends Phaser.Scene {
     const bridge = this.bridge;
     if (!vp || !bridge) return;
     const state = bridge.getState();
-    if (
-      this.resumeServiceAfterSheetClose &&
-      state.phase === 'morning' &&
-      this.settings?.open === false
-    ) {
-      this.resumeServiceAfterSheetClose = false;
-      bridge.resumeAbortedDay();
-    }
     const phase = state.phase;
     const service = phase === 'service' && !!state.day && !bridge.paused;
     const day = state.day;
@@ -263,8 +261,7 @@ export class UiScene extends Phaser.Scene {
       this.title?.setVisible(phase === 'title');
       this.morning?.setVisible(phase === 'morning');
       this.coaster?.setVisible(phase === 'closing');
-      if (phase !== 'service' && !this.keepSettingsOnNextPhase) this.settings?.setVisible(false);
-      this.keepSettingsOnNextPhase = false;
+      if (phase !== 'service') this.settings?.setVisible(false);
       if (phase === 'morning' || phase === 'closing') {
         this.morning?.sync(vp, state.save.state.seed, state.save.state.clock.day);
         this.coaster?.sync(vp, state.lastReport, day?.tally.perfects ?? 0);
@@ -300,6 +297,8 @@ export class UiScene extends Phaser.Scene {
     this.title?.sync(vp);
     const save = this.bridge?.getState().save.state;
     this.morning?.sync(vp, save?.seed ?? 0, save?.clock.day ?? 1);
+    const toast = this.toastAt(vp);
+    this.tierToast?.setPosition(toast.x, toast.y);
     this.coaster?.sync(vp, this.bridge?.getState().lastReport ?? null, 0);
     this.settings?.sync(vp);
     this.counter?.onViewportChange({ ...r.counterDock });
@@ -324,39 +323,33 @@ export class UiScene extends Phaser.Scene {
       (
         this.scene.get('world') as Phaser.Scene & { getRoomAnchors?: () => RoomAnchors }
       ).getRoomAnchors?.();
-    const plan =
+    const plan: readonly WorldZone[] =
       service && cam && anchors
         ? planWorldTargets({
             state,
             cam,
             vp,
             anchors,
-            seatCount: count,
             focusedCatId: day?.counter.focusCatId ?? undefined,
-          })
-        : { zones: [], seatRects: Array<Rect | null>(count).fill(null) };
+          }).zones
+        : [];
+    // The plan is complete: a seat that is not in it has no hit box and no bubble.
+    const zoneAt = new Map(plan.map((z) => [z.seat, z]));
     for (let seat = 0; seat < count; seat++) {
       const id = `world.cat.${seat}`;
-      const rect = plan.seatRects[seat] ?? null;
+      const target = zoneAt.get(seat);
+      const cat = target && day?.cats.find((c) => c.id === target.catId);
       const zone = this.catZones[seat]!;
-      if (rect) {
-        zone.setPosition(rect.x, rect.y).setActive(true).setVisible(true);
-        setTargetBounds(id, rect);
-        setTargetVisible(id, true);
-        const catId = day!.seats[seat];
-        const cat =
-          catId !== null && catId !== undefined ? day!.cats.find((c) => c.id === catId) : undefined;
-        // One projection only: the existing OrderBubble.sync expects UI px.
-        this.bubbles[seat]!.sync(
-          { x: rect.x + 15, y: rect.y + 15 },
-          cat ? orderText(cat, live.YAWN_WAIT_TICKS) : 'SHO',
-          true,
-        );
-      } else {
-        zone.setActive(false).setVisible(false);
-        setTargetVisible(id, false);
+      zone.setActive(!!cat).setVisible(!!cat);
+      setTargetVisible(id, !!cat);
+      if (!target || !cat) {
         this.bubbles[seat]!.sync(null, 'SHO', false);
+        continue;
       }
+      zone.setPosition(target.rect.x, target.rect.y);
+      setTargetBounds(id, target.rect);
+      // One projection only: the plan is already in UI px, as OrderBubble expects.
+      this.bubbles[seat]!.sync(target.bubbleFrom, orderText(cat, live.YAWN_WAIT_TICKS), true);
     }
   }
 }

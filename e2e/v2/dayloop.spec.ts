@@ -124,19 +124,18 @@ async function shot(page: Page, name: string): Promise<void> {
     .screenshot({ path: path.join(SHOTS, name) });
 }
 
+const visibleSettings = (page: Page): Promise<number> =>
+  page.evaluate(
+    () =>
+      (window as unknown as Hooks)
+        .__nyanUi!.snapshot()
+        .targets.filter((t) => t.id.startsWith('settings.') && t.visible !== false).length,
+  );
+
 async function settingsProof(page: Page): Promise<void> {
   const before = await state(page);
   await tap(page, 'hud.gear');
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () =>
-          (window as unknown as Hooks)
-            .__nyanUi!.snapshot()
-            .targets.filter((t) => t.id.startsWith('settings.') && t.visible !== false).length,
-      ),
-    )
-    .toBeGreaterThanOrEqual(10);
+  await expect.poll(() => visibleSettings(page)).toBeGreaterThanOrEqual(10);
   await tap(page, 'settings.pace');
   await tap(page, 'settings.serve');
   await tap(page, 'settings.mute');
@@ -154,8 +153,29 @@ async function settingsProof(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Apply' }).click();
   await expect(area).toHaveCount(0);
   expect((await state(page)).ftueDone).toBe(true);
-  // The sheet remains open after Apply; its own close control must unpause.
+  // An import during service ends that day: the sheet is gone and the morning
+  // cards are up, so the player starts the imported save's day (NN-G4.1).
+  await waitPhase(page, 'morning');
+  await expect.poll(() => visibleSettings(page)).toBe(0);
+  await tap(page, 'morning.card.0');
+  await waitPhase(page, 'service');
+  await page.waitForFunction(
+    () => (window as unknown as Hooks).__nyanV2!.bridgeState!().tick >= 3,
+    undefined,
+    { timeout: 30_000 },
+  );
+  // An open sheet pauses the day; its own close control must unpause.
+  await tap(page, 'hud.gear');
+  await expect.poll(() => visibleSettings(page)).toBeGreaterThanOrEqual(10);
+  const paused = (await state(page)).tick;
+  await page.waitForTimeout(500);
+  expect((await state(page)).tick).toBe(paused);
   await tap(page, 'settings.close');
+  await page.waitForFunction(
+    (tick) => (window as unknown as Hooks).__nyanV2!.bridgeState!().tick > tick,
+    paused,
+    { timeout: 30_000 },
+  );
   const after = await state(page);
   expect(after.pace).not.toBe(before.pace);
   expect(after.manualServe).not.toBe(before.manualServe);
@@ -215,6 +235,16 @@ test.describe('v2 three-day loop', () => {
           if (day === 1) await settingsProof(page);
           await sweepTo(page, 1000); // Gate 1 soak: cross the rush boundary.
           await closeDay(page);
+          // The phase flips before the next UI frame draws the report.
+          await expect
+            .poll(() =>
+              page.evaluate(() =>
+                (window as unknown as Hooks)
+                  .__nyanUi!.snapshot()
+                  .texts.some((t) => t.id === 'closing.customersServed'),
+              ),
+            )
+            .toBe(true);
           const report = await page.evaluate(() => {
             const texts = (window as unknown as Hooks).__nyanUi!.snapshot().texts;
             return Object.fromEntries(

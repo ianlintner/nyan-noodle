@@ -1,5 +1,6 @@
 /** G3.2 live sim bridge: accumulator, command queue, phase and notices. No Phaser import. */
 import {
+  SHOP_TIERS,
   createSimState,
   live,
   stockCap,
@@ -36,8 +37,6 @@ export type BridgeNotice =
       readonly kind: 'phase';
       readonly phase: LiveBridgePhase;
       readonly day: LiveDay | null;
-      /** Set when an in-service save import aborted the day; lets UI keep its sheet open. */
-      readonly reason?: 'import-abort';
     }
   | {
       readonly kind: 'events';
@@ -47,6 +46,7 @@ export type BridgeNotice =
   | { readonly kind: 'save'; readonly savedAt: string | null; readonly warning: string | null }
   | { readonly kind: 'settings'; readonly pace: '1x' | '1.5x'; readonly manualServe: boolean }
   | {
+      /** The shop is a different one from now on; `tierUpgraded` means a bigger one. */
       readonly kind: 'shop';
       readonly tierId: ShopTierId;
       readonly tierUpgraded: boolean;
@@ -112,8 +112,6 @@ export class LiveBridge {
   private firstRewardAtMsLocal: number | null = null;
   private _paused = false;
   private paceOverride: '1x' | '1.5x' | undefined; // runtime-only URL override
-  private pausedBeforeImport = false;
-  private pendingResumeChoice: MorningChoice | null = null;
   private readonly previewMode: boolean;
   constructor(
     private readonly flags: V2Flags = { v2: false } as V2Flags,
@@ -203,13 +201,17 @@ export class LiveBridge {
     this.state.lastReport = save.state.lastReport;
     if (warning) this.emit({ kind: 'save', savedAt: save.savedAt, warning });
   }
+  /**
+   * Import a save. An import during service ends that day unsettled and lands on
+   * the morning screen of the imported shop, unpaused: the old day can never be
+   * settled over the new save, and the player picks the next special as usual.
+   */
   replaceSave(save: SaveV2File): void {
     const checked = validateSaveV2(save);
-    // Import mid-service: abort that day so closing can never overwrite the
-    // imported tier. The UI/world see the new venue immediately via notices.
+    const from = this.state.save.state.tierId;
     const aborted = this.state.phase === 'service';
-    const abortedChoice = this.state.choice;
-    this.pausedBeforeImport = this._paused;
+    this.state.save = checked;
+    this.state.lastReport = checked.state.lastReport;
     if (aborted) {
       this.state.day = null;
       this.state.preDayState = checked.state;
@@ -218,34 +220,12 @@ export class LiveBridge {
       this.queuedCmds = [];
       this.accMs = 0;
       this.state.phase = 'morning';
-      // The abort itself does not change pause: an open Settings sheet keeps
-      // the bridge paused until the player closes it.
-      this._paused = this.pausedBeforeImport;
-      this.pendingResumeChoice = abortedChoice;
-    } else this.pendingResumeChoice = null;
-    this.applySave(checked, this.store?.lastWarning ?? null);
-    if (aborted) this.state.lastReport = checked.state.lastReport;
+      this._paused = false;
+    }
     void this.persist();
     this.emit({ kind: 'save', savedAt: checked.savedAt, warning: this.store?.lastWarning ?? null });
-    if (aborted)
-      this.emit({
-        kind: 'phase',
-        phase: 'morning',
-        day: null,
-        reason: 'import-abort',
-      });
-  }
-  /**
-   * Re-enter service on the imported tier after an in-service import abort.
-   * Returns false when no abort is pending (e.g. the player chose to stay on
-   * the morning screen); the choice is owned by the bridge, not by the UI.
-   */
-  resumeAbortedDay(): boolean {
-    if (this.state.phase !== 'morning' || !this.pendingResumeChoice) return false;
-    const choice = this.pendingResumeChoice;
-    this.pendingResumeChoice = null;
-    this.startDay(choice);
-    return true;
+    if (aborted) this.emit({ kind: 'phase', phase: 'morning', day: null });
+    this.announceShop(from);
   }
   updateSettings(
     patch: Partial<Pick<SaveV2File, 'pace' | 'manualServe' | 'ftueDone'>>,
@@ -346,6 +326,7 @@ export class LiveBridge {
         }),
     );
     this.emit({ kind: 'phase', phase: 'closing', day });
+    this.announceShop(preDayState.tierId);
   }
   advance(deltaMs: number): void {
     const { phase, day } = this.state;
@@ -389,9 +370,12 @@ export class LiveBridge {
   private getPace(): '1x' | '1.5x' {
     return this.paceOverride ?? this.state.save.pace;
   }
-  /** Announce a venue change to WorldScene/UiScene (layout + celebration). */
-  announceTierChange(tierId: ShopTierId, tierUpgraded: boolean): void {
-    this.emit({ kind: 'shop', tierId, tierUpgraded });
+  /** Called after every step that can move the player to another shop. */
+  private announceShop(from: ShopTierId): void {
+    const { tierId } = this.state.save.state;
+    if (tierId === from) return;
+    const rank = (id: ShopTierId): number => SHOP_TIERS.findIndex((t) => t.id === id);
+    this.emit({ kind: 'shop', tierId, tierUpgraded: rank(tierId) > rank(from) });
   }
   private emit(notice: BridgeNotice): void {
     for (const listener of this.listeners) listener(notice);

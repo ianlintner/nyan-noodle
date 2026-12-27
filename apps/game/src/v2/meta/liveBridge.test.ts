@@ -372,29 +372,4 @@ describe('preview room & save import', () => {
     expect(stub.writes).toEqual([]);
     expect(b.getState().save.state.stock).toBe(stockCap('grand-hall'));
   });
-
-  it('aborts an in-progress service day into morning on the imported tier', () => {
-    const b = inService();
-    expect(b.getState().phase).toBe('service');
-    expect(b.resumeAbortedDay()).toBe(false); // no pending abort yet
-    const imported = {
-      ...b.getState().save,
-      savedAt: new Date(Date.now() + 1000).toISOString(),
-      state: { ...b.getState().save.state, tierId: 'ramen-bar' as const },
-    };
-    b.setPaused(true); // the settings sheet is open when Apply runs
-    const notices: BridgeNotice[] = [];
-    b.subscribe((n) => notices.push(n));
-    b.replaceSave(imported);
-    expect(b.getState().phase).toBe('morning');
-    expect(b.getState().day).toBeNull();
-    expect(b.getState().save.state.tierId).toBe('ramen-bar');
-    expect(notices.map((n) => n.kind)).toEqual(['save', 'phase']);
-    expect(notices[1]).toMatchObject({ phase: 'morning', day: null, reason: 'import-abort' });
-    expect(b.paused).toBe(true);
-    expect(b.resumeAbortedDay()).toBe(true);
-    expect(b.getState().phase).toBe('service');
-    expect(b.getState().save.state.tierId).toBe('ramen-bar');
-    expect(b.resumeAbortedDay()).toBe(false); // one-shot
-  });
 });

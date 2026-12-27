@@ -6,8 +6,7 @@
 import type Phaser from 'phaser';
 import { V2_COATS, createCatActor, mapCoat, type CatActorHandle, type V2Coat } from './CatActor';
 import type { LiveBridge, BridgeNotice } from '../../meta/liveBridge';
-
-import type { RoomAnchors } from '../roomStage';
+import type { Point, RoomAnchors } from '../roomAnchors';
 
 type CatVisit = ReturnType<LiveBridge['getState']>['day'] extends infer D
   ? D extends { cats: readonly (infer C)[] }
@@ -18,6 +17,8 @@ type CatVisit = ReturnType<LiveBridge['getState']>['day'] extends infer D
 export type CatPoolHandle = {
   sync(day: ReturnType<LiveBridge['getState']>['day']): void;
   worldAnchor(seat: number): { x: number; y: number } | null;
+  /** Live feet of one cat, for the camera and for coins, hearts and tips. */
+  feetOf(catId: number): Point | null;
   destroy(): void;
   readonly size: number;
 };
@@ -39,10 +40,16 @@ export function createCatPool(
 ): CatPoolHandle {
   const actors = new Map<number, { actor: CatActorHandle; coat: V2Coat }>();
   let phase = bridge.getState().phase;
+  const clear = (): void => {
+    for (const { actor } of actors.values()) actor.destroy();
+    actors.clear();
+  };
   const unsubscribe = bridge.subscribe((notice: BridgeNotice) => {
     if (notice.kind === 'phase') {
       phase = notice.phase;
-      if (phase !== 'service') for (const { actor } of actors.values()) actor.setVisible(false);
+      // Cat ids start again at 1 each day: never reuse yesterday's coat or stool.
+      if (phase === 'service') clear();
+      else for (const { actor } of actors.values()) actor.setVisible(false);
     }
   });
 
@@ -80,10 +87,10 @@ export function createCatPool(
       if (id === null || id === undefined) return null;
       return actors.get(id)?.actor.worldAnchor() ?? null;
     },
+    feetOf: (catId) => actors.get(catId)?.actor.feet() ?? null,
     destroy() {
       unsubscribe();
-      for (const { actor } of actors.values()) actor.destroy();
-      actors.clear();
+      clear();
     },
   };
 }

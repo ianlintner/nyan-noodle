@@ -172,34 +172,35 @@ export function createSaveV2Store(backends: SaveV2Backends = defaultV2Backends()
   return store;
 }
 
-/** JSON or NYAN1 string -> v2 save. Classic saves map to a cart tier. */
+/** JSON or NYAN1 string -> v2 save. A classic save keeps its own tier and layout. */
 export function importSaveV2(text: string): SaveV2File {
   const trimmed = text.trim();
   if (!trimmed) throw new Error('empty save');
   if (trimmed.length > MAX_SAVE_CHARS) throw new Error('invalid save: too large');
+  const refuse = (error: unknown): never => {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`invalid save: ${reason.replace(/^invalid (v2 )?save: /, '')}`);
+  };
   // JSON may be a v2 file or a classic save; `NYAN1.*` is the export string.
-  const asV2 = (() => {
-    try {
-      return validateSaveV2(JSON.parse(trimmed) as unknown);
-    } catch {
-      return null;
-    }
-  })();
-  if (asV2) return asV2;
-  let classic;
+  let parsed: unknown = null;
   try {
-    classic = trimmed.startsWith('NYAN1.') ? importSaveString(trimmed) : parseSave(trimmed);
-  } catch (error) {
-    throw new Error(`invalid save: ${error instanceof Error ? error.message : String(error)}`);
+    parsed = JSON.parse(trimmed);
+  } catch {
+    // Not JSON: the classic parser below knows NYAN1 and explains anything else.
   }
-  // Imported saves keep their real tier and layout; do not coerce to Cart.
-  const state = migrateState(classic.state);
-  const savedAt = Number.isFinite(Date.parse(classic.savedAt))
-    ? classic.savedAt
-    : new Date(0).toISOString();
-  return makeFile(state, savedAt, {
-    ftueDone: state.clock.day > 1,
-  });
+  try {
+    // A v2 file is judged as one, so the message names what is wrong with it.
+    if ((parsed as { format?: unknown } | null)?.format === SAVE_V2_FORMAT)
+      return validateSaveV2(parsed);
+    const classic = trimmed.startsWith('NYAN1.') ? importSaveString(trimmed) : parseSave(trimmed);
+    // Imported saves keep their real tier and layout; do not coerce to Cart.
+    const state = migrateState(classic.state);
+    const at = Date.parse(classic.savedAt);
+    const savedAt = new Date(Number.isFinite(at) ? at : 0).toISOString();
+    return validateSaveV2(makeFile(state, savedAt, { ftueDone: state.clock.day > 1 }));
+  } catch (error) {
+    return refuse(error);
+  }
 }
 
 /** Export both formats: the JSON is the v2 file, the code is a classic NYAN1 string. */
