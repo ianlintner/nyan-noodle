@@ -68,10 +68,11 @@ const NOODLE_WEIGHT = 0.4;
 const TOPPING_WEIGHT = 0.25;
 
 /**
- * Per-verdict quality caps. A ruined step (the broth never held, was scorched,
- * the noodles are raw, or a topping is missing) can never be carried to a
- * top-tier payout by the other two steps; a merely imperfect one (lukewarm
- * broth, off-doneness noodles, a wrong-order topping) only trims the ceiling.
+ * Per-verdict quality caps. A ruined step (a broth that was cold, lukewarm or
+ * scorched, raw noodles, a missing topping) can never be carried to a top-tier
+ * payout by the other two steps; a merely imperfect one (undercooked or
+ * overcooked noodles, a wrong-order topping) only trims the ceiling; a perfect
+ * verdict is never capped.
  *
  * Each cap is attached to the verdict of its own step and applied independently,
  * so the penalty never depends on which step happens to be the weakest — better
@@ -80,34 +81,52 @@ const TOPPING_WEIGHT = 0.25;
  * Every cap stays at or above MIN_ACCEPT_QUALITY (40) so a first-time player who
  * ruins one step and nails the other two still sells the bowl, but tips far less.
  */
-interface StepCap {
-  /** Per-step fraction below which the step is ruined. */
-  readonly ruinedBelow: number;
+interface StepCap<V extends string> {
+  /** Verdicts that count as ruined: the bowl's quality ceiling is `ruinedCap`. */
+  readonly ruined: ReadonlySet<V>;
+  /** Verdicts that count as perfect: no cap at all. Any other verdict gets `imperfectCap`. */
+  readonly perfect: ReadonlySet<V>;
   /** Bowl quality ceiling while the step is ruined. */
   readonly ruinedCap: number;
-  /** Bowl quality ceiling while the step is imperfect but salvageable (fraction < 1). */
+  /** Bowl quality ceiling while the step is imperfect but salvageable. */
   readonly imperfectCap: number;
 }
 
 /**
- * Which verdicts each step's cap treats as ruined. These thresholds mirror the
- * fractions `scoreBroth`/`scoreNoodles`/`scoreToppings` actually emit:
- *   broth  — cold (0) and scorched (<= 0.6) and lukewarm (0.4): fraction < 0.5
- *   noodles — raw (0): fraction < 0.25 (undercooked/overcooked stay imperfect)
- *   toppings — missing or unrequested (fraction < 0.5); a wrong-order pass keeps
- *              every topping (fraction >= 0.9) and stays imperfect.
+ * Caps are keyed on each step's own verdict, never on its continuous fraction:
+ *   broth    — ruined: cold, scorched, lukewarm; perfect: perfect
+ *   noodles  — ruined: raw; perfect: perfect (undercooked/overcooked stay imperfect)
+ *   toppings — ruined: missing; perfect: complete (wrong-order stays imperfect)
+ * A verdict of `perfect` is uncapped even when its fraction is below 1 (e.g. a
+ * noodle stop 0.01 off target, or a broth at 0.9 in-band), so a hand-played
+ * bowl that lands inside the perfect window keeps the top payout bands.
  * All three share the same ceilings so no step is punished more than another
  * for the same verdict.
  */
-const BROTH_CAP: StepCap = { ruinedBelow: 0.5, ruinedCap: 55, imperfectCap: 78 };
-const NOODLE_CAP: StepCap = { ruinedBelow: 0.25, ruinedCap: 55, imperfectCap: 78 };
-const TOPPING_CAP: StepCap = { ruinedBelow: 0.5, ruinedCap: 55, imperfectCap: 78 };
+const BROTH_CAP: StepCap<BrothVerdict> = {
+  ruined: new Set<BrothVerdict>(['cold', 'lukewarm', 'scorched']),
+  perfect: new Set<BrothVerdict>(['perfect']),
+  ruinedCap: 55,
+  imperfectCap: 78,
+};
+const NOODLE_CAP: StepCap<NoodleVerdict> = {
+  ruined: new Set<NoodleVerdict>(['raw']),
+  perfect: new Set<NoodleVerdict>(['perfect']),
+  ruinedCap: 55,
+  imperfectCap: 78,
+};
+const TOPPING_CAP: StepCap<ToppingVerdict> = {
+  ruined: new Set<ToppingVerdict>(['missing']),
+  perfect: new Set<ToppingVerdict>(['complete']),
+  ruinedCap: 55,
+  imperfectCap: 78,
+};
 
-/** Quality ceiling earned by one step's score, applied to the bowl as a whole. */
-function stepQualityCap(cap: StepCap, fraction: number): number {
-  if (fraction < cap.ruinedBelow) return cap.ruinedCap;
-  if (fraction < 1) return cap.imperfectCap;
-  return 100;
+/** Quality ceiling earned by one step's verdict, applied to the bowl as a whole. */
+function stepQualityCap<V extends string>(cap: StepCap<V>, verdict: V): number {
+  if (cap.ruined.has(verdict)) return cap.ruinedCap;
+  if (cap.perfect.has(verdict)) return 100;
+  return cap.imperfectCap;
 }
 
 /** Noodle window sweet-spot centres by requested doneness (0..1 on the timer). */
@@ -199,6 +218,8 @@ const VERDICT_LABEL: Record<AnyVerdict, string> = {
 /** The step that held this bowl back, with a label for the result line. */
 export interface WeakestStep {
   readonly step: CookStepId;
+  /** Machine-readable verdict of that step (e.g. 'cold', 'scorched', 'complete'). */
+  readonly verdict: AnyVerdict;
   readonly fraction: number;
   readonly label: string;
 }
@@ -214,16 +235,16 @@ export function weakestStep(score: CookScore): WeakestStep {
     readonly score: StepScore<AnyVerdict>;
     readonly cap: number;
   }[] = [
-    { step: 'broth', score: score.broth, cap: stepQualityCap(BROTH_CAP, score.broth.fraction) },
+    { step: 'broth', score: score.broth, cap: stepQualityCap(BROTH_CAP, score.broth.detail) },
     {
       step: 'noodles',
       score: score.noodles,
-      cap: stepQualityCap(NOODLE_CAP, score.noodles.fraction),
+      cap: stepQualityCap(NOODLE_CAP, score.noodles.detail),
     },
     {
       step: 'toppings',
       score: score.toppings,
-      cap: stepQualityCap(TOPPING_CAP, score.toppings.fraction),
+      cap: stepQualityCap(TOPPING_CAP, score.toppings.detail),
     },
   ];
   // Steps whose ceiling is the bowl's own quality actually limited this bowl.
@@ -236,6 +257,7 @@ export function weakestStep(score: CookScore): WeakestStep {
   const stepName = weakest.step.charAt(0).toUpperCase() + weakest.step.slice(1);
   return {
     step: weakest.step,
+    verdict: weakest.score.detail,
     fraction: weakest.score.fraction,
     label: `${stepName}: ${VERDICT_LABEL[weakest.score.detail] ?? weakest.score.detail}`,
   };
@@ -261,9 +283,9 @@ export function scoreBowl(
   // or dearer by how well the other two steps were played.
   final = Math.min(
     final,
-    stepQualityCap(BROTH_CAP, broth.fraction),
-    stepQualityCap(NOODLE_CAP, noodles.fraction),
-    stepQualityCap(TOPPING_CAP, toppings.fraction),
+    stepQualityCap(BROTH_CAP, broth.detail),
+    stepQualityCap(NOODLE_CAP, noodles.detail),
+    stepQualityCap(TOPPING_CAP, toppings.detail),
   );
   return { quality: clampInt(final, 0, 100), broth, noodles, toppings };
 }
