@@ -3,8 +3,8 @@
 // so its own left/right and top/bottom edges match (the tile self-tiles with
 // no seam). The four variants of a venue share one periodic base field and
 // differ only by a centred body motif (knots, damp patches, slab) that never
-// reaches the 16px border band, so ANY variant abuts ANY other without a
-// texture discontinuity and the boundary band is identical on every variant.
+// reaches the 2px border ring, so ANY variant abuts ANY other without a
+// texture discontinuity and the border ring is identical on every variant.
 import { CanvasV2 } from '../canvas.mjs';
 import { TIER_IDS } from '../manifestA2.mjs';
 
@@ -36,74 +36,67 @@ const FLOOR = {
   grand_hall: ['tatami', 'parchment', 'warmIvory', 'woodDark', 'woodMid', 'slate', 'shadowSlate'],
 };
 
-/** A broken seam run: dashed 1px shadow + 1px highlight, wrapped on the torus. */
-function seamRun(c, p, x, y, len, horizontal) {
-  for (let k = 0; k < len; k++) {
-    if (noise(wrap(x + k), wrap(y + k), 11) < 0.18) continue;
-    const xx = horizontal ? x + k : x;
-    const yy = horizontal ? y : y + k;
-    c.set(wrap(xx), wrap(yy), p[3]);
-    if (horizontal) c.set(wrap(xx), wrap(yy + 1), p[4]);
-    else c.set(wrap(xx + 1), wrap(yy), p[4]);
-  }
-}
-
 /**
- * Wood plate: horizontal 8px board courses with staggered butt joints, so the
- * floor reads as one continuous plank surface (no vertical grid, no column or
- * row is a uniform line) and the 32px torus wraps without a seam.
+ * Wood plate: grain fibres plus short broken board-seam dashes scattered over
+ * the tile (wrapped coords, so the tile wraps onto itself). No seam spans the
+ * width or sits on a fixed row, so tiling never produces a banded stripe.
  */
 function plankField(c, p, seed) {
   c.rect(0, 0, T, T, p[0]);
   for (let y = 0; y < T; y++)
     for (let x = 0; x < T; x++) {
       const n = noise(x, y, seed);
-      if (n > 0.88) c.set(x, y, p[1]);
-      else if (n < 0.1) c.set(x, y, p[2]);
+      if (n > 0.8) c.set(x, y, p[1]);
+      else if (n < 0.18) c.set(x, y, p[2]);
     }
-  // Course breaks: full-width dashed plank lines at y = 8/16/24 (the dash
-  // pattern is evaluated on wrapped coords so each line is continuous over
-  // the x=31 -> x=0 torus join).
-  for (const y of [8, 16, 24])
-    for (let x = 0; x < T; x++)
-      if (noise(x, y, seed + 5) > 0.22) {
-        c.set(x, y, p[3]);
-        c.set(x, wrap(y + 1), p[4]);
-      }
-  // Staggered butt joints: one short vertical tick per course, offset per row.
-  for (let i = 0; i < 6; i++)
-    seamRun(
-      c,
-      p,
-      8 + Math.floor(noise(i, 7, seed + 19) * 3) * 8 + 4,
-      8 + Math.floor(noise(i, 6, seed + 17) * 3) * 8,
-      3 + Math.floor(noise(i, 8, seed + 21) * 4),
-      false,
-    );
+  // Board seams: scattered horizontal dashes, ~6-14px long, each on its own
+  // random row; the dash mask is a function of the wrapped position.
+  for (let i = 0; i < 26; i++) {
+    const y = Math.floor(noise(i, 6, seed + 17) * T);
+    const x0 = Math.floor(noise(i, 7, seed + 19) * T);
+    const len = 6 + Math.floor(noise(i, 8, seed + 21) * 9);
+    for (let k = 1; k < len - 1; k++) {
+      const xx = wrap(x0 + k);
+      if (noise(xx, y, seed + 23) < 0.3) continue;
+      c.set(xx, y, p[3]);
+      if (noise(xx, y, seed + 24) > 0.5) c.set(xx, wrap(y + 1), p[4]);
+    }
+  }
+  // Butt joints: short vertical ticks at random staggered positions.
+  for (let i = 0; i < 18; i++) {
+    const x = Math.floor(noise(i, 11, seed + 29) * T);
+    const y0 = Math.floor(noise(i, 12, seed + 31) * T);
+    const len = 3 + Math.floor(noise(i, 13, seed + 37) * 4);
+    for (let k = 1; k < len - 1; k++) {
+      const yy = wrap(y0 + k);
+      if (noise(x, yy, seed + 41) < 0.3) continue;
+      c.set(x, yy, p[3]);
+      if (noise(x, yy, seed + 42) > 0.5) c.set(wrap(x + 1), yy, p[4]);
+    }
+  }
 }
 
-/** Woven tatami plate: interlaced rush weave plus broken cedar heri dashes. */
+/**
+ * Woven tatami plate: interlaced rush weave whose row phase drifts with x
+ * (so no row/column is a uniform band) plus scattered cedar heri dashes.
+ */
 function tatamiField(c, p, seed) {
   c.rect(0, 0, T, T, p[0]);
   for (let y = 0; y < T; y++)
     for (let x = 0; x < T; x++) {
-      const strip = Math.floor((y + (noise(Math.floor(x / 16), 0, seed) > 0.5 ? 1 : 0)) / 4);
+      const drift = Math.floor(noise(x, 7, seed + 3) * 4);
+      const strip = Math.floor(wrap(y + drift) / 4);
       if ((x + strip) % 2 === 0) {
         if (noise(x, y, seed) > 0.35) c.set(x, y, p[1]);
-      } else if (noise(x, y, seed + 3) < 0.3) c.set(x, y, p[2]);
+      } else if (noise(x, y, seed + 5) < 0.3) c.set(x, y, p[2]);
     }
-  for (let i = 0; i < 8; i++) {
-    const x = 8 + Math.floor(noise(i, 11, seed + 5) * 3) * 8;
-    const y0 = Math.floor(noise(i, 12, seed + 7) * T);
-    const len = 6 + Math.floor(noise(i, 13, seed + 9) * 10);
-    for (let k = 0; k < len; k++) c.set(x, wrap(y0 + k), p[3]);
-  }
-  for (let i = 0; i < 6; i++) {
-    const y = 8 + Math.floor(noise(i, 14, seed + 17) * 3) * 8;
-    const x0 = Math.floor(noise(i, 15, seed + 19) * T);
-    const len = 6 + Math.floor(noise(i, 16, seed + 21) * 10);
-    for (let k = 0; k < len; k++) c.set(wrap(x0 + k), y, p[3]);
-  }
+  for (let y = 0; y < T; y++)
+    for (let x = 0; x < T; x++) {
+      if (noise(x, y, seed + 13) > 0.96) {
+        c.set(x, y, p[3]);
+        c.set(x, wrap(y + 1), p[3]);
+      }
+    }
 }
 
 /** Running-bond slate kitchen plate: 16x8 tiles with 1px grout, wrapped. */
@@ -115,15 +108,15 @@ function slatePlate(c, p, seed) {
       if (n > 0.7) c.set(x, y, p[6]);
       else if (n < 0.2) c.set(x, y, p[2]);
     }
-  for (let y = 0; y < T; y += 8) {
-    const off = (y / 8) % 2 === 0 ? 0 : 8;
+  for (let y = 0; y < T; y += 16) {
+    const off = (y / 16) % 2 === 0 ? 0 : 8;
     for (let x = 0; x < T; x++) c.set(x, y, p[3]);
-    for (let x = off; x < T; x += 16) for (let k = 1; k < 8; k++) c.set(x, y + k, p[3]);
+    for (let x = off; x < T; x += 16) for (let k = 1; k < 16; k++) c.set(x, y + k, p[3]);
   }
 }
 
 // The variant body lives in the centre 12x14 box (x 10..21, y 9..22) so it
-// never touches the shared 16px border band; the border stays identical
+// never touches the shared 2px border ring; the border stays identical
 // across all four variants and combines with any neighbour.
 const BODY = { x: 10, y: 9, w: 12, h: 14 };
 
@@ -199,10 +192,10 @@ function floorBody(c, tier, variant, p, seed) {
     if (variant === 1) for (let x = x0 + 1; x < x0 + 11; x += 3) c.rect(x, y0 + 1, 1, 6, p[2]);
     if (variant === 3) for (let x = x0 + 1; x < x0 + 11; x += 3) c.rect(x, y0 + 1, 1, 11, p[2]);
     const slab = [
-      [x0 + 2, y0 + 5, 8, 6],
-      [x0 + 1, y0 + 8, 10, 4],
-      [x0 + 3, y0 + 5, 8, 6],
-      [x0 + 2, y0 + 2, 8, 7],
+      [x0 + 1, y0 + 4, 10, 8],
+      [x0, y0 + 8, 12, 5],
+      [x0 + 2, y0 + 3, 9, 9],
+      [x0 + 1, y0 + 1, 10, 10],
     ][variant];
     const slate = new CanvasV2(T, T);
     slatePlate(slate, p, 3);

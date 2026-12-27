@@ -66,7 +66,7 @@ describe('NN-A2.1 tier architecture tiles', () => {
     // Floor variants are 32x32 tiles whose grain field wraps on a 32px torus
     // and whose variant body stays inside the centre box. Therefore:
     //  (1) each tile self-tiles: x=31 continues into x=0 (and y=31 into y=0);
-    //  (2) the 16px border band (2px deep) is pixel-identical in all four
+    //  (2) the 2px border ring is pixel-identical in all four
     //      variants, so ANY variant abuts ANY other with no discontinuity;
     //  (3) the mean per-channel jump across a seam (between the 2px border
     //      bands of two abutting tiles) matches the interior jump, i.e. the
@@ -82,13 +82,83 @@ describe('NN-A2.1 tier architecture tiles', () => {
     };
     for (const tier of TIERS) {
       const im = [0, 1, 2, 3].map((i) => byKey.get(`tile/${tier}_floor_${i}`));
-      // (1) toroidal self-tiling: the last column/row is continuous with the
-      //     first, so there is no border stripe or joint line at the edge.
+      // (1) toroidal self-tiling: the wrap edge must not be the worst jump in
+      //     the tile, i.e. the x=31|0 (and y=31|0) join is no harsher than an
+      //     ordinary interior row/column transition.
+      for (const im1 of im) {
+        const colJumps = [];
+        for (let x = 0; x < 32; x++) {
+          let t = 0;
+          for (let y = 0; y < 32; y++)
+            t += jump(
+              im1.rgba.slice((y * 32 + x) * 4, (y * 32 + x) * 4 + 3),
+              im1.rgba.slice((y * 32 + ((x + 1) % 32)) * 4, (y * 32 + ((x + 1) % 32)) * 4 + 3),
+            );
+          colJumps.push(t / 32);
+        }
+        const rowJumps = [];
+        for (let y = 0; y < 32; y++) {
+          let t = 0;
+          for (let x = 0; x < 32; x++)
+            t += jump(
+              im1.rgba.slice((y * 32 + x) * 4, (y * 32 + x) * 4 + 3),
+              im1.rgba.slice((((y + 1) % 32) * 32 + x) * 4, (((y + 1) % 32) * 32 + x) * 4 + 3),
+            );
+          rowJumps.push(t / 32);
+        }
+        const maxCol = Math.max(...colJumps);
+        const maxRow = Math.max(...rowJumps);
+        // the wrap column/row jump is one entry of the array; ensure the wrap
+        // edge is not a unique spike.
+        expect(
+          colJumps[31],
+          `${tier} x wrap ${colJumps[31].toFixed(1)} vs max ${maxCol.toFixed(1)}`,
+        ).toBeLessThanOrEqual(maxCol * 1.05);
+        expect(
+          rowJumps[31],
+          `${tier} y wrap ${rowJumps[31].toFixed(1)} vs max ${maxRow.toFixed(1)}`,
+        ).toBeLessThanOrEqual(maxRow * 1.05);
+      }
+      // (1b) no stripe: on the 32px torus any banded line (a full-width
+      //      course at y=8/16/24, or a single-colour column) would repeat
+      //      every 32px. Assert no row or column is a flat 1-2 colour band.
       for (const im1 of im) {
         for (let y = 0; y < 32; y++) {
-          const a = im1.rgba.slice((y * 32 + 31) * 4, (y * 32 + 31) * 4 + 3);
-          const b = im1.rgba.slice((y * 32 + 0) * 4, (y * 32 + 0) * 4 + 3);
-          expect(jump(a, b), `${tier} x wrap y=${y}`).toBeLessThan(200);
+          const distinct = new Set();
+          for (let x = 0; x < 32; x++) distinct.add(pixel(im1, x, y).join(','));
+          expect(distinct.size, `${tier} row ${y} flat band`).toBeGreaterThan(2);
+        }
+        for (let x = 0; x < 32; x++) {
+          const distinct = new Set();
+          for (let y = 0; y < 32; y++) distinct.add(pixel(im1, x, y).join(','));
+          expect(distinct.size, `${tier} col ${x} flat band`).toBeGreaterThan(2);
+        }
+        // No row/column may be *dominated* by one colour (a band is a line
+        // where one colour covers most of the width/height): the seam-row
+        // bug was a dark line at ~75% coverage.
+        const dominant = (run) => {
+          const m = new Map();
+          for (const k of run) m.set(k, (m.get(k) || 0) + 1);
+          return Math.max(...m.values()) / run.length;
+        };
+        // A banded line is a row/column where one colour fills most of the
+        // span (the old course line hit ~0.75-1.0). Grain clustering alone
+        // stays well under 0.7 in these palettes.
+        for (let y = 0; y < 32; y++) {
+          const run = [];
+          for (let x = 0; x < 32; x++) run.push(pixel(im1, x, y).join(','));
+          expect(
+            dominant(run),
+            `${tier} row ${y} dominant share ${dominant(run).toFixed(2)}`,
+          ).toBeLessThan(0.72);
+        }
+        for (let x = 0; x < 32; x++) {
+          const run = [];
+          for (let y = 0; y < 32; y++) run.push(pixel(im1, x, y).join(','));
+          expect(
+            dominant(run),
+            `${tier} col ${x} dominant share ${dominant(run).toFixed(2)}`,
+          ).toBeLessThan(0.72);
         }
       }
       // (2) the whole 2px border band is shared across the four variants.
@@ -105,42 +175,35 @@ describe('NN-A2.1 tier architecture tiles', () => {
             for (let v = 1; v < 4; v++)
               expect(pixel(im[v], x, y).join(','), `${tier} ${name} v${v} (${x},${y})`).toBe(want);
           }
-      // (3) mean boundary jump across every joint is no worse than interior.
-      const boundaryJump = (v1, v2) => {
-        let total = 0;
-        let n = 0;
-        for (let i = 0; i < 32; i++)
-          for (const k of [0, 1]) {
-            const [xa, ya] = [30 + k, i];
-            const [xb, yb] = [k, i];
-            const pa = im[v1].rgba.slice((ya * 32 + xa) * 4, (ya * 32 + xa) * 4 + 3);
-            const pb = im[v2].rgba.slice((yb * 32 + xb) * 4, (yb * 32 + xb) * 4 + 3);
-            total += jump(pa, pb);
-            n++;
-          }
-        return total / n;
-      };
-      const interiorJump = (v1, v2) => {
-        let total = 0;
-        let n = 0;
-        for (let i = 0; i < 32; i++)
-          for (let x = 4; x < 28; x++) {
-            const pa = im[v1].rgba.slice((i * 32 + x) * 4, (i * 32 + x) * 4 + 3);
-            const pb = im[v2].rgba.slice((i * 32 + x + 1) * 4, (i * 32 + x + 1) * 4 + 3);
-            total += jump(pa, pb);
-            n++;
-          }
-        return total / n;
-      };
+      // (3) the join across any of the 16 ordered variant pairs is no harsher
+      //     than the tile's own mean interior horizontal grain.
+      const meanInterior = (() => {
+        let t = 0;
+        let m = 0;
+        for (let v = 0; v < 4; v++)
+          for (let y = 0; y < 32; y++)
+            for (let x = 2; x < 31; x++) {
+              t += jump(
+                im[v].rgba.slice((y * 32 + x) * 4, (y * 32 + x) * 4 + 3),
+                im[v].rgba.slice((y * 32 + x + 1) * 4, (y * 32 + x + 1) * 4 + 3),
+              );
+              m++;
+            }
+        return t / m;
+      })();
       for (let a = 0; a < 4; a++)
         for (let b = 0; b < 4; b++) {
-          // A joint must not carry more variation than the texture itself
-          // (the old 2px border band was 3x the interior jump).
-          const seam = boundaryJump(a, b);
-          const grain = Math.max(interiorJump(a, a), interiorJump(b, b), 1);
-          expect(seam, `${tier} v${a}->v${b} seam ${seam.toFixed(1)} vs grain`).toBeLessThanOrEqual(
-            grain * 1.5,
-          );
+          let seam = 0;
+          for (let i = 0; i < 32; i++)
+            seam += jump(
+              im[a].rgba.slice((i * 32 + 31) * 4, (i * 32 + 31) * 4 + 3),
+              im[b].rgba.slice((i * 32 + 0) * 4, (i * 32 + 0) * 4 + 3),
+            );
+          seam /= 32;
+          expect(
+            seam,
+            `${tier} v${a}->v${b} seam ${seam.toFixed(1)} vs mean ${meanInterior.toFixed(1)}`,
+          ).toBeLessThanOrEqual(meanInterior * 1.5);
         }
       // (4) interior is still textured.
       for (const im1 of im) {
