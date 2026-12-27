@@ -94,10 +94,28 @@ function chillPolicy(): Policy {
       }
     }
     const cooking = cookStep(day, () => CHILL_STOP, CHILL_HOLD);
-    if (day.stations.some((s) => s.level >= 1)) {
+    const hasStaff = day.stations.some((s) => s.level >= 1);
+    const fullCoverage =
+      hasStaff &&
+      ['broth', 'noodles', 'toppings'].every((role) =>
+        day.stations.some((s) => s.role === role && s.level >= 1),
+      );
+    if (hasStaff) {
       // Staff skip gold-rim bowls, so chill still hand-crafts those priority orders.
       const focus = focused(day);
+      const goldRimWaiting = day.cats.find(
+        (c) => c.state === 'waiting' && !c.served && isGoldRimOrder(c, true),
+      );
+      if (
+        goldRimWaiting &&
+        day.counter.focusCatId !== goldRimWaiting.id &&
+        day.counter.broth === null &&
+        day.counter.noodleScore === null
+      ) {
+        return [{ t: 'focus', cat: goldRimWaiting.id }];
+      }
       if (focus && isGoldRimOrder(focus, true) && cooking) return [cooking];
+      if (fullCoverage) return [];
       if (day.counter.focusCatId === null && oldestWaiting(day)) {
         return [{ t: 'focus', cat: oldestWaiting(day)!.id }];
       }
@@ -128,6 +146,15 @@ function advancedPolicy(style: 'reference' | 'master'): Policy {
     if (event) return [{ t: 'event', id: event.id, action: 'clear' }];
 
     const waiting = oldestWaiting(day);
+    const goldRimWaiting = day.cats.find(
+      (c) =>
+        c.state === 'waiting' &&
+        !c.served &&
+        isGoldRimOrder(
+          c,
+          day.stations.some((s) => s.level >= 1),
+        ),
+    );
     if (!reference && waiting) {
       const station = day.stations.find(
         (s) => s.role === 'broth' && day.tick >= s.pepCooldownUntilTick,
@@ -146,12 +173,22 @@ function advancedPolicy(style: 'reference' | 'master'): Policy {
     const hasStaff = day.stations.some((s) => s.level >= 1);
     const fullCoverage =
       hasStaff &&
-      ['broth', 'noodles', 'toppings', 'floor', 'all-round'].every((role) =>
+      ['broth', 'noodles', 'toppings'].every((role) =>
         day.stations.some((s) => s.role === role && s.level >= 1),
       );
     const focus = focused(day);
     const goldRim =
       focus && focus.state === 'waiting' && !focus.served && isGoldRimOrder(focus, hasStaff);
+    // Priority bowls are always hand-crafted by the player, even in a fully
+    // staffed kitchen: staff skip them so the 95-100 quality craft stays possible.
+    if (
+      goldRimWaiting &&
+      day.counter.focusCatId !== goldRimWaiting.id &&
+      day.counter.broth === null &&
+      day.counter.noodleScore === null
+    ) {
+      return [{ t: 'focus', cat: goldRimWaiting.id }];
+    }
     // A fully staffed kitchen handles routine bowls on its own; the player only
     // hand-crafts gold-rim priority orders and keeps a cat focused for them.
     if (fullCoverage && !goldRim) {

@@ -17,6 +17,7 @@ import {
   YAWN_WAIT_TICKS,
 } from './constants';
 import { jitterOffset, nextU32 } from './rng';
+import { freshCounter } from './counter';
 import type { CatVisit, DayTally, LiveDay, LiveEvent, LivePhase } from './types';
 
 type Writable<T> = { -readonly [K in keyof T]: T[K] };
@@ -218,15 +219,7 @@ export function stepCats(d: Draft, events: LiveEvent[]): void {
         cat.stateSinceTick = d.tick;
         d.tally.missed += 1;
         if (d.counter.focusCatId === cat.id) {
-          d.counter = {
-            ...d.counter,
-            focusCatId: null,
-            broth: null,
-            brothScore: null,
-            noodleScore: null,
-            toppingsAdded: [],
-            manualServe: d.counter.manualServe,
-          };
+          d.counter = freshCounter(d, null);
         }
         events.push({ type: 'yawn', tick: d.tick, catId: cat.id });
         events.push({ type: 'leave', tick: d.tick, catId: cat.id });

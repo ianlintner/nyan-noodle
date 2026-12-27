@@ -5,6 +5,7 @@ import { createStaff, createStaffModel } from '../staff';
 import { replayDay, startDay, step } from './index';
 import { STATION_ROLES, PEP_DURATION_TICKS, TICKS_PER_SECOND } from './constants';
 import { isGoldRimOrder, staffQuality, staffScore } from './stations';
+import { makePolicy } from './policy';
 import type { CatVisit, Command, LiveDay, MorningChoice, StationRole } from './types';
 
 const choice: MorningChoice = { specialId: 'extra-chashu', weather: 'clear' };
@@ -206,6 +207,50 @@ describe('five staff stations (NN-G4.2)', () => {
       expect(quality).toBe(81 + level * 3);
       if (level > 0) expect(totalArrivals(level)).toBeGreaterThan(baseArrivals);
     }
+  });
+
+  it('staff complete a whole bowl without commands once all cooking roles are hired', () => {
+    const { state, day } = fixture(3);
+    let current = day;
+    let served = 0;
+    let quality = 0;
+    for (let t = 0; t < 200 && served === 0; t++) {
+      const out = step(state, current, []);
+      for (const e of out.events) {
+        if (e.type === 'served') {
+          served++;
+          quality = e.quality ?? 0;
+        }
+      }
+      current = out.day;
+    }
+    expect(served).toBe(1);
+    // L1 staff ladder: broth 300, noodles 300, final topping 425 => quality 72.
+    expect(quality).toBe(72);
+    expect(Object.keys(current.counter)).not.toContain('toppingScoreOverride');
+  });
+
+  it('policy hand-crafts gold-rim orders even with a full kitchen', () => {
+    const { state, day } = fixture(5, { id: 4, regularIndex: null });
+    const cmds = makePolicy('reference')(state, day);
+    expect(cmds).toContainEqual({ t: 'focus', cat: 4 });
+    const focused = step(state, day, cmds).day;
+    expect(focused.counter.broth).toBeNull();
+    const cooked = step(state, focused, [{ t: 'ladle', broth: 'shoyu', hold: 750 }]).day;
+    expect(cooked.counter.brothScore).toBeGreaterThanOrEqual(800);
+  });
+
+  it('a yawn reset never leaves an override own key on the counter', () => {
+    const { state, day } = fixture(0);
+    const withOverride: LiveDay = {
+      ...day,
+      counter: { ...day.counter, focusCatId: 101, toppingScoreOverride: 500 },
+      cats: [{ ...day.cats[0]!, waitTicks: 1000 }],
+    };
+    let current = withOverride;
+    for (let t = 0; t < 20; t++) current = step(state, current, []).day;
+    expect(current.cats.some((c) => c.served === false)).toBe(true);
+    expect(Object.keys(current.counter)).not.toContain('toppingScoreOverride');
   });
 
   it('keeps the pinned replay hash bit-identical with all equipment at L0', () => {
