@@ -196,10 +196,11 @@ export function stepStations(d: Draft, events: LiveEvent[], knivesBonus = 0): vo
 
 /**
  * Pudding (all-round) covers the first unfilled cooking step whose dedicated
- * station is not already armed (`busyUntilTick > d.tick`). Armed dedicated
- * stations fire earlier in roster order and clear their own timer, so she
- * never races or replaces a dedicated station's score. When she completes a
- * step she clears that step's dedicated timer too, leaving nothing dangling.
+ * station is not already armed (`busyUntilTick > d.tick`). Dedicated stations
+ * run earlier in roster order, so by the time she is consulted an armed
+ * station holds its timer (`> d.tick`) and one that just completed holds `-1`;
+ * she defers on the former and can only complete a step the latter left open,
+ * so no dedicated timer can still be armed when she completes a step.
  */
 function stepAllRound(d: Draft, events: LiveEvent[], knivesBonus: number): void {
   const s = stationAt(d, 4, 'all-round');
@@ -239,7 +240,6 @@ function stepAllRound(d: Draft, events: LiveEvent[], knivesBonus: number): void 
     } else {
       placeTopping(d, cat, s.level, pep, events, knivesBonus);
     }
-    if (dedicated >= 0) setBusy(d, dedicated, -1);
     setBusy(d, 4, -1);
     if (role !== 'broth') maybeAutoServe(d, events, knivesBonus);
   } else if (!armed) {

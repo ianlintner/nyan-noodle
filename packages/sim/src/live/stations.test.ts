@@ -108,9 +108,11 @@ describe('five staff stations (NN-G4.2)', () => {
       telemetry.push(result.clicks);
     }
     console.log('clicks by hires:', telemetry.join(' -> '));
+    // Each hire (including Momo) must not add clicks; the first drop is explicit.
     for (let i = 1; i < telemetry.length; i++) {
-      expect(telemetry[i]!, `hires=${i}`).toBeLessThanOrEqual(telemetry[i - 1]!);
+      expect(telemetry[i]!, `hires=${i} vs ${i - 1}`).toBeLessThanOrEqual(telemetry[i - 1]!);
     }
+    expect(telemetry[1]!).toBeLessThan(telemetry[0]!);
     expect(telemetry[0]).toBe(3);
     expect(telemetry[3]).toBe(0);
     expect(telemetry[5]).toBe(0);
@@ -302,62 +304,60 @@ describe('five staff stations (NN-G4.2)', () => {
     expect(cmds).toContainEqual({ t: 'focus', cat: 4 });
   });
 
-  it('Pudding defers to an armed dedicated timer but covers idle gaps', () => {
-    const full = withHires(5, 1);
-    const run = (
-      toppings: CatVisit['requiredToppings'],
-      levels: (i: number) => number,
-      busy: (i: number) => number,
-      ticks: number,
-    ): { day: LiveDay; armed: boolean } => {
-      const f = fixture(5, { requiredToppings: toppings });
-      let cur: LiveDay = {
-        ...f.day,
-        counter: { ...f.day.counter, focusCatId: 101 },
-        stations: f.day.stations.map((st, i) => ({
-          ...st,
-          level: levels(i),
-          busyUntilTick: busy(i),
-        })),
-      };
-      let armed = false;
-      for (let t = 0; t <= ticks; t++) {
-        const before = cur.stations[4]!.busyUntilTick;
-        cur = step(full, cur, []).day;
-        if (cur.stations[4]!.busyUntilTick > before) armed = true;
-      }
-      return { day: cur, armed };
-    };
+  it('Kiki collects a pending tip and soothes a sleepy cat with a heart', () => {
+    const { state, day } = fixture(5);
+    const sleepy: CatVisit = { ...day.cats[0]!, id: 4, waitTicks: 130, pendingTip: 12 };
+    let current: LiveDay = { ...day, cats: [day.cats[0]!, sleepy] };
+    let heart = 0;
+    let tip = 0;
+    for (let t = 0; t < 20 && (heart === 0 || tip === 0); t++) {
+      const out = step(state, current, []);
+      heart += out.events.filter((e) => e.type === 'heart' && e.catId === 4).length;
+      tip += out.events.filter((e) => e.type === 'tip' && e.catId === 4).length;
+      current = out.day;
+    }
+    expect([heart > 0, tip > 0, current.tally.tips >= 12]).toEqual([true, true, true]);
+    expect(current.cats.find((c) => c.id === 4)?.waitTicks).toBeLessThan(130);
+  });
+
+  it('Pudding defers to an armed dedicated timer but covers an idle step', () => {
     // Momo's L5 timer armed: Pudding must not race it and drops her own timer.
-    const armed = run(
-      ['chashu'],
-      () => 5,
-      (i) => (i === 0 ? 8 : -1),
-      8,
-    );
-    expect(armed.day.counter.brothScore).toBe(800);
-    expect(armed.day.stations[4]?.busyUntilTick).toBe(-1);
-    // Idle dedicated station on a two-topping bowl: Pudding's faster 6-tick L5
-    // timer fills the gap Mochi leaves between toppings and still serves.
-    const gap = run(
-      ['chashu', 'egg'],
-      (i) => (i === 4 ? 5 : 1),
-      () => -1,
-      60,
-    );
-    expect(gap.armed).toBe(true);
-    expect(gap.day.tally.served).toBe(1);
-    // Direct completion: all dedicated stations idle, Pudding fires at tick 10
-    // with an L5 score of 800 and clears her own timer.
-    const fired = run(
-      ['chashu'],
-      () => 5,
-      (i) => (i === 4 ? 10 : -1),
-      10,
-    );
-    expect(fired.day.counter.broth).toBe('shoyu');
-    expect(fired.day.counter.brothScore).toBe(800);
-    expect(fired.day.stations[4]?.busyUntilTick).toBe(-1);
+    const armedDay = fixture(5, { level: 5 });
+    const armedState = withHires(5, 5);
+    let armed: LiveDay = {
+      ...armedDay.day,
+      counter: { ...armedDay.day.counter, focusCatId: 101 },
+      stations: armedDay.day.stations.map((st, i) => ({ ...st, busyUntilTick: i === 0 ? 8 : -1 })),
+    };
+    for (let t = 0; t <= 8; t++) armed = step(armedState, armed, []).day;
+    expect(armed.counter.brothScore).toBe(800);
+    expect(armed.stations[4]?.busyUntilTick).toBe(-1);
+
+    // Dedicated cooking stations at level 0 (hired but not cooking): only
+    // Pudding (all-round L5) can fill broth, noodles and the topping, each
+    // through her arm -> complete cycle, giving a 92-quality bowl.
+    const soloState = {
+      ...withHires(5),
+      staff: createStaffModel(NAMES.map((n, i) => createStaff(i + 1, n, i >= 3 ? 5 : 0))),
+    };
+    const solo = fixture(5).day;
+    let cur: LiveDay = {
+      ...solo,
+      counter: { ...solo.counter, focusCatId: 101 },
+      stations: solo.stations.map((st, i) => ({ ...st, level: i >= 3 ? 5 : 0 })),
+    };
+    let puddingBusy = 0;
+    let quality = 0;
+    for (let t = 0; t < 60 && cur.tally.served === 0; t++) {
+      const out = step(soloState, cur, []);
+      if (out.day.stations[4]!.busyUntilTick > cur.tick) puddingBusy++;
+      quality = out.events.find((e) => e.type === 'served')?.quality ?? quality;
+      cur = out.day;
+    }
+    expect(puddingBusy).toBeGreaterThanOrEqual(3);
+    expect(quality).toBe(92);
+    expect(cur.tally.served).toBe(1);
+    expect(cur.stations.every((s) => s.busyUntilTick < cur.tick)).toBe(true);
   });
 
   it('yawn and serve cancel in-flight cooking timers before a new focus', () => {
