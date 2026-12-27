@@ -68,13 +68,43 @@ const NOODLE_WEIGHT = 0.4;
 const TOPPING_WEIGHT = 0.25;
 
 /**
- * A step this far below par ruins the bowl: the other two steps cannot carry
- * it to a top-tier payout. The cap stays above MIN_ACCEPT_QUALITY so a
- * first-time player who nails the other steps still sells the bowl.
+ * Per-verdict quality caps. A ruined step (the broth never held, was scorched,
+ * the noodles are raw, or a topping is missing) can never be carried to a
+ * top-tier payout by the other two steps; a merely imperfect one (lukewarm
+ * broth, off-doneness noodles, a wrong-order topping) only trims the ceiling.
+ *
+ * Each cap is attached to the verdict of its own step and applied independently,
+ * so the penalty never depends on which step happens to be the weakest — better
+ * play on one step can only ever raise (or leave) the bowl's quality.
+ *
+ * Every cap stays at or above MIN_ACCEPT_QUALITY (40) so a first-time player who
+ * ruins one step and nails the other two still sells the bowl, but tips far less.
  */
-const RUINED_STEP_FRACTION = 0.5;
-const COLD_BROTH_QUALITY_CAP = 55;
-const RUINED_STEP_QUALITY_CAP = 78;
+interface StepCap {
+  /** Per-step fraction below which the step is ruined. */
+  readonly ruinedBelow: number;
+  /** Bowl quality ceiling while the step is ruined. */
+  readonly ruinedCap: number;
+  /** Bowl quality ceiling while the step is imperfect but salvageable (fraction < 1). */
+  readonly imperfectCap: number;
+}
+
+/**
+ * Broth: cold (fraction 0), scorched (overheated, 0.6) or lukewarm (0.4) is
+ * ruined. Noodles: raw (fraction 0) is ruined. Toppings: a missing or
+ * unrequested topping is ruined. All three share the same ceilings so no step
+ * is punished more than another for the same verdict.
+ */
+const BROTH_CAP: StepCap = { ruinedBelow: 0.5, ruinedCap: 55, imperfectCap: 78 };
+const NOODLE_CAP: StepCap = { ruinedBelow: 0.25, ruinedCap: 55, imperfectCap: 78 };
+const TOPPING_CAP: StepCap = { ruinedBelow: 0.5, ruinedCap: 55, imperfectCap: 78 };
+
+/** Quality ceiling earned by one step's score, applied to the bowl as a whole. */
+function stepQualityCap(cap: StepCap, fraction: number): number {
+  if (fraction < cap.ruinedBelow) return cap.ruinedCap;
+  if (fraction < 1) return cap.imperfectCap;
+  return 100;
+}
 
 /** Noodle window sweet-spot centres by requested doneness (0..1 on the timer). */
 const NOODLE_TARGETS: Readonly<Record<NoodleResult['requested'], number>> = {
@@ -204,14 +234,14 @@ export function scoreBowl(
         toppings.fraction * TOPPING_WEIGHT),
   );
   let final = clampInt(quality, 0, 100);
-  // Apply each ruined-step cap independently: improving a different step must
-  // never raise or lower the penalty earned by a ruined one.
-  if (broth.fraction < RUINED_STEP_FRACTION) {
-    final = Math.min(final, COLD_BROTH_QUALITY_CAP);
-  }
-  if (noodles.fraction < RUINED_STEP_FRACTION || toppings.fraction < RUINED_STEP_FRACTION) {
-    final = Math.min(final, RUINED_STEP_QUALITY_CAP);
-  }
+  // Apply every step's cap independently: no step's verdict can be made cheaper
+  // or dearer by how well the other two steps were played.
+  final = Math.min(
+    final,
+    stepQualityCap(BROTH_CAP, broth.fraction),
+    stepQualityCap(NOODLE_CAP, noodles.fraction),
+    stepQualityCap(TOPPING_CAP, toppings.fraction),
+  );
   return { quality: clampInt(final, 0, 100), broth, noodles, toppings };
 }
 

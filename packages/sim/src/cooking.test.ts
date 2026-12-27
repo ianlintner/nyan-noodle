@@ -157,11 +157,45 @@ describe('a ruined broth is felt', () => {
     expect(complete.quality).toBe(55);
   });
 
+  it('a better topping pass never costs quality or tip, even when it flips the weakest step to broth', () => {
+    // Regression for the crossover: with lukewarm broth the bowl quality is
+    // capped at 55 regardless of which step is currently weakest, so going from
+    // "every requested topping in the wrong slot" (fraction 0.9) to the correct
+    // pass (1.0) can only help, never quietly cost a coin.
+    const lukewarm = {
+      broth: { inBandFraction: 0.4, overheated: false },
+      noodles: goodRest.noodles,
+    };
+    const sloppy = scoreBowl('shoyu', [], {
+      ...lukewarm,
+      toppings: { applied: ['nori', 'scallion', 'chashu', 'egg'] },
+    });
+    const correct = scoreBowl('shoyu', [], {
+      ...lukewarm,
+      toppings: { applied: ['nori', 'scallion'] },
+    });
+    expect(sloppy.toppings.fraction).toBeLessThan(correct.toppings.fraction);
+    expect(weakestStep(sloppy).label).toMatch(/^Broth:/);
+    expect(weakestStep(correct).label).toBe('Broth: lukewarm');
+    expect(correct.quality).toBeGreaterThanOrEqual(sloppy.quality);
+    expect(tipForQuality(correct.quality, 13)).toBeGreaterThanOrEqual(
+      tipForQuality(sloppy.quality, 13),
+    );
+  });
+
   it('a scorched bowl tips less than a steady bowl at the cheapest cart price', () => {
-    const scorched = settleBowl('shoyu', [], 6, {
-      ...goodRest,
-      broth: { inBandFraction: 1, overheated: true },
-    }, 0, 2, 10);
+    const scorched = settleBowl(
+      'shoyu',
+      [],
+      6,
+      {
+        ...goodRest,
+        broth: { inBandFraction: 1, overheated: true },
+      },
+      0,
+      2,
+      10,
+    );
     const steady = settleBowl('shoyu', [], 6, perfect(), 0, 2, 10);
     expect(scorched.quality).toBeLessThan(steady.quality);
     expect(scorched.tip).toBeLessThan(steady.tip);
@@ -194,6 +228,56 @@ describe('a ruined broth is felt', () => {
     expect(cold.tip).toBeGreaterThan(0);
     expect(cold.tip).toBeLessThan(steady.tip);
     expect(cold.weakest.label).toBe('Broth: cold');
+  });
+
+  it('cold, scorched and steady bowls each name their verdict and sort tips at every supported price', () => {
+    // The cart sells from ~6 coins up to ~40 with reputation/mastery; the
+    // review found a scorched bowl tying a steady bowl's tip at the low end.
+    const cases = {
+      cold: { ...goodRest, broth: { inBandFraction: 0, overheated: false } },
+      scorched: { ...goodRest, broth: { inBandFraction: 1, overheated: true } },
+      steady: perfect(),
+    } as const;
+    for (let price = 6; price <= 40; price += 1) {
+      const cold = settleBowl('shoyu', [], price, cases.cold, 0, 2, 10);
+      const scorched = settleBowl('shoyu', [], price, cases.scorched, 0, 2, 10);
+      const steady = settleBowl('shoyu', [], price, cases.steady, 0, 2, 10);
+      expect(cold.weakest.label, `price ${price}`).toBe('Broth: cold');
+      expect(scorched.weakest.label, `price ${price}`).toBe('Broth: scorched');
+      expect(steady.weakest.label, `price ${price}`).toBe('Broth: perfect');
+      expect(cold.quality, `price ${price}`).toBeGreaterThanOrEqual(MIN_ACCEPT_QUALITY);
+      expect(scorched.quality, `price ${price}`).toBeGreaterThanOrEqual(MIN_ACCEPT_QUALITY);
+      expect(cold.failed || scorched.failed, `price ${price}`).toBe(false);
+      expect(cold.tip, `price ${price}`).toBeLessThan(steady.tip);
+      expect(scorched.tip, `price ${price}`).toBeLessThan(steady.tip);
+      expect(cold.bonusCoins, `price ${price}`).toBeLessThan(steady.bonusCoins);
+      expect(scorched.bonusCoins, `price ${price}`).toBeLessThan(steady.bonusCoins);
+    }
+  });
+
+  it('a one-tap cold hold (only a fifth of samples in band) still passes but tips less than steady', () => {
+    // The playtest: press once, then let the needle fall. The hold lands at
+    // fraction ~0.22 (below the 0.25 cold line), so the bowl sells at the cold
+    // cap rather than being carried to full price by the other two steps.
+    const oneTap = settleBowl(
+      'shoyu',
+      [],
+      13,
+      {
+        noodles: goodRest.noodles,
+        toppings: goodRest.toppings,
+        broth: { inBandFraction: 13 / 60, overheated: false },
+      },
+      0,
+      2,
+      10,
+    );
+    const steady = settleBowl('shoyu', [], 13, perfect(), 0, 2, 10);
+    expect(oneTap.failed).toBe(false);
+    expect(oneTap.quality).toBeGreaterThanOrEqual(MIN_ACCEPT_QUALITY);
+    expect(oneTap.quality).toBeLessThan(70);
+    expect(oneTap.weakest.label).toBe('Broth: cold');
+    expect(oneTap.tip).toBeLessThan(steady.tip);
   });
 });
 
