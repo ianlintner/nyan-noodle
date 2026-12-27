@@ -178,6 +178,49 @@ for (const size of SIZES) {
       expect((await state(page)).phase, 'still in service after the pot click').toBe('service');
 
       await page.screenshot({ path: testInfo.outputPath('service.png'), scale: 'css' });
+
+      // Acceptance also calls for a check at reduced DPR with largeUi (browser
+      // zoom-out): the title must still build with crest and Play, and the
+      // optional Full screen control may be omitted but must never overlap.
+      const strained = [
+        [1024, 600, 0.75, 1],
+        [600, 600, 0.75, 1],
+      ] as const;
+      for (const [w, h, dpr, largeUi] of strained) {
+        const c = await browser.newContext({
+          baseURL: testInfo.project.use.baseURL,
+          viewport: { width: w, height: h },
+          deviceScaleFactor: dpr,
+        });
+        const p = await c.newPage();
+        try {
+          await p.goto(`${BASE}?v2=1&largeUi=${largeUi}`);
+          await p.waitForFunction(
+            () =>
+              (window as unknown as Hooks)
+                .__nyanUi!.snapshot()
+                .targets.some((t) => t.id === 'title.play'),
+            undefined,
+            { timeout: 40_000 },
+          );
+          const snap = await p.evaluate(() => (window as unknown as Hooks).__nyanUi!.snapshot());
+          const rects = snap.targets
+            .filter((t) => t.visible !== false && ['title.play', 'title.full'].includes(t.id))
+            .map((t) => t.cssRect);
+          expect(rects.length, `${w}x${h}@${dpr}+largeUi Play built`).toBeGreaterThanOrEqual(1);
+          for (let i = 0; i < rects.length; i++) {
+            for (let j = i + 1; j < rects.length; j++) {
+              const a = rects[i];
+              const b = rects[j];
+              const apart =
+                a.x >= b.x + b.w || b.x >= a.x + a.w || a.y >= b.y + b.h || b.y >= a.y + a.h;
+              expect(apart, `${w}x${h}@${dpr}+largeUi title controls overlap`).toBe(true);
+            }
+          }
+        } finally {
+          await c.close();
+        }
+      }
     } finally {
       await context.close();
     }
