@@ -236,7 +236,13 @@ test.describe('v2 counter dock', () => {
       // cat before the gesture, without waiting on wall time.
       await page.evaluate(() => {
         const v2 = (window as unknown as Hooks).__nyanV2!;
-        for (let i = 0; i < 200 && v2.bridgeState!().waitingCats === 0; i++) v2.bridgeAdvance!(100);
+        const until = performance.now() + 5_000;
+        for (
+          let i = 0;
+          i < 80 && v2.bridgeState!().waitingCats === 0 && performance.now() < until;
+          i++
+        )
+          v2.bridgeAdvance!(100);
       });
       await page.waitForFunction(
         () => (window as unknown as Hooks).__nyanV2!.bridgeState!().waitingCats > 0,
