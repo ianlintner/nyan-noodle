@@ -255,7 +255,7 @@ export class ShopScene extends Phaser.Scene {
   }
 
   private leaveBuild(): void {
-    void session.save().catch(() => undefined);
+    void session.save();
     this.scene.start(SCENE_KEYS.prep);
   }
 

@@ -41,6 +41,9 @@ const ROW_H = 30;
 export class PrepScene extends Phaser.Scene {
   private dynamic: Phaser.GameObjects.GameObject[] = [];
   private msg!: ReturnType<typeof messageLine>;
+  /** The state last painted on screen, so a save that settles late can tell whether the
+   * player is still looking at something newer. */
+  private shown: unknown = null;
 
   constructor() {
     super(PREP_SCENE_KEY);
@@ -66,20 +69,45 @@ export class PrepScene extends Phaser.Scene {
     this.exposeDebugApi();
     exposeGoalsApi();
     this.registry.set('prepReady', true);
-    this.events.once('shutdown', () => this.registry.set('prepReady', false));
+    this.registry.set('prepSaved', !session.saveFailed);
+    this.events.once('shutdown', () => {
+      this.registry.set('prepReady', false);
+    });
   }
 
   private apply(result: ActionResult): void {
     if (!result.ok) return this.msg.say(describeProgressionError(result.reason), false);
     session.update(result.state);
+    // Prep purchases are final as soon as they happen: a reload before opening the shop must
+    // return to exactly the state the player was looking at, so they are saved immediately.
     this.msg.say('');
+    this.persist();
     this.render();
+  }
+
+  /**
+   * Save the live state and track whether it is durable. On screen the change is shown at
+   * once (the sim already applied it), but the registry's `prepSaved` flag stays false while
+   * the write is in flight or after it failed, and a failure is surfaced on the message
+   * line (the title screen Export is the escape hatch, as on the Report).
+   */
+  private persist(): void {
+    this.registry.set('prepSaved', false);
+    void session.save().then((outcome) => {
+      // A refused newer action leaves the previous outcome in charge of the indicator.
+      if (session.saveAttempts !== outcome.attempt) return;
+      this.registry.set('prepSaved', outcome.ok);
+      if (!outcome.ok && this.sys.isActive() && session.state === this.shown) {
+        this.msg.say('Could not save - use Export on the title screen', false);
+      }
+    });
   }
 
   private render(): void {
     for (const o of this.dynamic) o.destroy();
     const before = new Set(this.children.list);
     this.draw();
+    this.shown = session.state;
     this.dynamic = this.children.list.filter((o) => !before.has(o) && !o.getData('nyanCoach'));
   }
 
@@ -157,7 +185,7 @@ export class PrepScene extends Phaser.Scene {
       this.scene.start(SCENE_KEYS.upgrades),
     );
     createButton(this, 102, NATIVE_HEIGHT - 26, 60, 18, 'Title', () => {
-      void session.save().catch(() => undefined);
+      void session.save();
       this.scene.start(SCENE_KEYS.title);
     });
     createButton(this, NATIVE_WIDTH - 126, NATIVE_HEIGHT - 26, 120, 18, 'Open the shop!', () => {
@@ -169,7 +197,7 @@ export class PrepScene extends Phaser.Scene {
           false,
         );
       }
-      void session.save().catch(() => undefined);
+      void session.save();
       this.scene.start(SERVICE_SCENE_KEY, { session: true });
     });
   }
@@ -217,6 +245,11 @@ export class PrepScene extends Phaser.Scene {
   private exposeDebugApi(): void {
     const api = {
       state: () => JSON.parse(JSON.stringify(session.state)) as unknown,
+      /** The status/error line currently on screen, for e2e assertions. */
+      message: () => this.msg.text.text,
+      // The debug hooks take raw numbers/ids from test code: `buyStock`/`adjustPrice` reject
+      // malformed values themselves, and a recipe id that is not on the menu is refused by
+      // `toggleMenu`/`adjustPrice` with `not-owned` (never written into the save).
       buy: (n: number) => this.apply(buyStock(session.state, n)),
       toggle: (id: RecipeId) => this.apply(toggleMenu(session.state, id)),
       price: (id: RecipeId, d: number) => this.apply(adjustPrice(session.state, id, d)),

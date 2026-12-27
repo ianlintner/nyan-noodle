@@ -83,7 +83,7 @@ export class UpgradeScene extends Phaser.Scene {
     if (!result.ok) return this.msg.say(describeProgressionError(result.reason), false);
     session.update(result.state);
     this.msg.say(done);
-    void session.save().catch(() => undefined);
+    void session.save();
     this.render();
   }
 
@@ -197,7 +197,7 @@ export class UpgradeScene extends Phaser.Scene {
       16,
       'Build / expand shop',
       () => {
-        void session.save().catch(() => undefined);
+        void session.save();
         this.scene.start(SHOP_SCENE_KEY, { session: true, mode: 'build' });
       },
     );

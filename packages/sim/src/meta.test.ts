@@ -77,6 +77,17 @@ describe('prep', () => {
     }
     expect(s.priceAdjust.shoyu).toBe(PRICE_ADJUST_MAX);
   });
+
+  it('refuses malformed quantities and price steps instead of writing NaN/null into state', () => {
+    const s = createSimState(1, 'cart');
+    // NaN/Infinity/fractions would serialize as JSON `null` and poison the next load.
+    for (const bad of [NaN, Infinity, -Infinity, 1.5, 0, -5]) {
+      expect(buyStock(s, bad)).toEqual({ ok: false, reason: 'unknown' });
+    }
+    for (const bad of [NaN, Infinity, -Infinity, 0.5, '1' as unknown as number]) {
+      expect(adjustPrice(s, 'shoyu', bad)).toEqual({ ok: false, reason: 'unknown' });
+    }
+  });
 });
 
 describe('progression gating by Reputation Stars', () => {
