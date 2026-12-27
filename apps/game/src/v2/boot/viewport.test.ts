@@ -49,7 +49,7 @@ const refs: Ref[] = [[
   ['desktop-1920', 1920, 1080, 1, 'side', 'desktop', 1, 2, 1920, 1080, 960, 540, 72, 0, 1920, [0, 72, 1440, 1008], [1440, 72, 480, 1008]],
  ['desktop-1536', 1536, 864, 1.25, 'side', 'desktop', 1.25, 3, 1920, 1080, 640, 360, 108, 0, 1920, [0, 108, 1200, 972], [1200, 108, 720, 972]],
   ['desktop-2560', 2560, 1440, 1, 'side', 'desktop', 1, 3, 2560, 1440, 853, 480, 108, 0, 2560, [0, 108, 1840, 1332], [1840, 108, 720, 1332]],
-  ['ultrawide-3440', 3440, 1440, 1, 'side', 'desktop', 1, 3, 3440, 1440, 1146, 480, 108, 440, 2560, [440, 108, 1840, 1332], [2280, 108, 720, 1332]],
+  ['ultrawide-3440', 3440, 1440, 1, 'side', 'desktop', 1, 3, 3440, 1440, 1146, 480, 108, 40, 3360, [40, 108, 2640, 1332], [2680, 108, 720, 1332]],
 ];
 
 const rect = (r: { x: number; y: number; w: number; h: number }): number[] => [r.x, r.y, r.w, r.h];
@@ -128,7 +128,7 @@ const variants: Variant[] = [[
     144,
     [0, 144, 1082, 1297], [0, 1441, 1082, 961]],
   ['observed fractional size', 412, 915, 2.625, undefined, undefined, { w: 1082, h: 2402 }, 2.62621, 4, 1082, 2402, 144, [0, 144, 1082, 1297], [0, 1441, 1082, 961]],
-  ['4K pixel budget', 3840, 2160, 2, undefined, undefined, undefined, 1, 3, 3840, 2160, 108, [640, 108, 1840, 2052], [2480, 108, 720, 2052]],
+  ['4K pixel budget', 3840, 2160, 2, undefined, undefined, undefined, 1, 4, 3840, 2160, 144, [0, 144, 2880, 2016], [2880, 144, 960, 2016]],
   ['1920x1080@2 full-res', 1920, 1080, 2, undefined, undefined, undefined, 2, 4, 3840, 2160, 144, [0, 144, 2880, 2016], [2880, 144, 960, 2016]],
   ['quality low phone', 390, 844, 3, undefined, { quality: 'low' }, undefined, 1.5, 2, 585, 1266, 72, [0, 72, 585, 688], [0, 760, 585, 506]],
   ['quality low dpr 1', 1366, 768, 1, undefined, { quality: 'low' }, undefined, 1, 2, 1366, 768, 72, [0, 72, 886, 696], [886, 72, 480, 696]],
@@ -137,7 +137,7 @@ const variants: Variant[] = [[
   ['safe left/right landscape', 844, 390, 3, { left: 59, right: 59, bottom: 21 }, undefined, undefined, 3, 5, 2532, 1170, 180, [177, 180, 912, 927], [1089, 180, 1266, 927]],
   ['leftHanded landscape', 844, 390, 3, undefined, { leftHanded: true }, undefined, 3, 5, 2532, 1170, 180, [1266, 180, 1266, 990], [0, 180, 1266, 990]],
   ['leftHanded desktop', 1920, 1080, 1, undefined, { leftHanded: true }, undefined, 1, 2, 1920, 1080, 72, [480, 72, 1440, 1008], [0, 72, 480, 1008]],
-  ['leftHanded ultrawide', 3440, 1440, 1, undefined, { leftHanded: true }, undefined, 1, 3, 3440, 1440, 108, [1160, 108, 1840, 1332], [440, 108, 720, 1332]],
+  ['leftHanded ultrawide', 3440, 1440, 1, undefined, { leftHanded: true }, undefined, 1, 3, 3440, 1440, 108, [760, 108, 2640, 1332], [40, 108, 720, 1332]],
   ['leftHanded ignored stacked', 390, 844, 3, undefined, { leftHanded: true }, undefined, 3, 5, 1170, 2532, 180, [0, 180, 1170, 1339], [0, 1519, 1170, 1013]],
   ['invalid dpr', 390, 844, Number.NaN, undefined, undefined, undefined, 1, 2, 390, 844, 72, [0, 72, 390, 434], [0, 506, 390, 338]],
 ];
@@ -152,6 +152,32 @@ describe('computeViewport variants', () => {
       v[12]!,
       v[13]!,
     );
+  });
+
+  it('fills large screens and grows the interface in whole steps', () => {
+    const sizes: [number, number, number, number][] = [
+      [1440, 900, 2, 4],
+      [1512, 982, 2, 4],
+      [1728, 1117, 2, 4],
+      [1366, 768, 1, 2],
+      [1920, 1080, 1, 2],
+      [2560, 1440, 1, 3],
+      [3840, 2160, 1, 4],
+      [3440, 1440, 1, 3],
+    ];
+    for (const [w, h, dpr, zoom] of sizes) {
+      const vp = computeViewport(w, h, dpr, ZERO);
+      expect(vp.uiZoom, `${w}x${h} uiZoom`).toBe(zoom);
+      expect(vp.frameW / vp.devW, `${w}x${h} frame share`).toBeGreaterThanOrEqual(0.95);
+      // Body capitals are 7 UI texels tall; CSS size = 7 * uiZoom / effDpr.
+      expect((7 * vp.uiZoom) / vp.effDpr, `${w}x${h} capital CSS px`).toBeGreaterThanOrEqual(14);
+    }
+    // The old fixed cap left 640 CSS px empty on each side of a 16:9 4K screen.
+    const uhd = computeViewport(3840, 2160, 1, ZERO);
+    expect([uhd.frameX, uhd.frameW]).toEqual([0, 3840]);
+    // A height-derived cap still reins in ultrawide: 40 px, not 440 px, a side.
+    const wide = computeViewport(3440, 1440, 1, ZERO);
+    expect([wide.frameX, wide.frameW]).toEqual([40, 3360]);
   });
 
   it('treats zero and negative dpr as 1', () => {

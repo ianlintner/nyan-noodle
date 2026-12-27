@@ -30,12 +30,16 @@ export function cameraZoom(stage: Rect, room: RoomBounds, effDpr: number): numbe
  * Scroll in texels. At fit zoom the room is centred in the stage; at larger
  * zoom the follow target is centred and clamped to the room. Scroll is snapped
  * so scroll * zoom is an exact integer (device-pixel aligned rendering).
+ * On desktop stages with a lot of spare height, fit rooms are anchored to the
+ * bottom edge: the alley backdrop still fills the top and the cart no longer
+ * floats in the middle of a wide, empty street.
  */
 export function cameraScroll(
   stage: Rect,
   room: RoomBounds,
   effDpr: number,
   followTarget?: FollowTarget,
+  anchorBottom = false,
 ): WorldCamera {
   const Z = cameraZoom(stage, room, effDpr);
   const fit = Math.min(Math.floor(stage.w / room.w), Math.floor(stage.h / room.h));
@@ -45,10 +49,13 @@ export function cameraScroll(
   const maxX = maxScroll(room.w, stage.w);
   const maxY = maxScroll(room.h, stage.h);
   if (Z <= fit) {
+    const spare = stage.h - room.h * Z;
     return {
       zoom: Z,
       scrollX: snap((room.w - stage.w / Z) / 2),
-      scrollY: snap((room.h - stage.h / Z) / 2),
+      scrollY: snap(
+        anchorBottom && spare >= 64 * effDpr ? room.h - stage.h / Z : (room.h - stage.h / Z) / 2,
+      ),
     };
   }
   const target = followTarget ?? { x: room.w / 2, y: room.h / 2 };
@@ -68,8 +75,9 @@ export function applyWorldCamera(
   room: RoomBounds,
   effDpr: number,
   followTarget?: FollowTarget,
+  anchorBottom = false,
 ): WorldCamera {
-  const model = cameraScroll(stage, room, effDpr, followTarget);
+  const model = cameraScroll(stage, room, effDpr, followTarget, anchorBottom);
   cam
     .setViewport(stage.x, stage.y, stage.w, stage.h)
     .setOrigin(0, 0)

@@ -11,6 +11,9 @@ import { outlineShare } from './outline.mjs';
 const OUTLINED = /^(cat|food|prop)\//;
 const ALL = [...tabbyFrames(), ...bowlFrames(), ...cartFrames()];
 
+let cachedSpike;
+const spike = () => (cachedSpike ??= buildSpike());
+
 function sizeFor(key) {
   if (key.startsWith('cat/tabby/')) return [32, 48];
   if (key.startsWith('tile/cart_floor')) return [32, 32];
@@ -46,7 +49,9 @@ describe('frame table', () => {
 });
 
 describe('spike outputs', () => {
-  // buildSpike() renders every demo frame; it takes several seconds on a slow runner.
+  // buildSpike() has no cache; render once and share the outputs so the other
+  // two checks do not each rebuild every spike still. It renders every demo
+  // frame, so it takes several seconds on a slow runner (hence the timeouts).
   it('is deterministic across two builds', () => {
     const a = buildSpike();
     const b = buildSpike();
@@ -55,7 +60,7 @@ describe('spike outputs', () => {
   }, 30_000);
 
   it('emits the piece sheets and two correctly sized stills', () => {
-    const out = buildSpike();
+    const out = spike();
     expect(decodePng(out.get('docs/art/spike/pieces/cat-tabby.png'))).toMatchObject({
       w: 512,
       h: 48,
@@ -75,7 +80,7 @@ describe('spike outputs', () => {
   }, 30_000);
 
   it('has no off-palette pixels in any piece sheet', () => {
-    for (const [path, buf] of buildSpike()) {
+    for (const [path, buf] of spike()) {
       if (!path.startsWith('docs/art/spike/pieces/')) continue;
       expect(offPalettePixels(decodePng(buf)), path).toEqual([]);
     }

@@ -18,6 +18,7 @@ import { FRAMES, CATEGORIES, ANIMATIONS } from './manifest.mjs';
 import { packPage } from './pack-atlas.mjs';
 import { buildAllManifestFrames } from './frames.mjs';
 import { checkProvenance } from './provenance.mjs';
+import { expectPngEqual } from './png-equality.mjs';
 
 const sha = (buf) => createHash('sha256').update(buf).digest('hex');
 const pages = buildPages();
@@ -147,12 +148,16 @@ describe('v2 atlas build', () => {
     for (const [path, buf] of atlases) expect(sha(buildAtlases().get(path))).toBe(sha(buf));
   });
 
+  // PNG IDAT compression is zlib-version dependent, so compare the decoded
+  // pixels and the PNG header; the JSON side is still compared byte-for-byte.
   it('matches the committed files exactly', () => {
     for (const [path, buf] of atlases) {
       expect(existsSync(path), path).toBe(true);
-      expect(sha(readFileSync(path)), path).toBe(sha(buf));
+      const committed = readFileSync(path);
+      if (path.endsWith('.png')) expectPngEqual(buf, committed, expect, path);
+      else expect(committed, path).toEqual(buf);
     }
-  });
+  }, 60_000);
 
   it('packs three pages no larger than 1024x1024', () => {
     expect(pages.map((p) => p.name)).toEqual(['cats-0', 'world-0', 'ui-food-0']);

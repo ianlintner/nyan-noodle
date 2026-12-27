@@ -280,6 +280,10 @@ export class WorldScene extends Phaser.Scene {
       ROOM_SIZES[this.room],
       this.vp.effDpr,
       this.followTarget,
+      // Only the Cart has an alley backdrop that follows the camera and fills
+      // the space above a bottom-anchored room. Upgraded rooms draw to a fixed
+      // room bound, so anchoring them would leave a bare night-sky void.
+      this.room === 'cart' && this.vp.family === 'side' && this.vp.size === 'desktop',
     );
     this.registry.set('v2WorldCamera', camera);
     this.stage?.updateLayout(this.cameras.main);

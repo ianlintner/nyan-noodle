@@ -335,3 +335,31 @@ describe('camera in a room bigger than the screen', () => {
     expect(room.view()).toEqual(title);
   });
 });
+
+describe('framing a fitted room on a wide desktop stage', () => {
+  it('anchors the Cart to the bottom, where its alley backdrop fills the space above', () => {
+    const room = open('cart', [1920, 1080, 1]);
+    const vp = computeViewport(1920, 1080, 1, NO_INSETS);
+    const cam = (
+      room.scene as unknown as { registry: { get: (k: string) => unknown } }
+    ).registry.get('v2WorldCamera') as { zoom: number; scrollY: number };
+    // The cart's bottom edge sits on the bottom of the stage.
+    const bottom = vp.stage.y - cam.scrollY * cam.zoom + ROOM_SIZES.cart.h * cam.zoom;
+    expect(bottom).toBe(vp.stage.y + vp.stage.h);
+    expect(room.view().h).toBeCloseTo(vp.stage.h / cam.zoom, 6);
+  });
+
+  it('leaves upgraded rooms centred: they have no camera-following backdrop', () => {
+    for (const tier of ['stall', 'small-shop', 'ramen-bar', 'grand-hall'] as const) {
+      const room = open(tier, [1366, 768, 1]);
+      const vp = computeViewport(1366, 768, 1, NO_INSETS);
+      const cam = (
+        room.scene as unknown as { registry: { get: (k: string) => unknown } }
+      ).registry.get('v2WorldCamera') as { zoom: number; scrollY: number };
+      const spare = vp.stage.h - ROOM_SIZES[tier].h * cam.zoom;
+      if (spare < 64) continue; // too little spare height to have anchored anyway
+      const bottom = vp.stage.y - cam.scrollY * cam.zoom + ROOM_SIZES[tier].h * cam.zoom;
+      expect(bottom, `${tier} centred`).toBeLessThan(vp.stage.y + vp.stage.h);
+    }
+  });
+});
