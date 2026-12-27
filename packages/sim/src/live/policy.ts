@@ -90,10 +90,16 @@ function nextCook(
     if (!gold && staffed(day, 'noodles')) return null;
     return { t: 'noodles', stop: stop(cat) };
   }
-  // Chill adds only the first topping when Mochi is not on staff.
-  if (opts.chill && !staffed(day, 'toppings') && counter.toppingsAdded.length === 0) {
-    const first = cat.requiredToppings[0];
-    if (first !== undefined) return { t: 'topping', id: first };
+  // Chill adds only the first topping when Mochi is not on staff, then serves
+  // the two-topping bowl with what it has on the next reaction tick.
+  if (opts.chill && !staffed(day, 'toppings')) {
+    if (counter.toppingsAdded.length === 0) {
+      const first = cat.requiredToppings[0];
+      if (first !== undefined) return { t: 'topping', id: first };
+    }
+    if (cat.requiredToppings.length > 1 && counter.toppingsAdded.length >= 1) {
+      return { t: 'serve' };
+    }
   }
   if (missing !== undefined) {
     if (!gold && staffed(day, 'toppings')) return null;

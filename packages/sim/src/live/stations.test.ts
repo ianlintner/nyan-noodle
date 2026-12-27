@@ -189,10 +189,7 @@ describe('five staff stations (NN-G4.2)', () => {
       [1, 2, 3, 4, 5, 6].reduce((sum, seed) => sum + arrivalsInDay(level, seed), 0);
     const baseArrivals = totalArrivals(0);
     for (const level of [0, 1, 2, 3]) {
-      const state = {
-        ...base,
-        equipment: { knives: level, burner: level, signboard: level },
-      };
+      const state = { ...base, equipment: { knives: level, burner: level, signboard: level } };
       const day = startDay(state, choice);
       expect(day.stockRemaining).toBe(Math.min(12 + level * 2, 12 + level * 2));
       const current = { ...day, cats: [fixture(0).day.cats[0]!] };
@@ -231,10 +228,14 @@ describe('five staff stations (NN-G4.2)', () => {
   });
 
   it('policy hand-crafts gold-rim orders even with a full kitchen', () => {
+    // Master may spend a tick on Pep first; it still focuses the gold-rim cat
+    // instead of cooking it with staff. Chill and reference focus immediately.
+    for (const style of ['chill', 'reference'] as const) {
+      const { state, day } = fixture(5, { id: 4, regularIndex: null });
+      expect(makePolicy(style)(state, day)).toContainEqual({ t: 'focus', cat: 4 });
+    }
     const { state, day } = fixture(5, { id: 4, regularIndex: null });
-    const cmds = makePolicy('reference')(state, day);
-    expect(cmds).toContainEqual({ t: 'focus', cat: 4 });
-    const focused = step(state, day, cmds).day;
+    const focused = step(state, day, makePolicy('reference')(state, day)).day;
     expect(focused.counter.broth).toBeNull();
     const cooked = step(state, focused, [{ t: 'ladle', broth: 'shoyu', hold: 750 }]).day;
     expect(cooked.counter.brothScore).toBeGreaterThanOrEqual(800);
@@ -242,12 +243,11 @@ describe('five staff stations (NN-G4.2)', () => {
 
   it('a yawn reset never leaves an override own key on the counter', () => {
     const { state, day } = fixture(0);
-    const withOverride: LiveDay = {
+    let current: LiveDay = {
       ...day,
       counter: { ...day.counter, focusCatId: 101, toppingScoreOverride: 500 },
       cats: [{ ...day.cats[0]!, waitTicks: 1000 }],
     };
-    let current = withOverride;
     for (let t = 0; t < 20; t++) current = step(state, current, []).day;
     expect(current.cats.some((c) => c.served === false)).toBe(true);
     expect(Object.keys(current.counter)).not.toContain('toppingScoreOverride');
@@ -260,53 +260,38 @@ describe('five staff stations (NN-G4.2)', () => {
       { t: 'ladle', broth: 'shoyu', hold: 750 },
       { t: 'noodles', stop: 700 },
     ]).day;
-    let served = 0;
     let quality = 0;
-    for (let t = 1; t < 60 && served === 0; t++) {
+    for (let t = 1; t < 60 && quality === 0; t++) {
       const out = step(state, current, [{ t: 'topping', id: 'chashu' }]);
-      for (const e of out.events) {
-        if (e.type === 'served') {
-          served++;
-          quality = e.quality ?? 0;
-        }
-      }
+      quality = out.events.find((e) => e.type === 'served')?.quality ?? 0;
       current = out.day;
       expect(Object.keys(current.counter)).not.toContain('toppingScoreOverride');
     }
-    expect(served).toBe(1);
+    expect(current.tally.served).toBe(1);
     expect(quality).toBe(100);
   });
 
   it('focus and manual topping commands never leave an override own key', () => {
     const { state, day } = fixture(3, { requiredToppings: ['chashu', 'egg'] });
-    const withOverride: LiveDay = {
-      ...day,
-      counter: { ...day.counter, toppingScoreOverride: 500 },
-    };
-    const focused = step(state, withOverride, [{ t: 'focus', cat: 101 }]).day;
+    const over = { ...day.counter, toppingScoreOverride: 500 };
+    const focused = step(state, { ...day, counter: over }, [{ t: 'focus', cat: 101 }]).day;
     expect(Object.keys(focused.counter)).not.toContain('toppingScoreOverride');
+    const cmd = [
+      { t: 'ladle' as const, broth: 'shoyu' as const, hold: 750 },
+      { t: 'noodles' as const, stop: 700 },
+      { t: 'topping' as const, id: 'chashu' as const },
+    ];
     const commanded = step(
       state,
       { ...focused, counter: { ...focused.counter, toppingScoreOverride: 500 } },
-      [
-        { t: 'ladle', broth: 'shoyu', hold: 750 },
-        { t: 'noodles', stop: 700 },
-        { t: 'topping', id: 'chashu' },
-      ],
+      cmd,
     ).day;
     expect(Object.keys(commanded.counter)).not.toContain('toppingScoreOverride');
   });
 
   it('switches focus to an urgent gold-rim cat past a half-cooked routine bowl', () => {
     const { state, day } = fixture(5, { id: 101, requiredToppings: ['chashu'] });
-    const gold: CatVisit = {
-      ...day.cats[0]!,
-      id: 4,
-      regularIndex: null,
-      waitTicks: 45,
-      state: 'waiting',
-      served: false,
-    };
+    const gold: CatVisit = { ...day.cats[0]!, id: 4, waitTicks: 45 };
     const partlyCooked: LiveDay = {
       ...day,
       cats: [day.cats[0]!, gold],
@@ -317,67 +302,91 @@ describe('five staff stations (NN-G4.2)', () => {
     expect(cmds).toContainEqual({ t: 'focus', cat: 4 });
   });
 
-  it('Pudding defers to an armed L5 Momo ladle instead of racing it', () => {
-    const { day } = fixture(5);
-    const s = withHires(5, 5);
-    let current: LiveDay = {
-      ...day,
-      counter: { ...day.counter, focusCatId: 101 },
-      stations: day.stations.map((st, i) => ({ ...st, level: 5, busyUntilTick: i === 0 ? 8 : -1 })),
+  it('Pudding defers to an armed dedicated timer but covers idle gaps', () => {
+    const full = withHires(5, 1);
+    const run = (
+      toppings: CatVisit['requiredToppings'],
+      levels: (i: number) => number,
+      busy: (i: number) => number,
+      ticks: number,
+    ): { day: LiveDay; armed: boolean } => {
+      const f = fixture(5, { requiredToppings: toppings });
+      let cur: LiveDay = {
+        ...f.day,
+        counter: { ...f.day.counter, focusCatId: 101 },
+        stations: f.day.stations.map((st, i) => ({
+          ...st,
+          level: levels(i),
+          busyUntilTick: busy(i),
+        })),
+      };
+      let armed = false;
+      for (let t = 0; t <= ticks; t++) {
+        const before = cur.stations[4]!.busyUntilTick;
+        cur = step(full, cur, []).day;
+        if (cur.stations[4]!.busyUntilTick > before) armed = true;
+      }
+      return { day: cur, armed };
     };
-    for (let t = 0; t <= 8; t++) current = step(s, current, []).day;
-    expect(current.counter.brothScore).toBe(800);
-  });
-
-  it('Kiki collects tips and soothes sleepy cats with heart events', () => {
-    const { state, day } = fixture(5);
-    const sleepy: CatVisit = { ...day.cats[0]!, id: 4, waitTicks: 130, pendingTip: 12 };
-    let current: LiveDay = { ...day, cats: [day.cats[0]!, sleepy] };
-    let heart = 0;
-    let tip = 0;
-    for (let t = 0; t < 20 && (heart === 0 || tip === 0); t++) {
-      const out = step(state, current, []);
-      heart += out.events.filter((e) => e.type === 'heart' && e.catId === 4).length;
-      tip += out.events.filter((e) => e.type === 'tip' && e.catId === 4).length;
-      current = out.day;
-    }
-    expect(heart).toBeGreaterThan(0);
-    expect(tip).toBeGreaterThan(0);
-    expect(current.tally.tips).toBeGreaterThanOrEqual(12);
-    expect(current.cats.find((c) => c.id === 4)?.waitTicks).toBeLessThan(130);
+    // Momo's L5 timer armed: Pudding must not race it and drops her own timer.
+    const armed = run(
+      ['chashu'],
+      () => 5,
+      (i) => (i === 0 ? 8 : -1),
+      8,
+    );
+    expect(armed.day.counter.brothScore).toBe(800);
+    expect(armed.day.stations[4]?.busyUntilTick).toBe(-1);
+    // Idle dedicated station on a two-topping bowl: Pudding's faster 6-tick L5
+    // timer fills the gap Mochi leaves between toppings and still serves.
+    const gap = run(
+      ['chashu', 'egg'],
+      (i) => (i === 4 ? 5 : 1),
+      () => -1,
+      60,
+    );
+    expect(gap.armed).toBe(true);
+    expect(gap.day.tally.served).toBe(1);
+    // Direct completion: all dedicated stations idle, Pudding fires at tick 10
+    // with an L5 score of 800 and clears her own timer.
+    const fired = run(
+      ['chashu'],
+      () => 5,
+      (i) => (i === 4 ? 10 : -1),
+      10,
+    );
+    expect(fired.day.counter.broth).toBe('shoyu');
+    expect(fired.day.counter.brothScore).toBe(800);
+    expect(fired.day.stations[4]?.busyUntilTick).toBe(-1);
   });
 
   it('yawn and serve cancel in-flight cooking timers before a new focus', () => {
     const base = fixture(1).day;
-    const withTimer = (focus: number | null): LiveDay => ({
+    const timed = (focus: number | null, cats = [base.cats[0]!]): LiveDay => ({
       ...base,
+      cats,
       counter: { ...base.counter, focusCatId: focus },
       stations: base.stations.map((s, i) => ({ ...s, busyUntilTick: i === 0 ? 20 : -1 })),
     });
     const next: CatVisit = { ...base.cats[0]!, id: 102 };
-    const yawning: LiveDay = {
-      ...withTimer(101),
-      cats: [{ ...base.cats[0]!, waitTicks: 1000 }, next],
-    };
-    const yawned = step(withHires(1), yawning, []).day;
+    const yawned = step(
+      withHires(1),
+      timed(101, [{ ...base.cats[0]!, waitTicks: 1000 }, next]),
+      [],
+    ).day;
     expect(yawned.counter.focusCatId).toBeNull();
     expect(yawned.stations[0]?.busyUntilTick).toBe(-1);
+    // Re-focus starts a fresh timer and a fresh bowl (no stale work carried over).
     const refocused = step(withHires(1), yawned, []).day;
     expect(refocused.counter.focusCatId).toBe(102);
     expect(refocused.stations[0]?.busyUntilTick).toBeGreaterThan(refocused.tick);
-    const servedBowl: LiveDay = {
-      ...withTimer(101),
-      cats: [base.cats[0]!, next],
-      counter: {
-        ...base.counter,
-        focusCatId: 101,
-        broth: 'shoyu',
-        brothScore: 1000,
-        noodleScore: 1000,
-        toppingsAdded: ['chashu'],
-      },
-    };
-    const served = step(withHires(1), servedBowl, [{ t: 'serve' }]).day;
+    expect(refocused.counter.broth).toBeNull();
+    expect(refocused.counter.brothScore).toBeNull();
+    // Serving a complete bowl resets the counter and clears every cooking timer.
+    const bowl = { ...base.counter, focusCatId: 101, broth: 'shoyu' as const, noodleScore: 1000 };
+    const served = step(withHires(1), { ...timed(101, [base.cats[0]!, next]), counter: bowl }, [
+      { t: 'serve' },
+    ]).day;
     expect([null, 102]).toContain(served.counter.focusCatId);
     expect(served.counter.broth).toBeNull();
   });

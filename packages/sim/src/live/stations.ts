@@ -194,37 +194,43 @@ export function stepStations(d: Draft, events: LiveEvent[], knivesBonus = 0): vo
   stepAllRound(d, events, knivesBonus);
 }
 
+/**
+ * Pudding (all-round) covers the first unfilled cooking step whose dedicated
+ * station is not already armed (`busyUntilTick > d.tick`). Armed dedicated
+ * stations fire earlier in roster order and clear their own timer, so she
+ * never races or replaces a dedicated station's score. When she completes a
+ * step she clears that step's dedicated timer too, leaving nothing dangling.
+ */
 function stepAllRound(d: Draft, events: LiveEvent[], knivesBonus: number): void {
   const s = stationAt(d, 4, 'all-round');
   if (!s) return;
   const cat = focusedRoutine(d);
   if (!cat) return;
+  const pep = isPep(d, s);
+  const score = staffScore(s.level, pep);
+  const duration = Math.max(2, pep ? 4 : s.level >= 3 ? 6 : 8);
   const complete = s.busyUntilTick === d.tick;
   const armed = s.busyUntilTick > d.tick;
-  // A hired dedicated station owns its cooking step end-to-end. Pudding must
-  // not start or complete that step, even on the tick the dedicated timer
-  // expires and clears itself: otherwise a faster all-round timer would
-  // replace the dedicated station's level-based score (300/425/550/675/800).
-  const owned = (role: StationState['role']): boolean =>
-    d.stations.some((st) => st.role === role && st.level >= 1);
-  const stepRole = (): StationState['role'] | undefined => {
-    if (d.counter.broth === null) return 'broth';
-    if (d.counter.noodleScore === null) return 'noodles';
-    if (cat.requiredToppings.some((t) => !d.counter.toppingsAdded.includes(t))) return 'toppings';
-    return undefined;
-  };
-  const role = stepRole();
+  const missing = cat.requiredToppings.find((t) => !d.counter.toppingsAdded.includes(t));
+  const role: StationState['role'] | undefined =
+    d.counter.broth === null
+      ? 'broth'
+      : d.counter.noodleScore === null
+        ? 'noodles'
+        : missing !== undefined
+          ? 'toppings'
+          : undefined;
   if (role === undefined) {
     if (complete) setBusy(d, 4, -1);
     return;
   }
-  if (owned(role)) {
-    if (complete) setBusy(d, 4, -1);
+  const dedicated = d.stations.findIndex((st) => st.role === role && st.level >= 1);
+  if (dedicated >= 0 && d.stations[dedicated]!.busyUntilTick > d.tick) {
+    // Defer to the armed dedicated station; drop any Pudding timer so it
+    // cannot fire later at her (possibly lower) level score.
+    if (!armed) setBusy(d, 4, -1);
     return;
   }
-  const pep = isPep(d, s);
-  const score = staffScore(s.level, pep);
-  const duration = Math.max(2, pep ? 4 : s.level >= 3 ? 6 : 8);
   if (complete) {
     if (role === 'broth') {
       d.counter = { ...d.counter, broth: cat.recipeId, brothScore: score };
@@ -233,6 +239,7 @@ function stepAllRound(d: Draft, events: LiveEvent[], knivesBonus: number): void 
     } else {
       placeTopping(d, cat, s.level, pep, events, knivesBonus);
     }
+    if (dedicated >= 0) setBusy(d, dedicated, -1);
     setBusy(d, 4, -1);
     if (role !== 'broth') maybeAutoServe(d, events, knivesBonus);
   } else if (!armed) {

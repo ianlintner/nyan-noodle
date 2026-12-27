@@ -56,8 +56,7 @@ function run(
   tick: number,
   cmds: readonly Command[],
 ): { day: LiveDay; events: readonly LiveEvent[]; executed: readonly Command[] } {
-  const result = step(state, { ...day, tick }, cmds);
-  return result;
+  return step(state, { ...day, tick }, cmds);
 }
 
 function serveCmds(recipe: 'shoyu' | 'miso' | 'tonkotsu' = 'shoyu') {
@@ -301,11 +300,8 @@ describe('counter commands', () => {
 describe('policies cooperate with staffed stations', () => {
   const NAMES = ['Momo', 'Taro', 'Mochi', 'Kiki', 'Pudding'] as const;
   function crew(hires: number, manualServe: boolean) {
-    const base = createSimState(11, 'stall');
-    const state = {
-      ...base,
-      staff: createStaffModel(NAMES.slice(0, hires).map((n, i) => createStaff(i + 1, n, 1))),
-    };
+    const staff = createStaffModel(NAMES.slice(0, hires).map((n, i) => createStaff(i + 1, n, 1)));
+    const state = { ...createSimState(11, 'stall'), staff };
     const day = startDay(state, choice, { manualServe });
     const cat = {
       ...armedDay().day.cats[0]!,
@@ -362,34 +358,40 @@ describe('policies cooperate with staffed stations', () => {
     );
     const state = { ...base, staff: createStaffModel(roster), stock: 50 };
     const day = startDay(state, choice);
-    let current: LiveDay = {
-      ...day,
-      cats: [{ ...armedDay().day.cats[0]!, id: 101 }],
-      seats: [1],
-      nextArrivalTick: 5000,
-    };
+    const cats = [{ ...armedDay().day.cats[0]!, id: 101 }];
+    let current: LiveDay = { ...day, cats, seats: [1], nextArrivalTick: 5000 };
     let ladder: LiveDay['counter'] | undefined;
     let quality = -1;
     for (let t = 0; t < 60 && quality < 0; t++) {
       const out = step(state, current, t === 0 ? [{ t: 'focus', cat: 101 }] : []);
-      // The counter resets on serve, so keep the last pre-serve snapshot.
       if (out.day.counter.broth !== null && out.day.tally.served === 0) ladder = out.day.counter;
       quality = out.events.find((e) => e.type === 'served')?.quality ?? -1;
       current = out.day;
     }
     expect(ladder?.brothScore).toBe(300);
     expect(ladder?.noodleScore).toBe(300);
-    // The final topping is attached and served in the same tick, so its score
-    // is reflected in the served quality: all three L1 stations score 300 -> 72.
+    // Final topping attaches and serves in one tick: three L1 scores of 300 -> 72.
     expect(quality).toBe(72);
   });
 
   it('clamps malformed imported equipment levels before live arithmetic', () => {
-    const base = createSimState(11, 'stall');
-    const state = { ...base, equipment: { knives: NaN, burner: 2.5, signboard: -1 } };
+    const equipment = { knives: NaN, burner: 2.5, signboard: -1 };
+    const state = { ...createSimState(11, 'stall'), equipment };
     const day = startDay(state, choice);
     expect(Number.isFinite(day.stockRemaining)).toBe(true);
     const next = step(state, day, [{ t: 'focus', cat: 101 }]).day;
     expect(Number.isFinite(next.nextArrivalTick)).toBe(true);
+  });
+
+  it('chill serves an unstaffed two-topping bowl after only the first topping', () => {
+    const { state, day } = crew(0, false);
+    let current = day;
+    let tops = 0;
+    for (let t = 0; t < 200 && current.tally.served === 0; t++) {
+      const cmds = makePolicy('chill')(state, current);
+      tops += cmds.filter((c) => c.t === 'topping').length;
+      current = step(state, current, cmds).day;
+    }
+    expect([current.tally.served, tops]).toEqual([1, 1]);
   });
 });
