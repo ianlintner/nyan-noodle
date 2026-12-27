@@ -9,6 +9,7 @@ import {
   type SimState,
 } from '@nyan-noodle/sim';
 import { NATIVE_HEIGHT, NATIVE_WIDTH } from '../config';
+import { overShopFullscreen } from '../display/fullscreen';
 import { createButton, drawPanel, pixelText, type ButtonHandle } from '../theme/hud';
 import type { BuildController, BuildTool } from '../build/BuildController';
 import { BuildPanel } from '../build/BuildPanel';
@@ -39,9 +40,9 @@ export interface ShopHud {
   touchUi: ShopTouchUi;
 }
 
-/** True over the Build/speed button row (x 4..120, plus touch padding), so taps there never hit the shop. */
+/** True over the bottom button row (plus touch padding), so taps there never hit the shop. */
 export function overBottomButtons(x: number, y: number): boolean {
-  return x < 128 && y > NATIVE_HEIGHT - 23;
+  return (x < 128 && y > NATIVE_HEIGHT - 23) || overShopFullscreen(x, y);
 }
 
 /** The shop's fixed HUD, built once per scene create. Behaviour lives in ShopScene. */

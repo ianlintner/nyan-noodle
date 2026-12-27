@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { NATIVE_HEIGHT, NATIVE_WIDTH, computeIntegerZoom, computeViewportFit } from './config';
+import {
+  MAX_RENDER_SCALE,
+  NATIVE_HEIGHT,
+  NATIVE_WIDTH,
+  computeIntegerZoom,
+  computeViewportFit,
+} from './config';
 
 describe('computeIntegerZoom', () => {
   it('floors to an integer and never goes below 1', () => {
@@ -15,7 +21,7 @@ describe('computeIntegerZoom', () => {
 });
 
 describe('viewport fitting', () => {
-  it('uses the largest whole integer zoom and letterboxes the remainder', () => {
+  it('draws one canvas pixel per device pixel when a whole zoom fits', () => {
     const fit = computeViewportFit(1440, 810);
     expect(fit.zoom).toBe(3);
     expect(fit.integer).toBe(true);
@@ -24,10 +30,41 @@ describe('viewport fitting', () => {
     expect([fit.left, fit.top]).toEqual([0, 0]);
   });
 
-  it('keeps whole-pixel scaling when only one axis limits the fit', () => {
-    const fit = computeViewportFit(1000, 600);
+  it('stays on whole pixels when that costs only a sliver of the width', () => {
+    const fit = computeViewportFit(980, 600);
     expect(fit.zoom).toBe(2);
-    expect([fit.left, fit.top]).toEqual([20, 30]);
+    expect(fit.renderScale).toBe(2);
+    expect(fit.integer).toBe(true);
+    expect([fit.left, fit.top]).toEqual([10, 30]);
+  });
+
+  it('fills the limiting side and draws at least as many pixels as the display has', () => {
+    const screens: [number, number, number][] = [
+      [1440, 790, 2],
+      [1512, 982, 2],
+      [1728, 1117, 2],
+      [1366, 768, 1],
+      [905, 509, 1],
+      [1920, 970, 1],
+      [2560, 1440, 1],
+      [3440, 1440, 1],
+      [390, 664, 3],
+      [750, 342, 3],
+    ];
+    for (const [w, h, dpr] of screens) {
+      const fit = computeViewportFit(w, h, dpr);
+      expect(fit.width).toBeGreaterThanOrEqual(Math.min(w, (h * 16) / 9) * 0.96);
+      expect(NATIVE_WIDTH * fit.renderScale).toBeGreaterThanOrEqual(fit.width * dpr - 1e-6);
+      expect(Number.isInteger(fit.renderScale)).toBe(true);
+    }
+  });
+
+  it('never draws more than a 4K canvas', () => {
+    expect(NATIVE_WIDTH * MAX_RENDER_SCALE).toBe(3840);
+    const fit = computeViewportFit(3840, 2160, 2);
+    expect(fit.renderScale).toBe(MAX_RENDER_SCALE);
+    expect(fit.width).toBe(3840);
+    expect(fit.integer).toBe(false);
   });
 
   it('falls back to an exact fractional scale on a narrow portrait phone', () => {
@@ -57,24 +94,19 @@ describe('viewport fitting', () => {
   });
 
   describe('device pixel ratio', () => {
-    it('uses whole device pixels per native pixel on a 3x landscape phone', () => {
+    it('fills the height of a 3x landscape phone', () => {
       const fit = computeViewportFit(844, 390, 3);
       expect(fit.dpr).toBe(3);
-      expect(fit.zoom).toBeCloseTo(4 / 3, 6);
-      expect(fit.width).toBeCloseTo(640, 6);
-      expect(fit.height).toBeCloseTo(360, 6);
-      expect(fit.integer).toBe(true);
-      expect((fit.width * fit.height) / (844 * 390)).toBeGreaterThanOrEqual(0.65);
+      expect(fit.height).toBeCloseTo(390, 6);
+      expect(fit.renderScale).toBe(5);
+      expect((fit.width * fit.height) / (844 * 390)).toBeGreaterThanOrEqual(0.8);
     });
 
-    it('uses a half-CSS-pixel step on a 2x portrait tablet', () => {
+    it('fills the width of a 2x portrait tablet', () => {
       const fit = computeViewportFit(820, 1180, 2);
       expect(fit.dpr).toBe(2);
-      expect(fit.zoom).toBeCloseTo(1.5, 6);
-      expect(fit.width).toBeCloseTo(720, 6);
-      expect(fit.height).toBeCloseTo(405, 6);
-      expect(fit.integer).toBe(true);
-      expect((fit.width * fit.height) / (820 * 1180)).toBeGreaterThanOrEqual(0.28);
+      expect(fit.width).toBeCloseTo(820, 6);
+      expect(fit.renderScale).toBe(4);
     });
 
     it('fits exactly at a 1.25 ratio without letterboxing', () => {
@@ -87,13 +119,12 @@ describe('viewport fitting', () => {
       expect(fit.top).toBeCloseTo(0, 6);
     });
 
-    it('keeps the classic integer zoom at dpr 1', () => {
+    it('fills a 1366x768 laptop instead of stopping at 2x', () => {
       const fit = computeViewportFit(1366, 768, 1);
-      expect(fit.dpr).toBe(1);
-      expect(fit.zoom).toBeCloseTo(2, 6);
-      expect(fit.width).toBeCloseTo(960, 6);
-      expect(fit.height).toBeCloseTo(540, 6);
-      expect(fit.integer).toBe(true);
+      expect(fit.height).toBeCloseTo(768, 6);
+      expect(fit.width).toBeCloseTo(1365.33, 1);
+      expect(fit.renderScale).toBe(3);
+      expect(fit.integer).toBe(false);
     });
 
     it('falls back to the exact fractional fit on a 3x portrait phone', () => {

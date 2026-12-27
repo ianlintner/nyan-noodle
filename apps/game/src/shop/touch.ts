@@ -4,6 +4,7 @@ import { createButton } from '../theme/hud';
 import type { ButtonHandle } from '../theme/hud';
 import type { BuildController } from '../build/BuildController';
 import type { CameraRig } from './CameraRig';
+import { renderScale, renderScaleEpoch } from '../display/nativeView';
 import { nativeScreenPoint } from './screen';
 
 /** True inside the build-mode rotate/cancel touch buttons. */
@@ -33,23 +34,38 @@ export function installShopTouch(scene: Phaser.Scene, b: TouchBindings): ShopTou
   const points = new Map<number, { x: number; y: number }>();
   let pinchDistance = 0;
   let pinchZoom = 1;
+  let pinchEpoch = 0;
+  const native = (p: Phaser.Input.Pointer): { x: number; y: number } => {
+    const k = renderScale(scene);
+    return { x: p.x / k, y: p.y / k };
+  };
   const spread = (): number => {
     const [a, c] = [...points.values()];
     return a && c ? Math.hypot(a.x - c.x, a.y - c.y) : 0;
   };
   scene.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
-    points.set(p.id, { x: p.x, y: p.y });
+    points.set(p.id, native(p));
     if (points.size === 2) {
       pinchDistance = spread();
       pinchZoom = b.rig.zoom;
+      pinchEpoch = renderScaleEpoch(scene);
       b.rig.dragEnabled = false;
       b.rig.cancelDrag();
     }
   });
   scene.input.on('pointermove', (p: Phaser.Input.Pointer) => {
     if (!points.has(p.id)) return;
-    points.set(p.id, { x: p.x, y: p.y });
+    points.set(p.id, native(p));
     if (points.size >= 2 && pinchDistance > 0) {
+      // Both baselines are native units, so a canvas-resolution change mid-pinch does not
+      // turn the new pointer scale into a huge zoom jump. Rebase and wait for the next move.
+      const epoch = renderScaleEpoch(scene);
+      if (epoch !== pinchEpoch) {
+        pinchDistance = spread();
+        pinchZoom = b.rig.zoom;
+        pinchEpoch = epoch;
+        return;
+      }
       b.rig.setZoom((pinchZoom * spread()) / pinchDistance);
     }
   });

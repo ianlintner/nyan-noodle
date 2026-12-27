@@ -228,7 +228,7 @@ export class ShopDirector {
     if (visit.affection > 0) {
       const hearts = this.scene.add.text(5, -10, '♥'.repeat(Math.min(visit.affection, 5)), {
         fontFamily: FONT_FAMILY,
-        fontSize: '7px',
+        fontSize: '8px',
         color: '#c33a3a',
       });
       hearts.setOrigin(0, 0.5);

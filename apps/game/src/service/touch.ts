@@ -74,6 +74,11 @@ export class ServiceTouchControls {
         ),
       );
     }
+    // During toppings each pad also shows the ingredient's art and name. Drop the
+    // number to the bottom edge so it cannot sit on top of either of them.
+    for (const b of this.toppings) {
+      b.label.setOrigin(0.5, 1).setY(b.rect.y + b.rect.h - 2);
+    }
     this.action.zone.on('pointerdown', () => this.onActionDown());
     // Toppings commit on press, not release. STOP advances the stage on its own
     // pointerdown; if toppings waited for pointerup, a finger held through the

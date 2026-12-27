@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { buildAtlases, buildPages, buildFrames, OUT_DIR } from './build.mjs';
 import { FRAMES, CATEGORIES, ANIMATIONS } from './manifest.mjs';
 import { packPage } from './pack-atlas.mjs';
+import { buildAllManifestFrames } from './frames.mjs';
 import { checkProvenance } from './provenance.mjs';
 
 const sha = (buf) => createHash('sha256').update(buf).digest('hex');
@@ -25,8 +26,34 @@ const atlases = buildAtlases();
 describe('v2 atlas manifest', () => {
   it('lists exactly the shared table with animation counts', () => {
     expect(ANIMATIONS).toEqual({ idle: 4, walk: 6, sit: 3, slurp: 6, happy: 4, sleepy: 4 });
-    expect(FRAMES).toHaveLength(210 + 14);
-    expect(FRAMES).toHaveLength(224);
+    // NN-A2.1 adds 52 frames to the merged NN-FIX baseline of 224, so 276.
+    // NN-A2.2 adds 32 prop frames, so 308. The ticket's 4ec9e6a snapshot
+    // predates merged #61 (which added an icon frame); merged code wins, so
+    // the literal 307 in the card is 308 on this base and world-0 is 126.
+    expect(FRAMES).toHaveLength(224 + 52 + 32);
+    expect(FRAMES).toHaveLength(308);
+    expect(new Set(FRAMES.map((f) => f.key)).size).toBe(FRAMES.length);
+    // Frozen NN-A0/NN-A1 prefix: exact metadata and restored source pixels
+    // recorded from the merged 5e32622 baseline before A2 frames were added.
+    const meta = FRAMES.slice(0, 224).map((f) => [f.key, f.category, f.w, f.h, f.pivot]);
+    expect(sha(JSON.stringify(meta))).toBe(
+      '25a4dadecaa106c298777699c11015f08305594ae043a4e647dac04314ec25b5',
+    );
+    const sources = new Map(buildFrames().map((f) => [f.key, f.image]));
+    const pixelSha = (a, b) =>
+      sha(
+        Buffer.concat(
+          FRAMES.slice(a, b).map((def) =>
+            Buffer.from(sources.get(def.key).image ?? sources.get(def.key).rgba),
+          ),
+        ),
+      );
+    expect(pixelSha(0, 26)).toBe(
+      'ed983e5b89536b1fcb1efb921df6c6770d05652e13056744dbcb6b6f1e77a0c1',
+    );
+    expect(pixelSha(26, 224)).toBe(
+      '8e3ba80bc952c053cc1dd29e7106adfa1190316b0e8cbe7912f3635143bf3058',
+    );
     expect(FRAMES.slice(0, 26).map((f) => f.key)).toEqual([
       ...[
         'cat/tabby/idle_0',
@@ -78,6 +105,19 @@ describe('v2 atlas manifest', () => {
 });
 
 describe('v2 atlas build', () => {
+  it('hands every caller independent frame buffers', () => {
+    const first = buildFrames()[0];
+    const before = Buffer.from(first.image.rgba);
+    first.image.rgba[0] ^= 0xff; // a caller may mutate what it receives
+    const next = buildFrames()[0];
+    expect(next.key).toBe(first.key);
+    expect(Buffer.from(next.image.rgba).equals(before)).toBe(true);
+    const custom = buildAllManifestFrames([FRAMES[0], FRAMES[26]]);
+    expect(custom.map((f) => f.key)).toEqual([FRAMES[0].key, FRAMES[26].key]);
+    expect(custom.every((f) => f.image.rgba.length > 0)).toBe(true);
+    expect(globalThis[Symbol.for('nyan.v2.frames.cache')]).toBeUndefined();
+  });
+
   it('declares the six topping overlays without importing sim TypeScript types', () => {
     const toppings = ['chashu', 'egg', 'nori', 'scallion', 'menma', 'corn'];
     for (const id of toppings)
@@ -105,6 +145,8 @@ describe('v2 atlas build', () => {
 
   it('packs three pages no larger than 1024x1024', () => {
     expect(pages.map((p) => p.name)).toEqual(['cats-0', 'world-0', 'ui-food-0']);
+    const world = pages.find((p) => p.name === 'world-0');
+    expect(Object.keys(world.json.frames)).toHaveLength(126); // NN-A2.2 contract
     for (const page of pages) {
       expect(page.image.w).toBeLessThanOrEqual(1024);
       expect(page.image.h).toBeLessThanOrEqual(1024);
