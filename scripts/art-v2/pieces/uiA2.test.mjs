@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { FRAMES } from '../manifest.mjs';
 import {
   A1_BASE_PORTRAIT_IDS,
@@ -31,6 +32,13 @@ import { ICON_IDS, SLICE_IDS, STAMP_IDS } from './uiA2.mjs';
 const sha = (rgba) => createHash('sha256').update(rgba).digest('hex');
 const frames = new Map(buildAllManifestFrames().map((f) => [f.key, f.image]));
 const paletteTokens = loadPaletteV2();
+const hasTokenColor = (image, token) => {
+  const want = paletteTokens[token]
+    .slice(1)
+    .match(/../g)
+    .map((h) => parseInt(h, 16));
+  return Array.from(image.rgba).some((_, i) => want.every((v, k) => image.rgba[i + k] === v));
+};
 const palette = new Set(Object.values(paletteTokens).map((hex) => hex.toLowerCase()));
 
 // The only hand-authored expectations here are the roster contract itself:
@@ -256,6 +264,74 @@ describe('NN-A2.4 food and UI', () => {
           expect(!isInk(c, x - dx, y - dy), `${key} at ${x},${y}`).toBe(true);
         }
     }
+  });
+
+  it('never lets a prop crop an ear in either portrait size', () => {
+    // Render each VIP with its prop, then with the prop suppressed. The ear
+    // band must be byte-identical: props are painted behind the ears and
+    // headwear sits entirely above them. This catches the exact class of
+    // "gold disc replaces the ear / star overwrites the ear" regressions.
+    const vip = ['sir_pounce', 'capt_saba', 'idol_mikan', 'mayor_whiskerton', 'master_kuro'];
+    const earBands = (size) =>
+      size === 'bust'
+        ? [
+            [10, 18, 5, 13],
+            [30, 38, 5, 13],
+          ]
+        : [
+            [4, 8, 4, 10],
+            [16, 21, 4, 10],
+          ];
+    const framesNow = () => new Map(portraitA2Frames().map((f) => [f.key, f.image]));
+    for (const id of vip) {
+      const spec = PORTRAIT_A2_SPECS.find((row) => row[0] === id);
+      const saved = spec[7];
+      const withProp = framesNow();
+      spec[7] = 'none';
+      const withoutProp = framesNow();
+      spec[7] = saved;
+      for (const size of ['bubble', 'bust']) {
+        const a = CanvasV2.from(withProp.get(`portrait/${size}_${id}`));
+        const b = CanvasV2.from(withoutProp.get(`portrait/${size}_${id}`));
+        for (const [x0, x1, y0, y1] of earBands(size))
+          for (let y = y0; y < y1; y++)
+            for (let x = x0; x < x1; x++)
+              expect([x, y, ...a.at(x, y)], `${size}_${id} ear pixel ${x},${y}`).toEqual([
+                x,
+                y,
+                ...b.at(x, y),
+              ]);
+      }
+      // The prop itself must still be present somewhere outside the ear band.
+      if (id === 'sir_pounce')
+        expect(hasTokenColor(withProp.get('portrait/bust_sir_pounce'), 'norenIndigo')).toBe(true);
+      if (id === 'master_kuro')
+        expect(hasTokenColor(withProp.get('portrait/bust_master_kuro'), 'steamWhite')).toBe(true);
+    }
+  });
+
+  it('pins the VIP roster and cues against the stylebook text', () => {
+    // Coordinated renames of manifest + test literal must still fail: the
+    // stylebook is an external, hand-authored source of truth.
+    const md = readFileSync(
+      new URL('../../../docs/stylebook/chapters/01-game-design.md', import.meta.url),
+      'utf8',
+    );
+    for (const [name, cue] of [
+      ['Sir Pounce-a-Lot', 'Monocle + Notebook'],
+      ['Captain Saba', 'Rain Hat'],
+      ['Idol Kitty Mikan', 'Star Pin + Scarf'],
+      ['Mayor Whiskerton', 'Top Hat'],
+      ['Master Kuro-sensei', 'Chef Coat'],
+    ])
+      expect(md, `${name} / ${cue}`).toContain(`**${name}** |`);
+    expect(md, 'Ragdoll + Monocle + Notebook').toContain('Ragdoll + Monocle + Notebook');
+    // The rendered Sir Pounce carries both cues: gold monocle + indigo book.
+    const pounce = new Map(portraitA2Frames().map((f) => [f.key, f.image])).get(
+      'portrait/bust_sir_pounce',
+    );
+    expect(hasTokenColor(pounce, 'brothGold'), 'monocle gold').toBe(true);
+    expect(hasTokenColor(pounce, 'norenIndigo'), 'notebook indigo').toBe(true);
   });
 
   it('keeps every prop and wax stamp fully inside its canvas', () => {
