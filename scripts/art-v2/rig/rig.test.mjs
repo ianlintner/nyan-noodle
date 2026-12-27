@@ -152,7 +152,7 @@ describe('cat rig v2', () => {
     expect(rgbaHex(frame, 12, headY('idle', 0) + 6)).toBe(PALETTE_V2.brothGold);
   });
 
-  it('has 6 expressions, 4 A1 accessories and 8 A1 portraits', () => {
+  it('has 6 expressions, 3 A1 customer accessories + 1 apron and 8 A1 portraits', () => {
     const expressions = expressionFrames();
     expect(expressions.map((f) => f.key)).toEqual([
       'expr/neutral',
@@ -190,10 +190,19 @@ describe('cat rig v2', () => {
         const group = frames.filter((f) => f.key.startsWith(`cat/${coat}/${anim}_`));
         const dup = group[1].key;
         const source = group[0];
-        // Keep the rig test focused: pack/validate only this animation group
-        // instead of all 753 frames (the full matrix lives in rigA2.test.mjs).
+        // Project the SHIPPED manifest down to this group so the test still
+        // exercises real manifest entries (not a hand-built substitute).
+        const shipped = FRAMES.filter((f) => f.key.startsWith(`cat/${coat}/${anim}_`));
+        expect(
+          shipped.map((f) => f.key),
+          `${coat}/${anim}`,
+        ).toEqual(group.map((f) => f.key));
+        expect(
+          shipped.every((f) => f.category === 'cat'),
+          `${coat}/${anim}`,
+        ).toBe(true);
         const manifest = {
-          FRAMES: FRAMES.filter((f) => f.key.startsWith(`cat/${coat}/${anim}_`)),
+          FRAMES: shipped,
           CATEGORIES: MANIFEST.CATEGORIES,
           ANIMATIONS: { [anim]: MANIFEST.ANIMATIONS[anim] },
         };

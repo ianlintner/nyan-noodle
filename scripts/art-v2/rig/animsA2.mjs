@@ -11,6 +11,7 @@ import {
   drawHead,
   drawEars,
   applyOutline,
+  headX,
   headY,
 } from './layers.mjs';
 import { COATS_A2, COAT_IDS_A2, coatSignature } from './coatsA2.mjs';
@@ -30,8 +31,7 @@ export const ALL_COUNTS = {
 };
 
 /** Eyes/muzzle for legacy poses on new coats (mirrors coats.mjs poseFace). */
-function legacyFace(c, P, anim, frame, hy) {
-  const hx = 16;
+function legacyFace(c, P, anim, frame, hx, hy) {
   c.rect(hx - 3, hy + 10, 8, 3, P.muzzle);
   c.set(hx, hy + 10, P.nose);
   if (anim === 'sit' || anim === 'happy') {
@@ -44,7 +44,7 @@ function legacyFace(c, P, anim, frame, hy) {
       c.bitmap(hx - 6, hy + 6, ['i.i', '.i.'], { i: P.eye });
       c.rect(hx + 4, hy + 6, 3, 2, P.eye);
     }
-    c.set(16 - 1 + frame, hy + 14, P.blush);
+    c.set(hx - 1 + frame, hy + 14, P.blush);
   } else if (anim === 'sleepy') {
     c.rect(hx - 5, hy + 7, 3, 1, P.eye);
     c.rect(hx + 3, hy + 7, 3, 1, P.eye);
@@ -141,7 +141,8 @@ function newPose(c, P, anim, frame, coat) {
     c.rect(13 + frame, 34 + (frame % 2), 3, 1, P.highlight);
   }
   // Signature markings always drawn last so each breed stays identifiable.
-  coatSignature(c, coat, frame, P, hy, anim === 'walk' ? 14 : 16);
+  // newPose only handles the five new animations, all centred at hx=16/hy=14.
+  coatSignature(c, coat, frame, P, hy, 16);
 }
 
 /** Build a single new-animation cat frame for any coat. */
@@ -156,6 +157,8 @@ export function buildA2CatFrame(coat, anim, frame) {
   }
   // Legacy anim on a new coat: reuse the rig layers, then stamp identity.
   const seated = anim === 'sit' || anim === 'happy' || anim === 'sleepy';
+  const hx = headX(anim, frame);
+  const hy = headY(anim, frame);
   drawTail(c, seated ? 'slurp' : anim, frame, P, P.tailShape ?? (anim === 'sleepy' ? 2 : 0));
   if (seated) {
     c.ellipse(16, 35, 8, 7, P.primary);
@@ -164,19 +167,14 @@ export function buildA2CatFrame(coat, anim, frame) {
     c.rect(18, 40, 3, 2, P.belly);
   } else {
     drawBody(c, anim, frame, P);
-    drawPattern(c, anim, frame, P);
   }
+  // Pattern belongs to the torso, not the animation: seated coats need their
+  // stripes/patches too, otherwise calico/siamese/ragdoll lose their identity.
+  drawPattern(c, anim, frame, P);
   drawHead(c, anim, frame, P);
   drawEars(c, anim, frame, P, P.earShape ?? 0);
-  legacyFace(c, P, anim, frame, headY(anim, frame));
-  coatSignature(
-    c,
-    coat,
-    frame,
-    P,
-    headY(anim, frame),
-    anim === 'walk' ? 14 + [0, 1, 2, 1, 0, -1][frame] : 16,
-  );
+  legacyFace(c, P, anim, frame, hx, hy);
+  coatSignature(c, coat, frame, P, hy, hx);
   // Frame-varying belly breathing mark: some coat signatures (e.g. tuxedo's
   // bib) cover the legacy mouth animation, so guarantee distinct pixels here.
   c.set(14 + (frame % 3), 39 + Math.floor(frame / 3), P.highlight);

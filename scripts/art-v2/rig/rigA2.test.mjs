@@ -1,6 +1,12 @@
 // @vitest-environment node
 // NN-A2.3 rig contract: full 12-coat x 11-animation matrix, animated frame
 // distinctness (including the loop seam validate.mjs skips) and trim/silhouette.
+//
+// Scope: pixels-only. The new coat keys, animations and accessory overlays are
+// generated into the atlas for later runtime consumption; wiring the 12 coats
+// into V2_COATS / CatAnim / resolveCoat (and retiring sakura -> white) is
+// explicitly deferred to NN-G5. Do not treat the unchanged client renderers as
+// a regression of this ticket.
 import { describe, expect, it } from 'vitest';
 import { ANIMATIONS, FRAMES, CATEGORIES } from '../manifest.mjs';
 import { buildFrames } from '../build.mjs';
@@ -138,7 +144,23 @@ describe('NN-A2.3 breed roster and animation matrix', () => {
     expect(a2AccessoryFrames().map((f) => f.key)).toEqual(
       A2_ACCESSORY_IDS.map((id) => `acc/${id}`),
     );
-    expect(A2_ACCESSORY_IDS).toHaveLength(11);
+    expect(A2_ACCESSORY_IDS).toHaveLength(11); // 9 customer + 2 new uniforms
+    // The card counts accessories across both tiers: A1 ships bow/scarf/bell
+    // plus the apron; A2.3 adds 9 customer pieces and 2 uniform upgrades.
+    const customer = [
+      'bow',
+      'scarf',
+      'bell',
+      ...A2_ACCESSORY_IDS.filter((id) => !id.startsWith('uniform_')),
+    ];
+    const uniforms = ['apron', ...A2_ACCESSORY_IDS.filter((id) => id.startsWith('uniform_'))];
+    expect(customer).toHaveLength(12);
+    expect(uniforms).toHaveLength(3);
+    for (const id of [...customer, ...uniforms])
+      expect(
+        FRAMES.some((f) => f.key === `acc/${id}`),
+        `acc/${id}`,
+      ).toBe(true);
     expect(A2_ACCESSORY_IDS).toContain('uniform_happi');
     expect(A2_ACCESSORY_IDS).toContain('uniform_master');
     expect(a2CatFrames()).toHaveLength(432);

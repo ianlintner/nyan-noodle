@@ -95,17 +95,17 @@ export function buildA2Frames(anims = {}) {
  * expressions and 11 accessories (9 customer + 2 staff uniform tiers).
  * Kept separate from buildA2Frames() so the NN-A2.2 contract still sees
  * exactly 52 + 32 rows from that builder.
+ *
+ * Pixels-only scope: client coat/animation wiring is deferred to NN-G5.
  */
 export function buildA2Frames3() {
   const out = [];
   const catPivot = { x: 0.5, y: 44 / 48 };
   // Static key tables keep manifest.mjs importable from browser/jsdom tests:
   // importing the pixel builders would pull in node:fs via CanvasV2/palette.
+  const A1_COATS = ['tabby', 'grey', 'black', 'white'];
   const coats = [
-    'tabby',
-    'grey',
-    'black',
-    'white',
+    ...A1_COATS,
     'sakura',
     'calico',
     'siamese',
@@ -145,7 +145,7 @@ export function buildA2Frames3() {
   for (const coat of coats)
     for (const [anim, count] of Object.entries(counts)) {
       // The 4 A1 coats already have the 6 legacy animations in FRAMES[0..222].
-      if (coats.indexOf(coat) < 4 && !newAnims.includes(anim)) continue;
+      if (A1_COATS.includes(coat) && !newAnims.includes(anim)) continue;
       for (let i = 0; i < count; i++)
         out.push({
           key: `cat/${coat}/${anim}_${i}`,
