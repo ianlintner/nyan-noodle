@@ -45,6 +45,11 @@ export class UiScene extends Phaser.Scene {
   private liveAudio?: LiveAudioHandle;
   private unsubscribe?: () => void;
   private lastPhase = '';
+  /** An in-service import aborts to morning but must not dismiss the open sheet. */
+  private keepSettingsOnNextPhase = false;
+  /** Legacy day-loop resumes the (aborted) service once the settings sheet closes. */
+  private resumeServiceAfterSheetClose = false;
+  private resumedChoice?: Parameters<LiveBridge['startDay']>[0];
   private tierToast?: ReturnType<typeof createToast>;
   private toastUntil = 0;
 
@@ -91,6 +96,11 @@ export class UiScene extends Phaser.Scene {
     this.unsubscribe = bridge.subscribe((notice) => {
       if (notice.kind === 'phase') {
         this.liveAudio?.setMusicMode(musicModeForPhase(notice.phase));
+        if (notice.reason === 'import-abort' && this.settings?.open) {
+          this.keepSettingsOnNextPhase = true;
+          this.resumeServiceAfterSheetClose = true;
+          this.resumedChoice = notice.previousChoice;
+        }
       } else if (notice.kind === 'events') {
         for (const event of notice.events) this.liveAudio?.play(event);
         this.ftue?.onEvents(notice.events, notice.userPets);
@@ -238,6 +248,15 @@ export class UiScene extends Phaser.Scene {
     const bridge = this.bridge;
     if (!vp || !bridge) return;
     const state = bridge.getState();
+    if (
+      this.resumeServiceAfterSheetClose &&
+      state.phase === 'morning' &&
+      this.settings?.open === false
+    ) {
+      this.resumeServiceAfterSheetClose = false;
+      bridge.startDay(this.resumedChoice);
+      this.resumedChoice = undefined;
+    }
     const phase = state.phase;
     const service = phase === 'service' && !!state.day && !bridge.paused;
     const day = state.day;
@@ -247,7 +266,8 @@ export class UiScene extends Phaser.Scene {
       this.title?.setVisible(phase === 'title');
       this.morning?.setVisible(phase === 'morning');
       this.coaster?.setVisible(phase === 'closing');
-      if (phase !== 'service') this.settings?.setVisible(false);
+      if (phase !== 'service' && !this.keepSettingsOnNextPhase) this.settings?.setVisible(false);
+      this.keepSettingsOnNextPhase = false;
       if (phase === 'morning' || phase === 'closing') {
         this.morning?.sync(vp, state.save.state.seed, state.save.state.clock.day);
         this.coaster?.sync(vp, state.lastReport, day?.tally.perfects ?? 0);

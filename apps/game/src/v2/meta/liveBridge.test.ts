@@ -395,6 +395,6 @@ describe('preview room & save import', () => {
     expect(b.getState().day).toBeNull();
     expect(b.getState().save.state.tierId).toBe('ramen-bar');
     expect(notices.map((n) => n.kind)).toEqual(['save', 'phase']);
-    expect(notices[1]).toMatchObject({ phase: 'morning', day: null });
+    expect(notices[1]).toMatchObject({ phase: 'morning', day: null, reason: 'import-abort' });
   });
 });

@@ -32,7 +32,15 @@ export type SaveV2Store = {
   readonly lastError: string | null;
 };
 export type BridgeNotice =
-  | { readonly kind: 'phase'; readonly phase: LiveBridgePhase; readonly day: LiveDay | null }
+  | {
+      readonly kind: 'phase';
+      readonly phase: LiveBridgePhase;
+      readonly day: LiveDay | null;
+      /** Set when an in-service save import aborted the day; lets UI keep its sheet open. */
+      readonly reason?: 'import-abort';
+      /** The aborted day's choice, so the UI can resume it on the imported tier. */
+      readonly previousChoice?: MorningChoice;
+    }
   | {
       readonly kind: 'events';
       readonly events: readonly LiveEvent[];
@@ -200,6 +208,7 @@ export class LiveBridge {
     // Import mid-service: abort that day so closing can never overwrite the
     // imported tier. The UI/world see the new venue immediately via notices.
     const aborted = this.state.phase === 'service';
+    const abortedChoice = this.state.choice;
     if (aborted) {
       this.state.day = null;
       this.state.preDayState = checked.state;
@@ -214,7 +223,14 @@ export class LiveBridge {
     if (aborted) this.state.lastReport = checked.state.lastReport;
     void this.persist();
     this.emit({ kind: 'save', savedAt: checked.savedAt, warning: this.store?.lastWarning ?? null });
-    if (aborted) this.emit({ kind: 'phase', phase: 'morning', day: null });
+    if (aborted)
+      this.emit({
+        kind: 'phase',
+        phase: 'morning',
+        day: null,
+        reason: 'import-abort',
+        previousChoice: abortedChoice ?? undefined,
+      });
   }
   updateSettings(
     patch: Partial<Pick<SaveV2File, 'pace' | 'manualServe' | 'ftueDone'>>,
