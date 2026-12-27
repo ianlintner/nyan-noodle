@@ -124,7 +124,10 @@ test('a cold broth is named on the result line and paid less', async ({ page }) 
   expect(quality).toBeLessThan(60);
   const gain = (await expr<number>('a.coins()')) - beforeCoins;
   expect(gain).toBeGreaterThan(price);
-  // A ruined broth must tip strictly less than a flawless bowl at this price.
-  expect(gain - price).toBeLessThan(Math.ceil(price * 0.4));
+  // A ruined broth must tip strictly less than a flawless bowl at this price:
+  // a perfect bowl tips ceil(price * 0.4), a cold one a fraction of that.
+  const steadyTip = Math.ceil(price * 0.4);
+  expect(gain - price).toBeGreaterThan(0);
+  expect(gain - price).toBeLessThan(steadyTip);
   expect(await expr<number[]>('a.completed()')).toContain(0);
 });
