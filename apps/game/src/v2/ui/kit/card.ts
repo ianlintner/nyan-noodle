@@ -11,6 +11,8 @@ export type CardOptions = {
   y: number;
   title: string;
   body: string;
+  /** Titles longer than eight characters need a smaller cap to stay in the card. */
+  titleCapHeight?: number;
 };
 
 export const CARD_W = 96;
@@ -27,7 +29,7 @@ export function createCard(
   setPosition(x: number, y: number): void;
   destroy(): void;
 } {
-  const { id, x, y, title, body } = options;
+  const { id, x, y, title, body, titleCapHeight } = options;
   const container = scene.add.container(x, y);
   const bg = makeSlice(scene, SLICE_SKINS.card_parchment, CARD_W, CARD_H);
   container.add(bg);
@@ -45,6 +47,7 @@ export function createCard(
     role: 'title',
     color: 'ink',
     parentRect: { x, y, w: CARD_W, h: CARD_H },
+    capHeightUi: titleCapHeight,
   });
   const bodyText = createPixelText(scene, {
     id: `${id}.body`,
@@ -82,7 +85,15 @@ export function createCard(
       });
       if (wasVisible === false) setCopyVisible(id, false);
       const parent: Rect = { x: nx, y: ny, w: CARD_W, h: CARD_H };
-      setPixelTextPosition(titleText, `${id}.title`, nx + 8, ny + 8, parent, title, 14);
+      setPixelTextPosition(
+        titleText,
+        `${id}.title`,
+        nx + 8,
+        ny + 8,
+        parent,
+        title,
+        titleCapHeight ?? 14,
+      );
       setPixelTextPosition(bodyText, `${id}.body`, nx + 8, ny + 38, parent, body, 7);
     },
     destroy: () => {

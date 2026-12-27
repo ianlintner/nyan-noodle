@@ -62,9 +62,10 @@ export function createOrderBubble(scene: Phaser.Scene, id: string): OrderBubbleH
       if (text !== current) {
         current = text;
         bubble.destroy();
-        bubble = createBubble(scene, { id, x: at.x, y: at.y, text: current });
+        bubble = createBubble(scene, { id, x: at.x, y: at.y, text: current, tail: true });
       }
       bubble.setPosition(at.x, at.y);
+      bubble.setTailAnchor(anchor.x);
       bubble.setVisible(true);
     },
     destroy() {

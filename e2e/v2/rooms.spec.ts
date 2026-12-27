@@ -332,4 +332,36 @@ test.describe('five shop rooms', () => {
       }
     });
   }
+
+  test('phone portrait shows four waiting orders in the Grand Hall', async ({ browser }, info) => {
+    const view = ref('phone-portrait');
+    const { page, context, errors } = await openRoom(
+      browser,
+      info,
+      view,
+      'room=grand-hall&seed=42',
+    );
+    try {
+      // Morning copy must stay on screen even with the widest special.
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: path.join('test-results', 'phone-portrait--v2-morning.png') });
+      await startDay(page);
+      await advanceTo(page, 264);
+      await expect
+        .poll(async () => (await frame(page)).state.waitingCats, { timeout: 20_000 })
+        .toBeGreaterThanOrEqual(4);
+      await page.waitForTimeout(500);
+      const f = await frame(page);
+      const bubbles = f.texts.filter((t) => t.id.startsWith('order.bubble.'));
+      expect(bubbles.length, 'one visible bubble per waiting cat').toBe(4);
+      const seats = expectCatTargets(f, 'grand-hall', view.label);
+      expect(seats.length, 'four waiting cats on their own targets').toBe(4);
+      await page.screenshot({
+        path: path.join('test-results', 'phone-portrait--v2-grand-hall-four.png'),
+      });
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
 });

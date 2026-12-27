@@ -3,7 +3,7 @@ vi.mock('phaser', () => ({ default: {} }));
 import { defaultItems, type live, type ShopTierId } from '@nyan-noodle/sim';
 import { DEFAULT_CHOICE, LiveBridge } from '../meta/liveBridge';
 import { computeViewport, NO_INSETS, ROOM_SIZES, type Rect } from '../boot/viewport';
-import { cameraScroll } from '../world/camera';
+import { cameraScroll, crowdZoom } from '../world/camera';
 import { CAT_MIDDLE, CAT_TOP, roomAnchorsFor } from '../world/roomAnchors';
 import { BUBBLE_H, BUBBLE_W, bubbleAt } from './kit/bubble';
 import {
@@ -197,4 +197,64 @@ describe('worldTargets', () => {
     const away = { zoom: 2, scrollX: 900, scrollY: 900 };
     expect(plan('grand-hall', fullHouse('grand-hall'), vp, undefined, away)).toEqual([]);
   });
+
+  // Four stools side by side: every waiting cat keeps its own readable order
+  // and a separate tap target on every phone size, including the Grand Hall.
+  it.each(VIEWPORTS.filter(([label]) => label.startsWith('phone-')))(
+    '%s gives four adjacent waiting cats four targets and four bubbles',
+    (label, w, h, dpr) => {
+      const view = computeViewport(w, h, dpr, NO_INSETS);
+      const stage: Rect = {
+        x: view.stage.x / view.uiZoom,
+        y: view.stage.y / view.uiZoom,
+        w: view.stage.w / view.uiZoom,
+        h: view.stage.h / view.uiZoom,
+      };
+      for (const tier of TIERS) {
+        const base = fullHouse(tier);
+        if (base.day!.seats.length < 4) continue;
+        const cats = base.day!.cats.slice(0, 4);
+        const state = { ...base, day: { ...base.day!, cats, seats: cats.map((c) => c.id) } };
+        const anchors = anchorsOf(tier);
+        const points = [0, 1, 2, 3].map((s) => anchors.seatFeet(s));
+        const goal = {
+          x: points.reduce((sum, p) => sum + p.x, 0) / 4,
+          y: points.reduce((sum, p) => sum + p.y, 0) / 4 - CAT_MIDDLE,
+        };
+        const baseZoom = Math.min(
+          Math.floor(view.stage.w / ROOM_SIZES[tier].w),
+          Math.floor(view.stage.h / ROOM_SIZES[tier].h),
+          Math.ceil((20 * view.effDpr) / 32),
+        );
+        const zoom = crowdZoom(Math.max(1, baseZoom), view.effDpr, 4);
+        const cam = cameraScroll(view.stage, ROOM_SIZES[tier], view.effDpr, goal, false, zoom);
+        const zones = plan(tier, state, view, 100, cam);
+        expect(
+          zones.map((z) => z.seat),
+          `${label} ${tier}`,
+        ).toEqual([0, 1, 2, 3]);
+        for (const zone of zones) {
+          const bubble = bubbleOf(zone, stage);
+          expect(bubble.x, `${label} ${tier} seat ${zone.seat}`).toBeGreaterThanOrEqual(stage.x);
+          expect(bubble.x + bubble.w, `${label} ${tier} seat ${zone.seat}`).toBeLessThanOrEqual(
+            stage.x + stage.w,
+          );
+          const cat = catAt(tier, zone.seat, cam, view);
+          expect(
+            Math.abs(cat.x - (bubble.x + BUBBLE_W / 2)),
+            `${label} ${tier}`,
+          ).toBeLessThanOrEqual(BUBBLE_W / 2);
+        }
+        for (let i = 0; i < zones.length; i++)
+          for (let j = i + 1; j < zones.length; j++) {
+            const css = (edgeGap(zones[i]!.rect, zones[j]!.rect) * view.uiZoom) / view.effDpr;
+            expect(css, `${label} ${tier}: 8 CSS px between hit boxes`).toBeGreaterThanOrEqual(8);
+            expect(
+              edgeGap(bubbleOf(zones[i]!, stage), bubbleOf(zones[j]!, stage)),
+              `${label} ${tier}: bubbles stay readable`,
+            ).toBeGreaterThanOrEqual(0);
+          }
+      }
+    },
+  );
 });

@@ -27,6 +27,23 @@ export function cameraZoom(stage: Rect, room: RoomBounds, effDpr: number): numbe
 }
 
 /**
+ * Four stools are 64 texels apart. A 30 UI px target needs 8 CSS px clear of
+ * the next one, so at fit zoom on a phone the boxes collide. Widen the view by
+ * one whole zoom step when a crowd sits down; the camera then pans to the
+ * group so every waiting cat has its own tappable bubble.
+ */
+export function crowdZoom(
+  base: number,
+  effDpr: number,
+  waiting: number,
+  seatGapTexels = 64,
+): number {
+  if (waiting < 4) return base;
+  const needed = Math.ceil(((50 + 8) * effDpr) / seatGapTexels);
+  return Math.max(base, needed);
+}
+
+/**
  * Scroll in texels. At fit zoom the room is centred in the stage; at larger
  * zoom the follow target is centred and clamped to the room. Scroll is snapped
  * so scroll * zoom is an exact integer (device-pixel aligned rendering).
@@ -40,8 +57,9 @@ export function cameraScroll(
   effDpr: number,
   followTarget?: FollowTarget,
   anchorBottom = false,
+  zoomOverride?: number,
 ): WorldCamera {
-  const Z = cameraZoom(stage, room, effDpr);
+  const Z = zoomOverride ?? cameraZoom(stage, room, effDpr);
   const fit = Math.min(Math.floor(stage.w / room.w), Math.floor(stage.h / room.h));
   const snap = (value: number): number => Math.round(value * Z) / Z;
   const maxScroll = (span: number, view: number): number =>
@@ -76,8 +94,9 @@ export function applyWorldCamera(
   effDpr: number,
   followTarget?: FollowTarget,
   anchorBottom = false,
+  zoomOverride?: number,
 ): WorldCamera {
-  const model = cameraScroll(stage, room, effDpr, followTarget, anchorBottom);
+  const model = cameraScroll(stage, room, effDpr, followTarget, anchorBottom, zoomOverride);
   cam
     .setViewport(stage.x, stage.y, stage.w, stage.h)
     .setOrigin(0, 0)
