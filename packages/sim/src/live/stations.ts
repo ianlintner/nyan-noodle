@@ -101,13 +101,10 @@ function placeTopping(
   knivesBonus: number,
 ): void {
   const missing = cat.requiredToppings.find((t) => !d.counter.toppingsAdded.includes(t));
-  const complete = cat.requiredToppings.every((t) => d.counter.toppingsAdded.includes(t));
-  // A later station can complete the bowl after Mochi's timer fired; attach the
-  // staff score then, but only for a bowl whose toppings really are all present.
+  // A staff topping score is earned only by the station that actually placed
+  // the final topping. If the bowl is already complete, the player (or another
+  // station) finished it: never overwrite that score here.
   if (missing === undefined) {
-    if (complete && d.counter.toppingScoreOverride === undefined) {
-      d.counter = { ...d.counter, toppingScoreOverride: staffScore(level, pep) };
-    }
     maybeAutoServe(d, events, knivesBonus);
     return;
   }
@@ -162,7 +159,10 @@ export function stepStations(d: Draft, events: LiveEvent[], knivesBonus = 0): vo
     if (toppings.busyUntilTick === d.tick) {
       placeTopping(d, toppingCat, toppings.level, isPep(d, toppings), events, knivesBonus);
       setBusy(d, 2, -1);
-    } else if (toppings.busyUntilTick < d.tick) {
+    } else if (
+      toppings.busyUntilTick < d.tick &&
+      toppingCat.requiredToppings.some((t) => !d.counter.toppingsAdded.includes(t))
+    ) {
       setBusy(d, 2, d.tick + Math.max(2, (isPep(d, toppings) ? 3 : 6) - pepTrim(d, 2)));
     }
   }

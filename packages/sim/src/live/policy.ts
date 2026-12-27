@@ -106,11 +106,11 @@ function chillPolicy(): Policy {
       const goldRimWaiting = day.cats.find(
         (c) => c.state === 'waiting' && !c.served && isGoldRimOrder(c, true),
       );
+      const goldRimUrgent = (goldRimWaiting?.waitTicks ?? 0) >= 40;
       if (
         goldRimWaiting &&
         day.counter.focusCatId !== goldRimWaiting.id &&
-        day.counter.broth === null &&
-        day.counter.noodleScore === null
+        (goldRimUrgent || (day.counter.broth === null && day.counter.noodleScore === null))
       ) {
         return [{ t: 'focus', cat: goldRimWaiting.id }];
       }
@@ -181,11 +181,11 @@ function advancedPolicy(style: 'reference' | 'master'): Policy {
       focus && focus.state === 'waiting' && !focus.served && isGoldRimOrder(focus, hasStaff);
     // Priority bowls are always hand-crafted by the player, even in a fully
     // staffed kitchen: staff skip them so the 95-100 quality craft stays possible.
+    const goldRimUrgent = (goldRimWaiting?.waitTicks ?? 0) >= 40;
     if (
       goldRimWaiting &&
       day.counter.focusCatId !== goldRimWaiting.id &&
-      day.counter.broth === null &&
-      day.counter.noodleScore === null
+      (goldRimUrgent || (day.counter.broth === null && day.counter.noodleScore === null))
     ) {
       return [{ t: 'focus', cat: goldRimWaiting.id }];
     }

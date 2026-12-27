@@ -253,6 +253,70 @@ describe('five staff stations (NN-G4.2)', () => {
     expect(Object.keys(current.counter)).not.toContain('toppingScoreOverride');
   });
 
+  it('never overwrites a player-completed topping score with a staff score', () => {
+    const { state, day } = fixture(3, { requiredToppings: ['chashu'] });
+    let current = step(state, day, [
+      { t: 'focus', cat: 101 },
+      { t: 'ladle', broth: 'shoyu', hold: 750 },
+      { t: 'noodles', stop: 700 },
+    ]).day;
+    let served = 0;
+    let quality = 0;
+    for (let t = 1; t < 60 && served === 0; t++) {
+      const out = step(state, current, [{ t: 'topping', id: 'chashu' }]);
+      for (const e of out.events) {
+        if (e.type === 'served') {
+          served++;
+          quality = e.quality ?? 0;
+        }
+      }
+      current = out.day;
+      expect(Object.keys(current.counter)).not.toContain('toppingScoreOverride');
+    }
+    expect(served).toBe(1);
+    expect(quality).toBe(100);
+  });
+
+  it('focus and manual topping commands never leave an override own key', () => {
+    const { state, day } = fixture(3, { requiredToppings: ['chashu', 'egg'] });
+    const withOverride: LiveDay = {
+      ...day,
+      counter: { ...day.counter, toppingScoreOverride: 500 },
+    };
+    const focused = step(state, withOverride, [{ t: 'focus', cat: 101 }]).day;
+    expect(Object.keys(focused.counter)).not.toContain('toppingScoreOverride');
+    const commanded = step(
+      state,
+      { ...focused, counter: { ...focused.counter, toppingScoreOverride: 500 } },
+      [
+        { t: 'ladle', broth: 'shoyu', hold: 750 },
+        { t: 'noodles', stop: 700 },
+        { t: 'topping', id: 'chashu' },
+      ],
+    ).day;
+    expect(Object.keys(commanded.counter)).not.toContain('toppingScoreOverride');
+  });
+
+  it('switches focus to an urgent gold-rim cat past a half-cooked routine bowl', () => {
+    const { state, day } = fixture(5, { id: 101, requiredToppings: ['chashu'] });
+    const gold: CatVisit = {
+      ...day.cats[0]!,
+      id: 4,
+      regularIndex: null,
+      waitTicks: 45,
+      state: 'waiting',
+      served: false,
+    };
+    const partlyCooked: LiveDay = {
+      ...day,
+      cats: [day.cats[0]!, gold],
+      counter: { ...day.counter, focusCatId: 101, broth: 'shoyu', brothScore: 750 },
+      stations: day.stations.map((s) => ({ ...s, busyUntilTick: -1 })),
+    };
+    const cmds = makePolicy('reference')(state, partlyCooked);
+    expect(cmds).toContainEqual({ t: 'focus', cat: 4 });
+  });
+
   it('keeps the pinned replay hash bit-identical with all equipment at L0', () => {
     expect(replayDay(createSimState(1, 'cart'), choice, []).hash).toBe('9effb93526a13ed3');
     const a = replayDay(createSimState(3, 'stall'), choice, []);
