@@ -231,10 +231,17 @@ test.describe('v2 counter dock', () => {
     const { page, context, cdp } = await open(browser, info, REFERENCE_VIEWPORTS[0]!);
     try {
       await enterService(page, true);
+      // A cat's arrival is paced by the sim clock, not by the host's frame
+      // rate. Drive the existing test hook so service always has a waiting
+      // cat before the gesture, without waiting on wall time.
+      await page.evaluate(() => {
+        const v2 = (window as unknown as Hooks).__nyanV2!;
+        for (let i = 0; i < 200 && v2.bridgeState!().waitingCats === 0; i++) v2.bridgeAdvance!(100);
+      });
       await page.waitForFunction(
         () => (window as unknown as Hooks).__nyanV2!.bridgeState!().waitingCats > 0,
         undefined,
-        { timeout: 30_000 },
+        { timeout: 15_000 },
       );
       const before = await page.evaluate(() => ({
         ladles: (window as unknown as Hooks).__nyanV2!.bridgeCommands!().filter(
