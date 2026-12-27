@@ -115,30 +115,40 @@ function newPose(c, P, anim, frame, coat, shape) {
   const breathing = frame % 3;
   const hy = anim === 'nap' ? 30 : anim === 'pet' ? 18 - Math.floor(frame / 2) : 14;
   const hx = anim === 'pet' ? 14 + Math.floor(frame / 2) : 16;
-  // Body: standing, crouched or curled depending on pose.
+  // Each pose owns its torso. Never call drawBody here: it paints a full
+  // standing silhouette (y=22..41) under crouched/curled poses and hides
+  // raised/differently placed limbs.
   if (anim === 'nap') {
-    // Curled sleeping loaf: low body, head resting on the front paws.
-    c.ellipse(16, 39, 11, 5, P.primary);
-    c.rect(7, 41, 18, 2, P.secondary);
-    c.rect(20, 34, 5, 6, P.primary);
-    c.rect(22, 33, 3, 2, P.secondary);
+    // Low sleeping loaf only: no standing torso, no upright tail.
+    c.ellipse(16, 40, 11, 5, P.primary);
+    c.rect(7, 42, 18, 2, P.secondary);
+    c.rect(20, 35, 5, 5, P.primary);
+    c.rect(22, 34, 3, 2, P.secondary);
     // Breed tail wraps across the loaf instead of standing upright.
-    c.rect(9, 40 + t, 9, 2, P.secondary);
-    c.set(shape === 4 ? 23 : 10, 39 + t, P.highlight ?? P.accent);
+    c.rect(9, 41 + t, 9, 2, P.secondary);
+    c.set(shape === 4 ? 23 : 10, 40 + t, P.highlight ?? P.accent);
   } else if (anim === 'pet') {
-    drawBody(c, 'idle', frame, P);
-    c.ellipse(15, 38, 9, 6, P.primary);
-    c.rect(10, 41, 12, 2, P.belly);
-  } else {
-    drawBody(c, 'idle', frame, P);
-    c.rect(9, 33, 4, 11, P.primary);
-    c.rect(18, 33, 4, 11, P.secondary);
-    c.rect(9, 43, 4, 2, P.gold);
-    c.rect(18, 43, 4, 2, P.gold);
+    // Crouched on the floor: an oval body, no standing legs; head leans in.
+    c.ellipse(15, 39, 9, 6, P.primary);
+    c.rect(10, 42, 12, 2, P.secondary);
+    c.rect(11, 43, 3, 1, P.gold);
+    c.rect(18, 43, 3, 1, P.gold);
+    c.rect(21, 41, 5, 4, P.primary);
+  } else if (anim === 'wave' || anim === 'cook' || anim === 'carry') {
+    // Standing body kept narrow (x=10..22) so an outside paw or prop can
+    // extend beyond the silhouette instead of merging into it.
+    c.ellipse(16, 30, 7, 9, P.primary);
+    c.rect(12, 38, 8, 5, P.secondary);
+    c.rect(11, 43, 4, 2, P.primary);
+    c.rect(18, 43, 4, 2, P.secondary);
+    c.set(11, 44, P.gold);
+    c.set(21, 44, P.gold);
+    c.rect(21, 25, 2, 9, P.secondary);
     if (anim === 'carry') {
-      // Alternating stride: the rear paw lifts on odd frames.
-      c.rect(18 - t, 40 - t, 4, 3 + t, P.primary);
-      c.rect(9 + t, 42, 4, 2, P.secondary);
+      // One rear paw swings clear of the body silhouette on odd frames.
+      c.rect(5 + 2 * t, 41 - 2 * t, 3, 4 + t, P.secondary);
+      c.rect(7 + 2 * t, 41 - 2 * t, 5, 2, P.secondary);
+      c.set(6 + 2 * t, 44 - 2 * t, P.gold);
     }
   }
   // Head and ears follow the pose anchor, so the tilt stays attached.
@@ -166,24 +176,27 @@ function newPose(c, P, anim, frame, coat, shape) {
 
   let mode = 'closed';
   if (anim === 'wave') {
-    // One paw raised high, alternating side on odd frames; visible paw pads.
-    const wx = t ? 6 : 24;
+    // One paw raised high well outside the torso (x<=23) and tail (x<=25).
+    const wx = t ? 2 : 26;
     const wy = 22 - (frame % 3);
-    c.rect(wx, wy, 4, 9, P.primary);
-    c.ellipse(wx + 2, wy - 1, 3, 3, P.secondary);
+    c.rect(wx, wy, 3, 9, P.primary);
+    c.rect(wx, wy - 1, 3, 2, P.secondary);
     c.set(wx + 1, wy - 2, P.blush);
+    // Arm bridges the outside paw to the torso so the silhouette stays one
+    // connected shape while the paw still protrudes past the body outline.
+    const armX = t ? wx + 3 : 22;
+    c.rect(armX, wy + 6, t ? 7 : 4, 3, P.primary);
     mode = 'open';
     c.bitmap(12, hy + 12, ['.i.', 'i.i'], { i: P.blush });
   } else if (anim === 'cook') {
-    // Ladle shaft runs from the steaming pot up to a paw that grips it.
-    c.rect(5, 40, 21, 4, 'woodMid');
-    c.rect(9, 36, 12, 4, 'slate');
-    c.rect(10, 35, 10, 1, 'steamWhite');
-    c.rect(22, 17 + breathing, 2, 16, 'woodLight');
-    c.ellipse(20, 34, 4, 2, 'steamWhite');
-    c.rect(20, 17 + breathing, 5, 4, P.primary);
-    c.set(22, 18 + breathing, P.blush);
-    for (let i = 0; i < 3; i++) c.set(11 + i * 4, 34 - ((frame + i) % 3), 'steamWhite');
+    // Ladle shaft rises at x=24..25, outside the narrow standing torso;
+    // the pot sits left of the rear leg so the counter never cuts it off.
+    c.rect(3, 40, 11, 4, 'woodMid');
+    c.rect(5, 36, 8, 4, 'slate');
+    c.rect(6, 35, 6, 1, 'steamWhite');
+    c.rect(24, 17 + breathing, 2, 16, 'woodLight');
+    c.ellipse(23, 34, 3, 2, 'steamWhite');
+    for (let i = 0; i < 3; i++) c.set(6 + i * 3, 34 - ((frame + i) % 3), 'steamWhite');
     mode = 'open';
   } else if (anim === 'carry') {
     // Bowl held in front with both paws; steam rises with the stride.
@@ -213,6 +226,16 @@ function newPose(c, P, anim, frame, coat, shape) {
   }
   // Breed markings are torso/ear/tail patches only: no facial features.
   coatSignature(c, coat, frame, P, hy, hx, false);
+  // Breathing accent drawn last so signature patches cannot erase the
+  // frame-to-frame difference in 3-frame poses (cook/pet/nap loop seam).
+  const accentX = anim === 'cook' ? 7 : anim === 'nap' ? 12 : 11;
+  c.set(accentX + frame, anim === 'nap' ? 33 : 32, P.highlight ?? P.accent);
+  if (anim === 'cook') {
+    // Paw closes around the ladle shaft after markings, so the grip stays
+    // visible for every breed.
+    c.rect(22, 17 + breathing, 5, 4, P.primary);
+    c.set(24, 18 + breathing, P.blush);
+  }
   // Expression last: one nose, correct eye shape, no overpaint by markings.
   newFace(c, P, mode, hx, hy);
 }
@@ -223,7 +246,9 @@ export function buildA2CatFrame(coat, anim, frame) {
   const c = new CanvasV2(W, H);
   if (NEW_ANIMS.includes(anim)) {
     const tailShape = anim === 'nap' ? 2 : (P.tailShape ?? 0);
-    drawTail(c, anim, frame, P, tailShape);
+    // A sleeping loaf owns its wrapped tail; the generic upright/flick tail
+    // would paint a standing tail beside the low body.
+    if (anim !== 'nap') drawTail(c, anim, frame, P, tailShape);
     newPose(c, P, anim, frame, coat, tailShape);
     return applyOutline(c).toImage();
   }

@@ -46,8 +46,9 @@ function encodeSheetPng(w, h, rgba) {
 }
 
 /**
- * One source pixel over an opaque ground, matching CanvasV2.blit's blend:
- * partial alpha composites, full alpha replaces, zero alpha leaves ground.
+ * One source pixel over a sheet pixel, matching CanvasV2.blit's blend:
+ * partial alpha composites (including destination alpha), full alpha
+ * replaces, zero alpha leaves the ground untouched.
  */
 export function compositePixel(sheetRgba, di, imageRgba, si) {
   const sa = imageRgba[si + 3];
@@ -58,9 +59,10 @@ export function compositePixel(sheetRgba, di, imageRgba, si) {
     return;
   }
   const t = sa / 255;
+  const da = sheetRgba[di + 3];
   for (let k = 0; k < 3; k++)
     sheetRgba[di + k] = (imageRgba[si + k] * t + sheetRgba[di + k] * (1 - t)) & 255;
-  sheetRgba[di + 3] = 255;
+  sheetRgba[di + 3] = Math.round(sa + da * (1 - t));
 }
 
 /** Every frame builder, ordered by the shared manifest table. */
