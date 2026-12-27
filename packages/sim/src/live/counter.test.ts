@@ -355,6 +355,35 @@ describe('policies cooperate with staffed stations', () => {
     expect(d.counter.focusCatId).toBe(1);
   });
 
+  it('preserves the dedicated level ladder with a faster L5 all-round hire', () => {
+    const base = createSimState(11, 'stall');
+    const roster = ['Momo', 'Taro', 'Mochi', 'Kiki', 'Pudding'].map((n, i) =>
+      createStaff(i + 1, n, i === 4 ? 5 : 1),
+    );
+    const state = { ...base, staff: createStaffModel(roster), stock: 50 };
+    const day = startDay(state, choice);
+    let current: LiveDay = {
+      ...day,
+      cats: [{ ...armedDay().day.cats[0]!, id: 101 }],
+      seats: [1],
+      nextArrivalTick: 5000,
+    };
+    let ladder: LiveDay['counter'] | undefined;
+    let quality = -1;
+    for (let t = 0; t < 60 && quality < 0; t++) {
+      const out = step(state, current, t === 0 ? [{ t: 'focus', cat: 101 }] : []);
+      // The counter resets on serve, so keep the last pre-serve snapshot.
+      if (out.day.counter.broth !== null && out.day.tally.served === 0) ladder = out.day.counter;
+      quality = out.events.find((e) => e.type === 'served')?.quality ?? -1;
+      current = out.day;
+    }
+    expect(ladder?.brothScore).toBe(300);
+    expect(ladder?.noodleScore).toBe(300);
+    // The final topping is attached and served in the same tick, so its score
+    // is reflected in the served quality: all three L1 stations score 300 -> 72.
+    expect(quality).toBe(72);
+  });
+
   it('clamps malformed imported equipment levels before live arithmetic', () => {
     const base = createSimState(11, 'stall');
     const state = { ...base, equipment: { knives: NaN, burner: 2.5, signboard: -1 } };

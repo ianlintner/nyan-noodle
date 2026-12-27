@@ -43,10 +43,6 @@ function setBusy(d: Draft, idx: number, until: number): void {
   d.stations = d.stations.map((s, i) => (i === idx ? { ...s, busyUntilTick: until } : s));
 }
 
-function clearBusy(d: Draft, roles: readonly StationState['role'][]): void {
-  d.stations = d.stations.map((s) => (roles.includes(s.role) ? { ...s, busyUntilTick: -1 } : s));
-}
-
 function stationAt(d: Draft, idx: number, role: StationState['role']): StationState | undefined {
   const s = d.stations[idx];
   return s && s.level >= 1 && s.role === role ? s : undefined;
@@ -202,50 +198,44 @@ function stepAllRound(d: Draft, events: LiveEvent[], knivesBonus: number): void 
   const s = stationAt(d, 4, 'all-round');
   if (!s) return;
   const cat = focusedRoutine(d);
-  const pep = isPep(d, s);
   if (!cat) return;
-  const duration = Math.max(2, pep ? 4 : s.level >= 3 ? 6 : 8);
   const complete = s.busyUntilTick === d.tick;
   const armed = s.busyUntilTick > d.tick;
-  const score = staffScore(s.level, pep);
-  const dedicatedBroth = d.stations.find((st) => st.role === 'broth');
-  if (d.counter.broth === null) {
-    // Never replace an armed dedicated ladle (e.g. L5 Momo's 800-quality timer).
-    if (dedicatedBroth && dedicatedBroth.busyUntilTick >= d.tick) {
-      if (complete) setBusy(d, 4, -1);
-      return;
-    }
-    if (complete) {
-      d.counter = { ...d.counter, broth: cat.recipeId, brothScore: score };
-      clearBusy(d, ['broth']);
-      setBusy(d, 4, -1);
-    } else if (!armed) setBusy(d, 4, d.tick + duration);
-    return;
-  }
-  const dedicatedNoodles = d.stations.find((st) => st.role === 'noodles');
-  if (d.counter.noodleScore === null) {
-    if (dedicatedNoodles && dedicatedNoodles.busyUntilTick >= d.tick) {
-      if (complete) setBusy(d, 4, -1);
-      return;
-    }
-    if (complete) {
-      d.counter = { ...d.counter, noodleScore: score };
-      clearBusy(d, ['noodles']);
-      setBusy(d, 4, -1);
-      maybeAutoServe(d, events, knivesBonus);
-    } else if (!armed) setBusy(d, 4, d.tick + duration);
-    return;
-  }
-  const missing = cat.requiredToppings.find((t) => !d.counter.toppingsAdded.includes(t));
-  if (missing === undefined) return;
-  const dedicatedToppings = d.stations.find((st) => st.role === 'toppings');
-  if (dedicatedToppings && dedicatedToppings.busyUntilTick >= d.tick) {
+  // A hired dedicated station owns its cooking step end-to-end. Pudding must
+  // not start or complete that step, even on the tick the dedicated timer
+  // expires and clears itself: otherwise a faster all-round timer would
+  // replace the dedicated station's level-based score (300/425/550/675/800).
+  const owned = (role: StationState['role']): boolean =>
+    d.stations.some((st) => st.role === role && st.level >= 1);
+  const stepRole = (): StationState['role'] | undefined => {
+    if (d.counter.broth === null) return 'broth';
+    if (d.counter.noodleScore === null) return 'noodles';
+    if (cat.requiredToppings.some((t) => !d.counter.toppingsAdded.includes(t))) return 'toppings';
+    return undefined;
+  };
+  const role = stepRole();
+  if (role === undefined) {
     if (complete) setBusy(d, 4, -1);
     return;
   }
+  if (owned(role)) {
+    if (complete) setBusy(d, 4, -1);
+    return;
+  }
+  const pep = isPep(d, s);
+  const score = staffScore(s.level, pep);
+  const duration = Math.max(2, pep ? 4 : s.level >= 3 ? 6 : 8);
   if (complete) {
-    placeTopping(d, cat, s.level, pep, events, knivesBonus);
-    clearBusy(d, ['toppings']);
+    if (role === 'broth') {
+      d.counter = { ...d.counter, broth: cat.recipeId, brothScore: score };
+    } else if (role === 'noodles') {
+      d.counter = { ...d.counter, noodleScore: score };
+    } else {
+      placeTopping(d, cat, s.level, pep, events, knivesBonus);
+    }
     setBusy(d, 4, -1);
-  } else if (!armed) setBusy(d, 4, d.tick + duration);
+    if (role !== 'broth') maybeAutoServe(d, events, knivesBonus);
+  } else if (!armed) {
+    setBusy(d, 4, d.tick + duration);
+  }
 }
