@@ -27,10 +27,11 @@ describe('v2 atlas manifest', () => {
   it('lists exactly the shared table with animation counts', () => {
     expect(ANIMATIONS).toEqual({ idle: 4, walk: 6, sit: 3, slurp: 6, happy: 4, sleepy: 4 });
     // NN-A2.1 adds 52 frames to the merged NN-FIX baseline of 224, so 276.
-    // The ticket's 4ec9e6a snapshot predates merged #61 (which added an icon
-    // frame); merged code wins, so the frozen prefix covers 224 frames.
-    expect(FRAMES).toHaveLength(224 + 52);
-    expect(FRAMES).toHaveLength(276);
+    // NN-A2.2 adds 32 prop frames, so 308. The ticket's 4ec9e6a snapshot
+    // predates merged #61 (which added an icon frame); merged code wins, so
+    // the literal 307 in the card is 308 on this base and world-0 is 126.
+    expect(FRAMES).toHaveLength(224 + 52 + 32);
+    expect(FRAMES).toHaveLength(308);
     expect(new Set(FRAMES.map((f) => f.key)).size).toBe(FRAMES.length);
     // Frozen NN-A0/NN-A1 prefix: exact metadata and restored source pixels
     // recorded from the merged 5e32622 baseline before A2 frames were added.
@@ -144,6 +145,8 @@ describe('v2 atlas build', () => {
 
   it('packs three pages no larger than 1024x1024', () => {
     expect(pages.map((p) => p.name)).toEqual(['cats-0', 'world-0', 'ui-food-0']);
+    const world = pages.find((p) => p.name === 'world-0');
+    expect(Object.keys(world.json.frames)).toHaveLength(126); // NN-A2.2 contract
     for (const page of pages) {
       expect(page.image.w).toBeLessThanOrEqual(1024);
       expect(page.image.h).toBeLessThanOrEqual(1024);
