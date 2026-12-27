@@ -1,6 +1,6 @@
 // Shared frame table for the v2 atlas pipeline. The single source of truth for
 // frame keys, sizes, pivots and page membership; the rig/pieces own the pixels.
-import { buildA2Frames } from './manifestA2.mjs';
+import { buildA2Frames, buildA2Frames3 } from './manifestA2.mjs';
 const cat = { page: 'cats-0', outlined: true, extruded: false, trimmed: true };
 const catOverlay = { page: 'cats-0', outlined: false, extruded: false, trimmed: false };
 const catAccessory = { page: 'cats-0', outlined: true, extruded: false, trimmed: true };
@@ -27,7 +27,22 @@ export const CATEGORIES = {
   ui,
 };
 
-export const ANIMATIONS = { idle: 4, walk: 6, sit: 3, slurp: 6, happy: 4, sleepy: 4 };
+// NN-A2.3 expands this table to 11 animations. The legacy loops below MUST
+// iterate A1_ANIMS (not Object.keys(ANIMATIONS)) so FRAMES[0..222] stay frozen.
+export const ANIMATIONS = {
+  idle: 4,
+  walk: 6,
+  sit: 3,
+  slurp: 6,
+  happy: 4,
+  sleepy: 4,
+  wave: 4,
+  cook: 4,
+  carry: 4,
+  pet: 3,
+  nap: 3,
+};
+const A1_ANIMS = ['idle', 'walk', 'sit', 'slurp', 'happy', 'sleepy'];
 const SPIKE_ANIMS = ['idle', 'walk', 'slurp'];
 const CAT_PIVOT = { x: 0.5, y: 44 / 48 };
 
@@ -68,7 +83,7 @@ for (const anim of ['sit', 'happy', 'sleepy'])
       pivot: { ...CAT_PIVOT },
     });
 for (const coat of ['grey', 'black', 'white'])
-  for (const anim of Object.keys(ANIMATIONS))
+  for (const anim of A1_ANIMS)
     for (let i = 0; i < ANIMATIONS[anim]; i++)
       frames.push({
         key: `cat/${coat}/${anim}_${i}`,
@@ -209,6 +224,7 @@ for (let i = 0; i < 2; i++)
 
 // NN-A2.1 appended rows: 40 tier architecture tiles and 12 remodel colourway frames.
 frames.push(...buildA2Frames(ANIMATIONS));
+frames.push(...buildA2Frames3());
 
 /** @type {{ key: string, category: string, w: number, h: number, pivot: {x:number,y:number}|null }[]} */
 export const FRAMES = frames;

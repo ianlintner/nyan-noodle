@@ -160,8 +160,9 @@ describe('rigLoadState', () => {
 describe('resolveAtlasFrame', () => {
   it('resolves every manifest key on mocked loaded atlases', () => {
     const s = loaded();
-    // 276 on the merged base after NN-A2.1; +32 NN-A2.2 prop frames = 308.
-    expect(FRAMES).toHaveLength(308);
+    // NN-A2.3: 308 merged base + 445 new cat/expression/accessory frames.
+    // (The card's 752 assumes a 307 base; the merged NN-FIX icon makes 753.)
+    expect(FRAMES).toHaveLength(753);
     for (const frame of FRAMES as readonly { category: string; key: string }[]) {
       expect(resolveAtlasFrame(s as never, frame.key), frame.key).toEqual({
         texture: pageForCategory(frame.category),
