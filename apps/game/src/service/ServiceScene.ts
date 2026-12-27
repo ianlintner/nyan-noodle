@@ -385,7 +385,7 @@ export class ServiceScene extends Phaser.Scene {
     this.stage = 'serve';
     this.drawStage();
     const next = this.inSession ? 'Next ticket,\nor Open doors!' : 'Pick another ticket.';
-    this.stageText.setText(`Quality ${payout.quality}/100. ${next}`);
+    this.stageText.setText(`Quality ${payout.quality}/100. ${payout.weakest.label}. ${next}`);
     this.drawRail();
   }
 
