@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { NO_INSETS, computeViewport } from '../boot/viewport';
+import { layout } from './layout/table';
 import { FULL_BTN_H, FULL_BTN_W, titleLayout } from './TitleOverlay';
 import { fullscreenAvailable, isFullscreen, toggleFullscreen, watchFullscreen } from './fullscreen';
 
@@ -30,23 +31,50 @@ describe('title full-screen control', () => {
     }
   });
 
-  it('keeps the control across the whole non-phone size range', () => {
+  it('keeps the control clear of every other title control across the non-phone range', () => {
     // Regression: the button must not silently vanish when the crest-to-Play
-    // gap is tight, e.g. the shortest desktop/tablet viewports we support.
-    for (const [w, h, dpr] of [
-      [1024, 600, 1],
-      [1280, 720, 1],
-      [1366, 700, 1],
-      [1600, 900, 1],
-      [1920, 1200, 1],
-      [2560, 1080, 1],
-      [3440, 1440, 1],
-      [3840, 2160, 1],
-    ] as const) {
-      const vp = computeViewport(w, h, dpr, NO_INSETS);
-      const t = titleLayout(vp);
-      expect(t.full, `${w}x${h} full button`).not.toBeNull();
-      expect(t.full!.y + t.full!.h).toBeLessThan(t.play.y);
+    // gap is tight (1024x600 at DPR 1.25 or with largeUi, 1366x768 with
+    // largeUi). It falls back to the HUD strip or docks beside Play instead.
+    const vp = (w: number, h: number, dpr: number, largeUi = false) =>
+      computeViewport(w, h, dpr, NO_INSETS, largeUi ? { largeUi: true } : {});
+    const cases = [
+      [1024, 600, 1, false],
+      [1024, 600, 1.25, false],
+      [1024, 600, 1, true],
+      [1280, 720, 1, false],
+      [1366, 700, 1, false],
+      [1366, 768, 1, true],
+      [1600, 900, 1, false],
+      [1920, 1080, 1, true],
+      [1920, 1200, 1, false],
+      [2560, 1080, 1, false],
+      [3440, 1440, 1, false],
+      [3840, 2160, 1, false],
+      [3840, 2160, 1, true],
+    ] as const;
+    for (const [w, h, dpr, largeUi] of cases) {
+      const model = vp(w, h, dpr, largeUi);
+      const t = titleLayout(model);
+      const label = `${w}x${h}@${dpr}${largeUi ? '+largeUi' : ''} full button`;
+      expect(t.full, label).not.toBeNull();
+      const full = t.full!;
+      // On screen, clear of the status pill, gear, crest and Play (no overlap;
+      // at least FULL_GAP apart unless the space is truly cramped).
+      const others = [t.crest, t.play, layout(model).statusPill, layout(model).gearBtn];
+      for (const other of others) {
+        const apart =
+          full.x >= other.x + other.w ||
+          other.x >= full.x + full.w ||
+          full.y >= other.y + other.h ||
+          other.y >= full.y + full.h;
+        expect(apart, `${label} overlaps ${JSON.stringify(other)}`).toBe(true);
+      }
+      expect(full.w, `${label} width`).toBeGreaterThanOrEqual(96);
+      expect(full.h, `${label} height`).toBeGreaterThanOrEqual(32);
+      expect(full.x).toBeGreaterThanOrEqual(0);
+      expect(full.y).toBeGreaterThanOrEqual(0);
+      expect(full.x + full.w).toBeLessThanOrEqual(model.uiW);
+      expect(full.y + full.h).toBeLessThanOrEqual(model.uiH);
     }
   });
 
@@ -112,16 +140,41 @@ describe('title full-screen control', () => {
     Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: true });
     try {
       expect(fullscreenAvailable()).toBe(true);
-      const callback = vi.fn();
-      const unwatch = watchFullscreen(callback);
-      parent.dispatchEvent(new Event('fullscreenchange'));
-      expect(callback).toHaveBeenCalled();
-      unwatch();
-      parent.dispatchEvent(new Event('fullscreenchange'));
-      expect(callback).toHaveBeenCalledTimes(1);
     } finally {
       if (original) Object.defineProperty(document, 'fullscreenEnabled', original);
       else Reflect.deleteProperty(document, 'fullscreenEnabled');
+    }
+    Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: false });
+    try {
+      expect(fullscreenAvailable()).toBe(false);
+    } finally {
+      if (original) Object.defineProperty(document, 'fullscreenEnabled', original);
+      else Reflect.deleteProperty(document, 'fullscreenEnabled');
+    }
+  });
+
+  it('watches every document in the frame chain and stops when unwatched', () => {
+    // The hub can change full screen from its own document, so the watcher must
+    // listen on the parent document (not only this one) and deliver each event
+    // once, before cleanup, and nothing after cleanup.
+    const parentDoc = document.implementation.createHTMLDocument('hub');
+    const original = Object.getOwnPropertyDescriptor(window, 'parent');
+    Object.defineProperty(window, 'parent', { configurable: true, value: { document: parentDoc } });
+    try {
+      const callback = vi.fn();
+      const unwatch = watchFullscreen(callback);
+      // Watch calls back once immediately so a rebuilt button shows the
+      // current mode without waiting for an event.
+      expect(callback).toHaveBeenCalledTimes(1);
+      parentDoc.dispatchEvent(new Event('fullscreenchange'));
+      document.dispatchEvent(new Event('fullscreenchange'));
+      expect(callback).toHaveBeenCalledTimes(3);
+      unwatch();
+      parentDoc.dispatchEvent(new Event('fullscreenchange'));
+      document.dispatchEvent(new Event('fullscreenchange'));
+      expect(callback).toHaveBeenCalledTimes(3);
+    } finally {
+      if (original) Object.defineProperty(window, 'parent', original);
     }
   });
 });

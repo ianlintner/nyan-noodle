@@ -13,11 +13,44 @@ export const CREST_RATIO = 84 / 256;
 
 export type TitleLayout = { crest: Rect; play: Rect; full: Rect | null };
 
-/** Full-screen button width/height in UI px, and clearance around neighbours. */
+/** Preferred Full screen button size in UI px, and clearance around neighbours. */
 export const FULL_BTN_W = 140;
 export const FULL_BTN_H = 32;
+/** Minimum distance from any other title control (crest, Play, pill, gear). */
+export const FULL_GAP = 6;
+/**
+ * Sizes tried, in order, when the preferred one does not fit. Every size
+ * clears the 32 UI px counter-zone touch floor, and the narrowest keeps the
+ * longest caption ("Exit full screen", 95 UI px of glyphs) inside its skin.
+ */
+const FULL_SIZES: readonly (readonly [number, number])[] = [
+  [FULL_BTN_W, FULL_BTN_H],
+  [128, 32],
+  [112, 32],
+  [100, 32],
+];
+/** Widest caption the control can show, in UI px, for the minimum width. */
+export const FULL_LABEL_PX = 95;
+/** The narrowest the control may be: one caption plus 1 UI px each side. */
+export const FULL_MIN_W = FULL_LABEL_PX + 2;
+/** Touch-target floor for a counter-zone control (ui/hit.ts). */
+export const FULL_MIN_H = 32;
 
-/** Integer rects: crest between HUD and room, play exactly at primaryBtn. */
+const overlap = (a: Rect, b: Rect): boolean =>
+  a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const gapX = (a: Rect, b: Rect): number => Math.max(b.x - (a.x + a.w), a.x - (b.x + b.w));
+const gapY = (a: Rect, b: Rect): number => Math.max(b.y - (a.y + a.h), a.y - (b.y + b.h));
+
+/**
+ * One labelled Full screen control on the title screen, on every layout the
+ * browser allows full screen on except phones (which keep their old layout).
+ * Tiers, in order, each trying the sizes above:
+ *  1. under the crest, between it and Play (the normal desktop case);
+ *  2. in the HUD strip, right of the status pill and left of the gear;
+ *  3. between the gear/crest and the bottom of the dock, clear of Play.
+ * If no tier fits, the layout is impossible to satisfy and throws rather than
+ * returning a hidden or overlapping control.
+ */
 export function titleLayout(vp: ViewportModel): TitleLayout {
   const r = layout(vp);
   // On narrow (stacked) screens the shell's outside-backdrop pixel sits just
@@ -32,14 +65,82 @@ export function titleLayout(vp: ViewportModel): TitleLayout {
     w,
     h,
   };
-  // One labelled control on the title screen. Phones keep their old layout;
-  // elsewhere it sits under the crest and well clear of Play.
-  const y = crest.y + crest.h + 6;
-  const full: Rect | null =
-    vp.size === 'phone' || y + FULL_BTN_H + 4 > r.primaryBtn.y
-      ? null
-      : { x: Math.floor((vp.uiW - FULL_BTN_W) / 2), y, w: FULL_BTN_W, h: FULL_BTN_H };
-  return { crest, play: r.primaryBtn, full };
+  const play = r.primaryBtn;
+  if (vp.size === 'phone') return { crest, play, full: null };
+
+  const fits = (rect: Rect): boolean =>
+    [r.hudTop, r.statusPill, r.gearBtn, play, crest].every(
+      (other) =>
+        !overlap(rect, other) && (gapX(rect, other) >= FULL_GAP || gapY(rect, other) >= FULL_GAP),
+    ) &&
+    rect.x >= 0 &&
+    rect.x + rect.w <= vp.uiW &&
+    rect.y >= 0 &&
+    rect.y + rect.h <= vp.uiH;
+
+  const centered = (fy: number, fw: number, fh: number): Rect => ({
+    x: Math.floor((vp.uiW - fw) / 2),
+    y: fy,
+    w: fw,
+    h: fh,
+  });
+
+  // Tier 1: under the crest, above Play.
+  for (const [fw, fh] of FULL_SIZES) {
+    const fy = crest.y + crest.h + FULL_GAP;
+    const rect = centered(fy, fw, fh);
+    if (fy + fh <= play.y - FULL_GAP && fits(rect)) return { crest, play, full: rect };
+  }
+  // Tier 2: the HUD strip, between the status pill and the gear.
+  const stripLeft = r.statusPill.x + r.statusPill.w + FULL_GAP;
+  const stripRight = r.gearBtn.x - FULL_GAP;
+  for (const [fw, fh] of FULL_SIZES) {
+    if (stripRight - stripLeft < fw) break;
+    if (fh > r.hudTop.h) continue;
+    const rect: Rect = {
+      x: stripLeft + Math.floor((stripRight - stripLeft - fw) / 2),
+      y: r.hudTop.y + Math.floor((r.hudTop.h - fh) / 2),
+      w: fw,
+      h: fh,
+    };
+    if (fits(rect)) return { crest, play, full: rect };
+  }
+  // Tier 3: below the gear and crest, above Play.
+  const below = Math.max(r.gearBtn.y + r.gearBtn.h, crest.y + crest.h) + FULL_GAP;
+  for (const [fw, fh] of FULL_SIZES) {
+    const rect = centered(below, fw, fh);
+    if (below + fh <= play.y - FULL_GAP && fits(rect)) return { crest, play, full: rect };
+  }
+  // Tier 4: cramped layouts (small tablets at large UI scale) have no free gap
+  // above Play. Place the control in the left or right column, aligned with
+  // Play, at the smallest caption-fitting size; no overlap, on screen.
+  const clear = (rect: Rect): boolean =>
+    [r.hudTop, r.statusPill, r.gearBtn, play, crest].every((other) => !overlap(rect, other)) &&
+    rect.x >= 0 &&
+    rect.x + rect.w <= vp.uiW &&
+    rect.y >= 0 &&
+    rect.y + rect.h <= vp.uiH;
+  const dockBottom = vp.uiH - FULL_GAP;
+  const spots: readonly (readonly [number, number])[] = [
+    // Right column, inside the dock.
+    [vp.uiW - FULL_MIN_W - FULL_GAP, play.y],
+    // Left column, inside the dock.
+    [FULL_GAP, play.y],
+    // Below Play, inside the dock.
+    [Math.floor((vp.uiW - FULL_MIN_W) / 2), play.y + play.h + FULL_GAP],
+  ];
+  for (const [fx, fy] of spots) {
+    const rect: Rect = {
+      x: Math.max(0, fx),
+      y: Math.max(0, fy),
+      w: FULL_MIN_W,
+      h: Math.max(FULL_MIN_H, FULL_BTN_H),
+    };
+    if (rect.y + rect.h <= dockBottom && clear(rect)) return { crest, play, full: rect };
+  }
+  throw new Error(
+    `titleLayout: no room for the Full screen control at ${vp.cssW}x${vp.cssH}@${vp.dpr} (uiZoom ${vp.uiZoom})`,
+  );
 }
 
 type Crest = Phaser.GameObjects.GameObject & {
@@ -111,6 +212,7 @@ export function createTitleOverlay(
     });
   };
   let full = buildFull();
+  let fullRect = initial.full;
 
   let visible = false;
   play.setVisible(false);
@@ -147,15 +249,21 @@ export function createTitleOverlay(
       crest.setPosition(r.crest.x, r.crest.y);
       crest.setDisplaySize(r.crest.w, r.crest.h);
       play.setPosition(r.play.x, r.play.y);
-      if (!r.full) {
-        full?.destroy();
-        full = null;
-      } else if (full) {
-        full.setPosition(r.full.x, r.full.y);
-      } else {
-        full = buildFull();
-        full?.setVisible(visible);
-      }
+      // The control can move to another tier and change size; rebuild it when
+      // the rect changed rather than moving a widget of the old size.
+      const same =
+        fullRect === r.full ||
+        (fullRect !== null &&
+          r.full !== null &&
+          fullRect.x === r.full.x &&
+          fullRect.y === r.full.y &&
+          fullRect.w === r.full.w &&
+          fullRect.h === r.full.h);
+      if (same) return;
+      fullRect = r.full;
+      full?.destroy();
+      full = buildFull();
+      full?.setVisible(visible);
     },
     destroy() {
       unwatch();
