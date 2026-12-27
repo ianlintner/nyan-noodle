@@ -280,6 +280,7 @@ export class WorldScene extends Phaser.Scene {
       ROOM_SIZES[this.room],
       this.vp.effDpr,
       this.followTarget,
+      this.vp.family === 'side' && this.vp.size === 'desktop',
     );
     this.registry.set('v2WorldCamera', camera);
     this.stage?.updateLayout(this.cameras.main);

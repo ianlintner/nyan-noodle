@@ -6,11 +6,16 @@ import type Phaser from 'phaser';
 import type { Rect, ViewportModel } from '../boot/viewport';
 import { layout } from './layout/table';
 import { createPrimaryButton, type BaseButtonHandle } from './kit/buttons';
+import { fullscreenAvailable, isFullscreen, toggleFullscreen, watchFullscreen } from './fullscreen';
 
 export const CREST_W_MAX = 180;
 export const CREST_RATIO = 84 / 256;
 
-export type TitleLayout = { crest: Rect; play: Rect };
+export type TitleLayout = { crest: Rect; play: Rect; full: Rect | null };
+
+/** Full-screen button width/height in UI px, and clearance around neighbours. */
+export const FULL_BTN_W = 140;
+export const FULL_BTN_H = 32;
 
 /** Integer rects: crest between HUD and room, play exactly at primaryBtn. */
 export function titleLayout(vp: ViewportModel): TitleLayout {
@@ -21,15 +26,20 @@ export function titleLayout(vp: ViewportModel): TitleLayout {
   const cap = vp.family === 'stacked' ? Math.min(180, vp.uiW - 80) : 180;
   const w = Math.max(64, Math.min(cap, Math.floor(vp.stage.w / vp.uiZoom) - 16));
   const h = Math.round(w * CREST_RATIO);
-  return {
-    crest: {
-      x: Math.floor((vp.uiW - w) / 2),
-      y: r.hudTop.y + r.hudTop.h + 8,
-      w,
-      h,
-    },
-    play: r.primaryBtn,
+  const crest: Rect = {
+    x: Math.floor((vp.uiW - w) / 2),
+    y: r.hudTop.y + r.hudTop.h + 8,
+    w,
+    h,
   };
+  // One labelled control on the title screen. Phones keep their old layout;
+  // elsewhere it sits under the crest and well clear of Play.
+  const y = crest.y + crest.h + 6;
+  const full: Rect | null =
+    vp.size === 'phone' || y + FULL_BTN_H + 4 > r.primaryBtn.y
+      ? null
+      : { x: Math.floor((vp.uiW - FULL_BTN_W) / 2), y, w: FULL_BTN_W, h: FULL_BTN_H };
+  return { crest, play: r.primaryBtn, full };
 }
 
 type Crest = Phaser.GameObjects.GameObject & {
@@ -84,14 +94,44 @@ export function createTitleOverlay(
       onClick: onPlay,
     });
   let play = build();
+  let fullLabel = isFullscreen() ? 'Exit full screen' : 'Full screen';
+  const buildFull = (): BaseButtonHandle | null => {
+    const rect = initial.full;
+    if (!rect || !fullscreenAvailable()) return null;
+    return createPrimaryButton(scene, {
+      id: 'title.full',
+      x: rect.x,
+      y: rect.y,
+      uiW: rect.w,
+      uiH: rect.h,
+      label: fullLabel,
+      zone: 'counter',
+      group: 'title',
+      onClick: toggleFullscreen,
+    });
+  };
+  let full = buildFull();
+
   let visible = false;
   play.setVisible(false);
   crest.setVisible(false);
+  full?.setVisible(false);
+  // The hub can drive full screen from its own document, so the caption must
+  // refresh when either document changes, not only on an iframe key press.
+  const unwatch = watchFullscreen(() => {
+    const next = isFullscreen() ? 'Exit full screen' : 'Full screen';
+    if (next === fullLabel) return;
+    fullLabel = next;
+    full?.destroy();
+    full = buildFull();
+    full?.setVisible(visible);
+  });
   return {
     setVisible(v) {
       visible = v;
       crest.setVisible(v);
       play.setVisible(v);
+      full?.setVisible(v);
     },
     setContinue(hasSave) {
       const next = hasSave ? 'Continue' : 'Play';
@@ -107,10 +147,22 @@ export function createTitleOverlay(
       crest.setPosition(r.crest.x, r.crest.y);
       crest.setDisplaySize(r.crest.w, r.crest.h);
       play.setPosition(r.play.x, r.play.y);
+      if (!r.full) {
+        full?.destroy();
+        full = null;
+      } else if (full) {
+        full.setPosition(r.full.x, r.full.y);
+      } else {
+        full = buildFull();
+        full?.setVisible(visible);
+      }
     },
     destroy() {
+      unwatch();
       crest.destroy();
       play.destroy();
+      full?.destroy();
+      full = null;
     },
   };
 }

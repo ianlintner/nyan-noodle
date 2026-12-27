@@ -194,7 +194,7 @@ const rows: Case[] = [
     fit: 5,
     minZ: 1,
     Z: 5,
-    scrollX: -72,
+    scrollX: -152,
     scrollY: -5.2,
   },
   {
@@ -206,7 +206,7 @@ const rows: Case[] = [
     fit: 2,
     minZ: 1,
     Z: 2,
-    scrollX: -172,
+    scrollX: -372,
     scrollY: -109,
   },
 ];
@@ -319,6 +319,22 @@ describe('world camera at whole-number device-pixel zoom', () => {
     expect(cameraScroll(vp.stage, ROOM_SIZES.cart, vp.effDpr)).toEqual(
       cameraScroll(vp.stage, ROOM_SIZES.cart, vp.effDpr, { x: 112, y: 128 }),
     );
+  });
+
+  it('anchors a fitted desktop cart to the bottom of the tall stage', () => {
+    for (const [cssW, cssH, z] of [
+      [1366, 768, 2],
+      [1920, 1080, 3],
+    ] as const) {
+      const vp = computeViewport(cssW, cssH, 1, NO_INSETS);
+      const room = ROOM_SIZES.cart;
+      const centred = cameraScroll(vp.stage, room, vp.effDpr);
+      const anchored = cameraScroll(vp.stage, room, vp.effDpr, undefined, true);
+      expect(anchored.zoom).toBe(z);
+      expect(anchored.scrollY).toBeLessThan(centred.scrollY);
+      expect(vp.stage.y - anchored.scrollY * z + room.h * z).toBe(vp.stage.y + vp.stage.h);
+      expect(Number.isInteger(anchored.scrollY * z)).toBe(true);
+    }
   });
 
   it('clips the camera to the stage and pins the origin to device pixels', () => {

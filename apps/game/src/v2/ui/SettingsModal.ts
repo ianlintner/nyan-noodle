@@ -15,6 +15,7 @@ import { setTextVisible } from './audit';
 import type { LiveBridge } from '../meta/liveBridge';
 import { exportSaveV2, importSaveV2 } from '../meta/saveV2';
 import type { LiveAudioHandle } from '../audio/liveAudio';
+import { fullscreenAvailable, toggleFullscreen } from './fullscreen';
 
 export type SettingsLayout = { panel: Rect; status: Rect; controls: readonly Rect[] };
 
@@ -146,12 +147,6 @@ export function createSettingsModal(
     };
   };
 
-  const toggleFullscreen = (): void => {
-    const root = document.documentElement;
-    if (document.fullscreenElement) void document.exitFullscreen();
-    else void root.requestFullscreen?.();
-  };
-
   const controls = new Map<SettingsId, BaseButtonHandle>();
 
   const repaint = (): void => {
@@ -209,7 +204,9 @@ export function createSettingsModal(
       toast.setVisible(true);
       repaint();
     },
-    'settings.full': toggleFullscreen,
+    'settings.full': () => {
+      if (fullscreenAvailable()) toggleFullscreen();
+    },
     'settings.save': showSaveOverlay,
     'settings.close': () => handle.toggle(),
   };
