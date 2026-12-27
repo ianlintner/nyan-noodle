@@ -68,8 +68,11 @@ const gapY = (a: Rect, b: Rect): number => Math.max(b.y - (a.y + a.h), a.y - (b.
  *  2. in the HUD strip, right of the status pill and left of the gear;
  *  3. between the gear/crest and the bottom of the dock, clear of Play;
  *  4. beside or below Play inside the dock, at FULL_MIN_W (cramped tablets).
- * If no tier fits, the layout is impossible to satisfy and throws rather than
- * returning a hidden or overlapping control.
+ * If no tier fits (a very small window at reduced DPR with largeUi, where the
+ * dock has no free pixel), the control is omitted (full: null) rather than
+ * overlapping another control or throwing out of create/resize: the optional
+ * Full screen button must never abort the title, morning tray and settings.
+ * Settings keeps its own full-screen entry, so nothing is lost.
  */
 export function titleLayout(vp: ViewportModel): TitleLayout {
   const r = layout(vp);
@@ -77,8 +80,12 @@ export function titleLayout(vp: ViewportModel): TitleLayout {
   // left of the room; keep the crest clear of that strip (deviation from the
   // 180 px crest cap required by frozen shell.spec.ts's backdrop sample).
   const cap = vp.family === 'stacked' ? Math.min(180, vp.uiW - 80) : 180;
-  const w = Math.max(64, Math.min(cap, Math.floor(vp.stage.w / vp.uiZoom) - 16));
-  const h = Math.round(w * CREST_RATIO);
+  // The crest is decoration: it also yields to the dock, so a short window at
+  // a large UI scale (wide but only ~200 UI px tall) never draws it over Play.
+  const room = Math.max(64, Math.min(cap, Math.floor(vp.stage.w / vp.uiZoom) - 16));
+  const maxH = Math.max(1, r.primaryBtn.y - FULL_GAP - (r.hudTop.y + r.hudTop.h + 8));
+  const w = room * CREST_RATIO <= maxH ? room : Math.max(64, Math.floor(maxH / CREST_RATIO));
+  const h = Math.min(maxH, Math.round(w * CREST_RATIO));
   const crest: Rect = {
     x: Math.floor((vp.uiW - w) / 2),
     y: r.hudTop.y + r.hudTop.h + 8,
@@ -161,9 +168,7 @@ export function titleLayout(vp: ViewportModel): TitleLayout {
     };
     if (rect.y + rect.h <= dockBottom && clear(rect)) return { crest, play, full: rect };
   }
-  throw new Error(
-    `titleLayout: no room for the Full screen control at ${vp.cssW}x${vp.cssH}@${vp.dpr} (uiZoom ${vp.uiZoom})`,
-  );
+  return { crest, play, full: null };
 }
 
 type Crest = Phaser.GameObjects.GameObject & {

@@ -105,6 +105,72 @@ describe('title full-screen control', () => {
     }
   });
 
+  it('never throws and never overlaps when no tier fits a cramped window', () => {
+    // Regression: ?largeUi=1 in a small non-phone window at reduced DPR (browser
+    // zoom-out) left the dock with no free pixel, and the layout threw out of
+    // UiScene.create/resize. The optional control must degrade to full: null
+    // with crest and Play intact; the other controls must stay clear of it.
+    const cases = [
+      [1024, 600, 0.75, true],
+      [800, 600, 0.75, true],
+      [600, 600, 0.75, true],
+      [600, 600, 1, true],
+      [1024, 600, 0.5, true],
+      [600, 600, 0.5, false],
+    ] as const;
+    let omitted = 0;
+    for (const [w, h, dpr, largeUi] of cases) {
+      const model = computeViewport(w, h, dpr, NO_INSETS, largeUi ? { largeUi: true } : {});
+      const label = `${w}x${h}@${dpr}${largeUi ? '+largeUi' : ''}`;
+      let t!: ReturnType<typeof titleLayout>;
+      expect(() => {
+        t = titleLayout(model);
+      }, label).not.toThrow();
+      // Crest and Play always exist and sit on screen.
+      expect(t.crest.w, `${label} crest`).toBeGreaterThan(0);
+      expect(t.crest.y + t.crest.h).toBeLessThanOrEqual(model.uiH);
+      expect(t.play.x).toBeGreaterThanOrEqual(0);
+      expect(t.play.x + t.play.w).toBeLessThanOrEqual(model.uiW);
+      if (t.full === null) {
+        omitted += 1;
+        continue;
+      }
+      const full = t.full;
+      const r = layout(model);
+      for (const other of [t.crest, t.play, r.statusPill, r.gearBtn]) {
+        const apart =
+          full.x >= other.x + other.w ||
+          other.x >= full.x + full.w ||
+          full.y >= other.y + other.h ||
+          other.y >= full.y + full.h;
+        expect(apart, `${label} overlaps ${JSON.stringify(other)}`).toBe(true);
+      }
+    }
+    // The cramped reduced-DPR largeUi windows omit the control (settings keeps
+    // its own full-screen entry), proving the null branch is what is covered.
+    expect(omitted).toBeGreaterThan(0);
+  });
+
+  it('shrinks the crest rather than drawing it over Play in a short wide window', () => {
+    // A wide window at a large UI scale can be only ~200 UI px tall; the crest
+    // (decoration) must yield to the dock, not overlap Play.
+    for (const [w, h, dpr, largeUi] of [
+      [1340, 600, 1, true],
+      [1280, 600, 0.67, true],
+      [1920, 1080, 1, true],
+    ] as const) {
+      const model = computeViewport(w, h, dpr, NO_INSETS, largeUi ? { largeUi: true } : {});
+      const t = titleLayout(model);
+      const overlap =
+        t.crest.x < t.play.x + t.play.w &&
+        t.play.x < t.crest.x + t.crest.w &&
+        t.crest.y < t.play.y + t.play.h &&
+        t.play.y < t.crest.y + t.crest.h;
+      expect(overlap, `${w}x${h}@${dpr}+largeUi crest over Play`).toBe(false);
+      expect(t.crest.h).toBeGreaterThan(0);
+    }
+  });
+
   it('uses the HUD strip between the status pill and the gear when the crest gap is short', () => {
     // A short viewport where the crest-to-Play gap cannot host the control, so
     // it moves into the HUD strip, clear of the pill and gear.
