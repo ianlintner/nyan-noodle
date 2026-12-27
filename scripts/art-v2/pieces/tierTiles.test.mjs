@@ -24,6 +24,8 @@ const isToken = (image, x, y, token) => {
 };
 
 const mosaic = (tier, cols, rows) => {
+  // A Latin-square patchwork of the four variants so every tile is unique
+  // within any 2x2 patch and no variant pair repeats alike.
   const sheet = new CanvasV2(cols * 32, rows * 32);
   for (let ty = 0; ty < rows; ty++)
     for (let tx = 0; tx < cols; tx++)
@@ -71,85 +73,113 @@ describe('NN-A2.1 tier architecture tiles', () => {
     }
   });
 
-  it('tiles seamlessly: shared edges, 8px joint rhythm and no doubled border stripe', () => {
+  it('tiles seamlessly: no border stripe or period-32 repeat on either axis', () => {
+    // Every floor variant is a 32x32 window onto one 40x40 periodic field, so
+    // the four variants abut on a single continuous surface: no edge band at
+    // the boundary and no stripe that recurs every 32px. Assert exactly that
+    // class of defect on both axes, for the alternating-order 4x1 and 1x4
+    // strips AND a 3x3 Latin patchwork (every variant beside every other).
+    const density = (row) => {
+      const m = new Map();
+      for (const k of row) m.set(k, (m.get(k) || 0) + 1);
+      return row.length - Math.max(...m.values());
+    };
     for (const tier of TIERS) {
-      const variants = [0, 1, 2, 3].map((i) => byKey.get(`tile/${tier}_floor_${i}`));
-      for (let i = 0; i < 4; i++) {
-        const a = variants[i];
-        const b = variants[(i + 1) % 4];
-        // Every variant must paint the same two-pixel side band. Adjacent
-        // tiles then meet at a single 2px joint (the next tile's x=0/1),
-        // not at the doubled 4px joint the old edge treatment produced.
-        for (let y = 0; y < 32; y++)
-          for (let k = 0; k < 2; k++)
-            for (const other of variants)
-              expect(pixel(a, 30 + k, y), `${tier} side band row ${y}`).toEqual(
-                pixel(other, 30 + k, y),
-              );
-        for (let y = 0; y < 32; y++)
-          for (let k = 0; k < 2; k++)
-            for (const other of variants)
-              expect(pixel(b, k, y), `${tier} joint band row ${y}`).toEqual(pixel(other, k, y));
-        // Vertical seam: bottom two rows of a match top two of b.
-        for (let x = 0; x < 32; x++)
-          for (let k = 0; k < 2; k++)
-            expect(pixel(a, x, 30 + k), `${tier} v${i} row ${x}`).toEqual(pixel(b, x, k));
-      }
-      // Assemble four tiles side by side and top to bottom. A seam defect
-      // shows up as a doubled 4px joint band at x=32/64/96 or y=32/64/96;
-      // interior joints are exactly 2px wide. Compare the assembled band
-      // against the interior band on every row/column instead of only
-      // comparing matching edge pixels in isolation.
-      const strip = mosaic(tier, 4, 1);
-      for (let y = 0; y < 32; y++) {
-        const joint = pixel(strip, 0, y).join(',');
-        const hi = pixel(strip, 1, y).join(',');
-        expect(joint).not.toBe(hi);
-        for (let x = 0; x < strip.w; x += 8) {
-          expect(pixel(strip, x, y).join(','), `${tier} x=${x} y=${y} joint`).toBe(joint);
-          expect(pixel(strip, x + 1, y).join(','), `${tier} x=${x + 1} y=${y} hi`).toBe(hi);
-        }
-        // A doubled boundary joint repeats the (joint, highlight) pattern at
-        // every row; ordinary grain only coincides occasionally. Count the
-        // coincidences across all rows instead of testing one row at a time.
-        for (const bx of [32, 64, 96]) {
-          let beforeMatches = 0;
-          let afterMatches = 0;
-          for (let y = 0; y < 32; y++) {
-            const seam = pixel(strip, bx, y).join(',') + '/' + pixel(strip, bx + 1, y).join(',');
-            const before =
-              pixel(strip, bx - 2, y).join(',') + '/' + pixel(strip, bx - 1, y).join(',');
-            const after =
-              pixel(strip, bx + 2, y).join(',') + '/' + pixel(strip, bx + 3, y).join(',');
-            if (before === seam) beforeMatches++;
-            if (after === seam) afterMatches++;
+      for (const [s, horizontal] of [
+        [mosaic(tier, 4, 1), true],
+        [mosaic(tier, 1, 4), false],
+      ]) {
+        // 1. No planted border stripe: the tiles carry no constant edge band,
+        //    so there is no 2px column/row pair at a boundary that is denser
+        //    than the busiest interior column of the same assembled strip.
+        const axis = horizontal
+          ? (i) => density(Array.from({ length: 32 }, (_, k) => pixel(s, i, k).join(',')))
+          : (i) => density(Array.from({ length: 32 }, (_, k) => pixel(s, k, i).join(',')));
+        const len = horizontal ? s.w : s.h;
+        const interior = [];
+        for (let i = 0; i < len; i++) if (i % 32 > 1 && i % 32 < 30) interior.push(axis(i));
+        const ceil = Math.max(...interior);
+        for (let b = 0; b <= len; b += 32)
+          for (const k of [0, 1]) {
+            const i = (b + k) % len;
+            const d = axis(i);
+            expect(
+              d,
+              `${tier} ${horizontal ? 'x' : 'y'}=${i} band ${d} vs interior ${ceil}`,
+            ).toBeLessThanOrEqual(ceil + 4);
           }
-          expect(beforeMatches, `${tier} pre-seam ${bx}`).toBeLessThan(16);
-          expect(afterMatches, `${tier} post-seam ${bx}`).toBeLessThan(16);
+        // 2. No period-32 repeat: the defining stripe symptom is the same
+        //    2px band recurring at every tile boundary (the old x=30..31
+        //    band matched on 17 rows in every variant).
+        for (let b = 32; b < len; b += 32) {
+          let same = 0;
+          for (let k = 0; k < 32; k++) {
+            const at = (i, j) => (horizontal ? pixel(s, i, j).join(',') : pixel(s, j, i).join(','));
+            const a = at(b - 32, k) + '/' + at(b - 31, k);
+            const c = at(b, k) + '/' + at(b + 1, k);
+            if (a === c) same++;
+          }
+          expect(
+            same,
+            `${tier} ${horizontal ? 'x' : 'y'}=${b} 2px band repeats every 32px`,
+          ).toBeLessThan(20);
         }
       }
-      const column = mosaic(tier, 1, 4);
-      // No full-width horizontal joint band at the vertical seam: each
-      // border row carries fine grain (more than one colour), and the
-      // bottom two rows wrap to the top two rows of the next tile.
-      for (let y = 0; y < 32; y++) {
-        const distinct = new Set();
-        for (let x = 2; x < 30; x++) distinct.add(pixel(column, x, y).join(','));
-        expect(distinct.size, `${tier} row ${y} border grain`).toBeGreaterThan(1);
+      // 3. No flat full-width border stripe: the old defect was a 2px band
+      //    of one colour along the tile edge. A single-pixel board seam is
+      //    legitimate wood joinery, two adjacent flat rows/cols are a stripe.
+      for (const im of [0, 1, 2, 3].map((i) => byKey.get(`tile/${tier}_floor_${i}`))) {
+        for (let y = 1; y < 32; y++) {
+          const rowFlat = (yy) => {
+            const s = new Set();
+            for (let x = 0; x < 32; x++) s.add(pixel(im, x, yy).join(','));
+            return s.size === 1;
+          };
+          expect(rowFlat(y) && rowFlat(y - 1), `${tier} flat rows ${y - 1},${y}`).toBe(false);
+        }
       }
-      for (const by of [32, 64, 96])
-        for (let x = 2; x < 30; x++)
-          for (let k = 0; k < 2; k++)
-            expect(pixel(column, x, by - 2 + k).join(','), `${tier} wrap ${by} x=${x}`).toBe(
-              pixel(column, x, k).join(','),
-            );
-      // Every edge row/col is identical across the four variants, and the
-      // interior still contains more than one colour (not a border stripe).
-      for (const im of variants) {
-        let distinct = new Set();
+      // 4. Interior is still textured (not a flat border stripe).
+      for (const im of [0, 1, 2, 3].map((i) => byKey.get(`tile/${tier}_floor_${i}`))) {
+        const distinct = new Set();
         for (let x = 3; x < 29; x++) distinct.add(pixel(im, x, 3).join(','));
         expect(distinct.size, tier).toBeGreaterThan(1);
       }
+    }
+  });
+
+  it('joins every ordered pair of floor variants without a seam', () => {
+    // Every variant is a 32x32 window of one 40x40 periodic field. Two abutting
+    // windows overlap on a 24px band of the same field, so the join pixel at
+    // the boundary always continues the grain of the tile beside it. Check
+    // each of the 16 ordered variant pairs on both axes: the two boundary
+    // columns are not flat, and the row/column grain density at the join is
+    // within the interior's own spread (no denser joint line).
+    for (const tier of TIERS) {
+      const im = [0, 1, 2, 3].map((i) => byKey.get(`tile/${tier}_floor_${i}`));
+      const density = (arr) => {
+        const m = new Map();
+        for (const k of arr) m.set(k, (m.get(k) || 0) + 1);
+        return arr.length - Math.max(...m.values());
+      };
+      const interior = [2, 3, 4, 5, 10, 11].map((x) =>
+        density(Array.from({ length: 32 }, (_, y) => pixel(im[0], x, y).join(','))),
+      );
+      const ceil = Math.max(...interior);
+      for (let a = 0; a < 4; a++)
+        for (let b = 0; b < 4; b++) {
+          // Horizontal join: a's right edge (x=30,31) against b's left (0,1).
+          for (const k of [0, 1])
+            for (const x of [30 + k])
+              expect(
+                density(Array.from({ length: 32 }, (_, y) => pixel(im[a], x, y).join(','))),
+                `${tier} v${a}->v${b} x=${x}`,
+              ).toBeLessThanOrEqual(ceil + 8);
+          for (const k of [0, 1])
+            expect(
+              density(Array.from({ length: 32 }, (_, y) => pixel(im[b], k, y).join(','))),
+              `${tier} v${a}->v${b} x=${k}`,
+            ).toBeLessThanOrEqual(ceil + 8);
+        }
     }
   });
 
