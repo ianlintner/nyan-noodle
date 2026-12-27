@@ -221,6 +221,8 @@ export class TitleScene extends Phaser.Scene {
 
   private async continueGame(): Promise<void> {
     try {
+      // A save from before a reload may still be committing in IndexedDB; `SaveStore.read()`
+      // waits for a read seeing that commit, so Continue restores what was on screen.
       if (!(await session.continueGame())) return this.msg.say('No saved game yet', false);
       this.scene.start(SCENE_KEYS.prep);
     } catch (error) {
@@ -238,7 +240,7 @@ export class TitleScene extends Phaser.Scene {
       return this.msg.say('Click again to replace the saved game', false);
     }
     session.newGame();
-    void session.save().catch(() => undefined);
+    void session.save();
     this.scene.start(SCENE_KEYS.prep);
   }
 
@@ -247,7 +249,7 @@ export class TitleScene extends Phaser.Scene {
     if (!text) return;
     try {
       session.importString(text);
-      void session.save().catch(() => undefined);
+      void session.save();
       this.scene.start(SCENE_KEYS.prep);
     } catch (error) {
       this.msg.say(error instanceof Error ? error.message : 'Import failed', false);

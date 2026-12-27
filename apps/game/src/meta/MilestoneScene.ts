@@ -83,13 +83,13 @@ export class MilestoneScene extends Phaser.Scene {
 
   private keepPlaying(): void {
     session.update(acknowledgeOpening(session.state));
-    void session.save().catch(() => undefined);
+    void session.save();
     this.scene.start(SCENE_KEYS.prep);
   }
 
   private newShop(): void {
     session.newGame();
-    void session.save().catch(() => undefined);
+    void session.save();
     this.scene.start(SCENE_KEYS.prep);
   }
 

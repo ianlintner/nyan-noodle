@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { createSave, createSimState } from '@nyan-noodle/sim';
-import { SAVE_KEY, SaveStore, localStorageBackend, memoryBackend } from './storage';
+import {
+  SAVE_KEY,
+  SaveStore,
+  indexedDbBackend,
+  localStorageBackend,
+  memoryBackend,
+} from './storage';
 import type { KeyValueBackend } from './storage';
 import { Session } from './session';
 
@@ -13,6 +19,78 @@ const broken = (): KeyValueBackend => ({
 
 const sample = () => createSave(createSimState(77, 'stall'), '2026-11-18T00:00:00.000Z');
 
+/** Minimal IDBFactory stub: the `put` request succeeds at once, the transaction commits later. */
+function stubIndexedDb(control: { commit?: () => void; abort?: () => void }): IDBFactory {
+  const req = {
+    result: undefined as unknown,
+    error: null as unknown,
+    onsuccess: null as (() => void) | null,
+    onerror: null as (() => void) | null,
+  };
+  const tx = {
+    error: null as unknown,
+    oncomplete: null as (() => void) | null,
+    onerror: null as (() => void) | null,
+    onabort: null as (() => void) | null,
+  };
+  const store = {
+    transaction: tx,
+    put: () => {
+      req.onsuccess?.();
+      return req;
+    },
+    delete: () => {
+      req.onsuccess?.();
+      return req;
+    },
+  };
+  control.commit = () => tx.oncomplete?.();
+  control.abort = () => {
+    tx.error = new Error('quota');
+    tx.onabort?.();
+  };
+  const db = {
+    createObjectStore: () => store,
+    transaction: () => ({ objectStore: () => store }),
+  };
+  const factory = {
+    open: () => {
+      const open = { result: db, onsuccess: null as (() => void) | null };
+      queueMicrotask(() => open.onsuccess?.());
+      return open;
+    },
+  };
+  return factory as unknown as IDBFactory;
+}
+
+/** Let queued promise callbacks run (the stub's microtask open + the backend's awaits). */
+const flush = async (): Promise<void> => {
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+};
+
+describe('indexedDbBackend', () => {
+  it('resolves a write only when its transaction commits, not when put succeeds', async () => {
+    const control: { commit?: () => void; abort?: () => void } = {};
+    const backend = indexedDbBackend(stubIndexedDb(control));
+    const done = backend.set(SAVE_KEY, 'x');
+    let settled = false;
+    void done.then(() => (settled = true));
+    await flush();
+    expect(settled).toBe(false);
+    control.commit!();
+    await done;
+    expect(settled).toBe(true);
+  });
+
+  it('rejects when the transaction aborts after put succeeded', async () => {
+    const control: { commit?: () => void; abort?: () => void } = {};
+    const backend = indexedDbBackend(stubIndexedDb(control));
+    const done = backend.set(SAVE_KEY, 'x');
+    await flush();
+    control.abort!();
+    await expect(done).rejects.toThrow('quota');
+  });
+});
 describe('SaveStore', () => {
   it('round-trips through a backend', async () => {
     const store = new SaveStore([memoryBackend()]);
@@ -110,6 +188,81 @@ describe('Session', () => {
     expect(await b.peek()).toMatchObject({ day: 1, fishCoins: 321, tierId: 'cart' });
     expect(await b.continueGame()).toBe(true);
     expect(b.state).toEqual(a.state);
+  });
+
+  it('reports a failed save without throwing and recovers on the next write', async () => {
+    // Session.save() never rejects (callers fire it from click handlers); it reports the
+    // outcome so a scene can tell the player the change is not durable yet.
+    const flaky = new SaveStore([broken()]);
+    const session = new Session(flaky);
+    session.newGame(1);
+    const first = await session.save();
+    expect(first.ok).toBe(false);
+    expect(session.saveFailed).toBe(true);
+    expect(session.savePending).toBe(false);
+
+    const working = new Session(new SaveStore([memoryBackend()]));
+    working.newGame(2);
+    const second = await working.save();
+    expect(second.ok).toBe(true);
+    expect(working.saveFailed).toBe(false);
+  });
+
+  it('serializes saves so a slow older write cannot overwrite a newer one', async () => {
+    const writes: string[] = [];
+    let releaseFirst = (): void => {};
+    const gate = new Promise<void>((resolve) => (releaseFirst = resolve));
+    const backend: KeyValueBackend = {
+      name: 'memory',
+      get: async () => null,
+      set: async (_key, value) => {
+        if (writes.length === 0) await gate;
+        writes.push(JSON.parse(value).state.clock.day as string);
+      },
+      remove: async () => undefined,
+    };
+    const session = new Session(new SaveStore([backend]));
+    session.newGame(1);
+    session.update({ ...session.state, clock: { ...session.state.clock, day: 2 } });
+    const older = session.save();
+    session.update({ ...session.state, clock: { ...session.state.clock, day: 3 } });
+    const newer = session.save();
+    expect(session.savePending).toBe(true);
+    releaseFirst();
+    const [a, b] = await Promise.all([older, newer]);
+    expect(a).toMatchObject({ ok: true, attempt: 1 });
+    expect(b).toMatchObject({ ok: true, attempt: 2 });
+    expect(writes).toEqual([2, 3]);
+    expect(session.savePending).toBe(false);
+  });
+
+  it('keeps savePending set until the newest attempt settles', async () => {
+    const pending: (() => void)[] = [];
+    const backend: KeyValueBackend = {
+      name: 'memory',
+      get: async () => null,
+      set: () =>
+        new Promise<void>((resolve) => {
+          pending.push(resolve);
+        }),
+      remove: async () => undefined,
+    };
+    const session = new Session(new SaveStore([backend]));
+    session.newGame(1);
+    const first = session.save();
+    const second = session.save();
+    expect(session.savePending).toBe(true);
+    await flush();
+    expect(pending).toHaveLength(1); // the second write waits for the first to finish
+    pending.shift()!(); // the older attempt finishes first
+    await first;
+    expect(session.savePending).toBe(true);
+    await flush();
+    expect(pending).toHaveLength(1);
+    pending.shift()!();
+    const outcome = await second;
+    expect(outcome.ok).toBe(true);
+    expect(session.savePending).toBe(false);
   });
 
   it('exports and imports a game through the string format', () => {

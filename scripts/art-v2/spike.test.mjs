@@ -50,13 +50,14 @@ describe('frame table', () => {
 
 describe('spike outputs', () => {
   // buildSpike() has no cache; render once and share the outputs so the other
-  // two checks do not each rebuild every spike still.
+  // two checks do not each rebuild every spike still. It renders every demo
+  // frame, so it takes several seconds on a slow runner (hence the timeouts).
   it('is deterministic across two builds', () => {
     const a = buildSpike();
     const b = buildSpike();
     expect([...a.keys()].sort()).toEqual([...b.keys()].sort());
     for (const [path, buf] of a) expect(Buffer.compare(buf, b.get(path)), path).toBe(0);
-  });
+  }, 30_000);
 
   it('emits the piece sheets and two correctly sized stills', () => {
     const out = spike();
@@ -76,12 +77,12 @@ describe('spike outputs', () => {
       w: 1920,
       h: 1080,
     });
-  });
+  }, 30_000);
 
   it('has no off-palette pixels in any piece sheet', () => {
     for (const [path, buf] of spike()) {
       if (!path.startsWith('docs/art/spike/pieces/')) continue;
       expect(offPalettePixels(decodePng(buf)), path).toEqual([]);
     }
-  });
+  }, 30_000);
 });

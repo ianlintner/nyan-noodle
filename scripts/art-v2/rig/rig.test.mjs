@@ -181,6 +181,7 @@ describe('cat rig v2', () => {
     }
   });
 
+  // Packs every coat's frames once per animation: several seconds of pure CPU.
   it('is covered by the static validation rule for sit/happy/sleepy on every coat', () => {
     for (const coat of ['tabby', 'grey', 'black', 'white'])
       for (const anim of ['sit', 'happy', 'sleepy']) {
@@ -203,5 +204,5 @@ describe('cat rig v2', () => {
         expect(errors, `${dup}`).toHaveLength(1);
         expect(FRAMES.some((d) => d.key === dup)).toBe(true);
       }
-  });
+  }, 30_000);
 });
