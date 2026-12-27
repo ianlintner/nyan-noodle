@@ -22,6 +22,7 @@ interface ServiceApi {
   serve(): void;
   setBrothHeat(h: number): void;
   setNoodleSweep(s: number): void;
+  tipForQuality(quality: number, price: number): number;
 }
 type ServiceWindow = {
   __nyanService?: ServiceApi;
@@ -117,17 +118,23 @@ test('a cold broth is named on the result line and paid less', async ({ page }) 
   const beforeCoins = await expr<number>('a.coins()');
   const price = (await expr<Ticket[]>('a.tickets()'))[0]!.price;
   await expr<void>('a.serve()');
-  const result = await expr<{ stage: { text: string } }>('a.stageArt()');
+  const result = await expr<{ stage: { text: string }; status: { text: string } }>('a.stageArt()');
   const quality = (await expr<number[]>('a.qualities()'))[0]!;
   expect(result.stage.text).toContain('Broth: cold');
   expect(quality).toBeGreaterThanOrEqual(40);
   expect(quality).toBeLessThan(60);
   const gain = (await expr<number>('a.coins()')) - beforeCoins;
   expect(gain).toBeGreaterThan(price);
-  // A ruined broth must tip strictly less than a flawless bowl at this price:
-  // a perfect bowl tips ceil(price * 0.4), a cold one a fraction of that.
-  const steadyTip = Math.ceil(price * 0.4);
+  // The HUD status line prints the settled tip the sim actually paid; assert
+  // against that instead of re-deriving the tip rate table in this spec.
+  const settled = /\(price (\d+), tip (\d+)\)/.exec(result.status.text);
+  expect(settled, result.status.text).not.toBeNull();
+  expect(Number(settled![1])).toBe(price);
+  expect(gain - price).toBe(Number(settled![2]));
+  // A cold bowl tips something, but strictly less than the sim's own tip for
+  // a flawless (100) bowl at the same price.
   expect(gain - price).toBeGreaterThan(0);
-  expect(gain - price).toBeLessThan(steadyTip);
+  const perfectTip = await expr<number>(`a.tipForQuality(100, ${price})`);
+  expect(gain - price).toBeLessThan(perfectTip);
   expect(await expr<number[]>('a.completed()')).toContain(0);
 });

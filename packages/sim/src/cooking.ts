@@ -90,10 +90,14 @@ interface StepCap {
 }
 
 /**
- * Broth: cold (fraction 0), scorched (overheated, 0.6) or lukewarm (0.4) is
- * ruined. Noodles: raw (fraction 0) is ruined. Toppings: a missing or
- * unrequested topping is ruined. All three share the same ceilings so no step
- * is punished more than another for the same verdict.
+ * Which verdicts each step's cap treats as ruined. These thresholds mirror the
+ * fractions `scoreBroth`/`scoreNoodles`/`scoreToppings` actually emit:
+ *   broth  — cold (0) and scorched (<= 0.6) and lukewarm (0.4): fraction < 0.5
+ *   noodles — raw (0): fraction < 0.25 (undercooked/overcooked stay imperfect)
+ *   toppings — missing or unrequested (fraction < 0.5); a wrong-order pass keeps
+ *              every topping (fraction >= 0.9) and stays imperfect.
+ * All three share the same ceilings so no step is punished more than another
+ * for the same verdict.
  */
 const BROTH_CAP: StepCap = { ruinedBelow: 0.5, ruinedCap: 55, imperfectCap: 78 };
 const NOODLE_CAP: StepCap = { ruinedBelow: 0.25, ruinedCap: 55, imperfectCap: 78 };
@@ -199,22 +203,41 @@ export interface WeakestStep {
   readonly label: string;
 }
 
-/** Pick the lowest-scoring step; ties go to the step earlier in the kitchen. */
+/**
+ * The step that held this bowl back. Prefer a step whose cap actually bound the
+ * bowl's quality (so the label never names a step that was not what limited the
+ * score), then the lowest-scoring step; ties go to the step earlier in the kitchen.
+ */
 export function weakestStep(score: CookScore): WeakestStep {
-  const candidates: readonly (readonly [CookStepId, StepScore<AnyVerdict>])[] = [
-    ['broth', score.broth],
-    ['noodles', score.noodles],
-    ['toppings', score.toppings],
+  const candidates: readonly {
+    readonly step: CookStepId;
+    readonly score: StepScore<AnyVerdict>;
+    readonly cap: number;
+  }[] = [
+    { step: 'broth', score: score.broth, cap: stepQualityCap(BROTH_CAP, score.broth.fraction) },
+    {
+      step: 'noodles',
+      score: score.noodles,
+      cap: stepQualityCap(NOODLE_CAP, score.noodles.fraction),
+    },
+    {
+      step: 'toppings',
+      score: score.toppings,
+      cap: stepQualityCap(TOPPING_CAP, score.toppings.fraction),
+    },
   ];
-  let weakest = candidates[0]!;
-  for (const candidate of candidates) {
-    if (candidate[1].fraction < weakest[1].fraction) weakest = candidate;
+  // Steps whose ceiling is the bowl's own quality actually limited this bowl.
+  const binding = candidates.filter((c) => c.cap === score.quality);
+  const pool = binding.length > 0 ? binding : candidates;
+  let weakest = pool[0]!;
+  for (const candidate of pool) {
+    if (candidate.score.fraction < weakest.score.fraction) weakest = candidate;
   }
-  const stepName = weakest[0].charAt(0).toUpperCase() + weakest[0].slice(1);
+  const stepName = weakest.step.charAt(0).toUpperCase() + weakest.step.slice(1);
   return {
-    step: weakest[0],
-    fraction: weakest[1].fraction,
-    label: `${stepName}: ${VERDICT_LABEL[weakest[1].detail] ?? weakest[1].detail}`,
+    step: weakest.step,
+    fraction: weakest.score.fraction,
+    label: `${stepName}: ${VERDICT_LABEL[weakest.score.detail] ?? weakest.score.detail}`,
   };
 }
 

@@ -139,6 +139,39 @@ describe('a ruined broth is felt', () => {
     expect(tipForQuality(scorched.quality, 10)).toBeLessThan(tipForQuality(steady.quality, 10));
   });
 
+  it('names the step whose cap actually limited the bowl over a lower-scoring step', () => {
+    // A 0.9 in-band broth is the imperfect-broth cap (78) and is the only step
+    // limiting this bowl; the noodles and toppings are perfect, so the label
+    // names Broth, not the highest-scoring step.
+    const brothBound = scoreBowl('shoyu', [], {
+      broth: { inBandFraction: 0.9, overheated: false },
+      noodles: { requested: 'default', stoppedAt: 0.62 },
+      toppings: { applied: ['nori', 'scallion'] },
+    });
+    expect(brothBound.quality).toBe(78);
+    expect(weakestStep(brothBound).label).toBe('Broth: perfect');
+
+    // When a low-fraction step binds, it is still the one named: a raw noodle
+    // (0) caps at 55 even with a perfect broth.
+    const noodleBound = scoreBowl('shoyu', [], {
+      broth: { inBandFraction: 1, overheated: false },
+      noodles: { requested: 'default', stoppedAt: 0.1 },
+      toppings: { applied: ['nori', 'scallion'] },
+    });
+    expect(noodleBound.quality).toBe(55);
+    expect(weakestStep(noodleBound).label).toBe('Noodles: raw');
+
+    // Two caps tying at 78 (lukewarm broth + undercooked noodles) name the
+    // lower-fraction step, which is the one with the worse per-step score.
+    const tied = scoreBowl('shoyu', [], {
+      broth: { inBandFraction: 0.9, overheated: false },
+      noodles: { requested: 'default', stoppedAt: 0.5 },
+      toppings: { applied: ['nori', 'scallion'] },
+    });
+    expect(tied.quality).toBe(78);
+    expect(weakestStep(tied).label).toBe('Noodles: undercooked');
+  });
+
   it('improving toppings never lowers quality when broth becomes the weakest step', () => {
     // Lukewarm broth (0.4) is ruined; missing toppings (0) are the weakest
     // until the player places every topping, which used to switch the cap from
