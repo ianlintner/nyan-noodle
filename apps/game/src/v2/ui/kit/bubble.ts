@@ -32,6 +32,13 @@ export const bubbleLabelFits = (x: number, y: number): boolean => {
 /** Clearance between the bubble's bottom edge and the 30x30 cat zone top. */
 export const BUBBLE_ZONE_GAP = 4;
 
+/** Local x of the bubble's pointer, clamped to the slice, for a cat at `anchorX`
+ * (UI px). When the bubble is clamped to a stage edge, the tip still lands as
+ * close as possible to its own cat instead of the neighbour. */
+export function tailAnchorX(bubbleX: number, anchorX: number): number {
+  return Math.min(BUBBLE_W - 6, Math.max(6, Math.round(anchorX - bubbleX)));
+}
+
 /**
  * Pure placement for a 36x36 order bubble above a 30x30 zone whose centre is
  * `anchor` (UI px). The bubble is clamped into the stage frame and lifted so
@@ -111,7 +118,7 @@ export function createBubble(
     },
     setTailAnchor: (anchorX: number) => {
       // Local x inside the 36 px slice, clamped so the triangle stays in it.
-      tail.x = Math.min(BUBBLE_W - 6, Math.max(6, Math.round(anchorX - container.x)));
+      tail.x = tailAnchorX(container.x, anchorX);
     },
     destroy: () => {
       destroyPixelText(`${id}.label`, label);

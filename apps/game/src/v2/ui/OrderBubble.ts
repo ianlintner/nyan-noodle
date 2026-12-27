@@ -37,7 +37,11 @@ export type OrderBubbleHandle = {
 export function createOrderBubble(scene: Phaser.Scene, id: string): OrderBubbleHandle {
   let current = 'SHO';
   let shown: Rect | null = null;
-  let bubble = createBubble(scene, { id, x: 0, y: 0, text: current });
+  // One creation path: the pointer is part of every order bubble, whether the
+  // order code changes or stays 'SHO' for the whole visit.
+  const make = (x: number, y: number) =>
+    createBubble(scene, { id, x, y, text: current, tail: true });
+  let bubble = make(0, 0);
   return {
     rect: () => shown,
     sync(anchor, text, visible) {
@@ -62,7 +66,7 @@ export function createOrderBubble(scene: Phaser.Scene, id: string): OrderBubbleH
       if (text !== current) {
         current = text;
         bubble.destroy();
-        bubble = createBubble(scene, { id, x: at.x, y: at.y, text: current, tail: true });
+        bubble = make(at.x, at.y);
       }
       bubble.setPosition(at.x, at.y);
       bubble.setTailAnchor(anchor.x);

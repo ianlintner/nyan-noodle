@@ -9,6 +9,7 @@ import {
   bubbleAt,
   bubbleLabelAt,
   bubbleLabelFits,
+  tailAnchorX,
 } from './kit/bubble';
 
 const SIZES: Array<[string, number, number, number]> = [
@@ -78,5 +79,27 @@ describe('order bubble placement', () => {
     for (let i = 1; i < bubbles.length; i++) {
       expect(bubbles[i]!.x).toBeGreaterThanOrEqual(bubbles[i - 1]!.x + BUBBLE_W);
     }
+  });
+
+  it('keeps the pointer aimed at its own cat when a bubble is clamped to an edge', () => {
+    const stage = stageUi(390, 844, 3);
+    const anchor = { x: stage.x + 10, y: stage.y + 60 };
+    const at = bubbleAt(anchor, stage);
+    expect(at.x).toBe(stage.x);
+    const tip = at.x + tailAnchorX(at.x, anchor.x);
+    expect(tip).toBe(anchor.x);
+    expect(tailAnchorX(at.x, anchor.x)).toBeGreaterThanOrEqual(6);
+    expect(tailAnchorX(at.x, anchor.x)).toBeLessThanOrEqual(BUBBLE_W - 6);
+  });
+
+  it('gives four crowded cats four distinct pointer tips', () => {
+    const stage = stageUi(390, 844, 3);
+    const anchors = [30, 70, 110, 150].map((x) => ({ x: stage.x + x, y: stage.y + 60 }));
+    const tips = anchors.map((a) => {
+      const at = bubbleAt(a, stage);
+      return at.x + tailAnchorX(at.x, a.x);
+    });
+    expect(new Set(tips).size).toBe(4);
+    tips.forEach((tip, i) => expect(tip).toBe(anchors[i]!.x));
   });
 });
