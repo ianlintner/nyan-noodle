@@ -90,6 +90,93 @@ export function buildA2Frames(anims = {}) {
   return out;
 }
 
+const flat = (key, w, h) => ({ key, w, h, pivot: null });
+
+/**
+ * NN-A2.4 appends strictly after the NN-A2.3 rows: 44 portraits, 12
+ * keepsakes, 15 food/ingredients and 19 UI icons/nine-slices/stamps = 90.
+ * Kept separate so the A2.1..A2.3 builders keep their exact contracts.
+ */
+export function buildA2Frames4() {
+  const out = [];
+  // Imported id tables stay here (no pixel-builder import): manifest.mjs is
+  // used from jsdom tests where node:fs must never be pulled in.
+  const PORTRAIT_IDS = [
+    'calico',
+    'siamese',
+    'ginger',
+    'tuxedo',
+    'ragdoll',
+    'tortie',
+    'scottish_fold',
+    'cow_cat',
+    'cream_bobtail',
+    'sakura',
+    'koi_calico',
+    'lucky_bobtail',
+    'blossom_munchkin',
+    'lofi_maine_coon',
+    'hearth_persian',
+    'lantern_lynx',
+    'sir_pounce',
+    'capt_saba',
+    'idol_mikan',
+    'mayor_whiskerton',
+    'kitsune_cat',
+    'master_kuro',
+  ];
+  for (const id of PORTRAIT_IDS) {
+    out.push({ ...flat(`portrait/bubble_${id}`, 24, 24), category: 'portrait' });
+    out.push({ ...flat(`portrait/bust_${id}`, 48, 48), category: 'portrait' });
+  }
+  const KEEPSAKES = [
+    'bell',
+    'flour_scoop',
+    'whistle',
+    'petal_jar',
+    'sketchbook',
+    'chopstick_rest',
+    'origami_lantern',
+    'tea_whisk',
+    'bookmark',
+    'coaster',
+    'omamori',
+    'yarn_ball',
+  ];
+  for (const id of KEEPSAKES)
+    out.push({ ...flat(`icon/keepsake_${id}`, 16, 16), category: 'icon' });
+  for (const id of ['yuzu_shio', 'spicy']) {
+    out.push({ ...flat(`food/bowl_${id}_counter`, 64, 64), category: 'food' });
+    out.push({ ...flat(`food/bowl_${id}_table`, 24, 20), category: 'food' });
+  }
+  for (const id of ['chili', 'yuzu', 'naruto'])
+    out.push({ ...flat(`food/top_${id}`, 48, 48), category: 'food' });
+  for (const id of ['broth_yuzu', 'pork', 'fish', 'chili', 'menma', 'corn', 'yuzu', 'butter'])
+    out.push({ ...flat(`icon/ing_${id}`, 32, 32), category: 'icon' });
+  for (const id of [
+    'hammer',
+    'padlock',
+    'gift_box',
+    'rain',
+    'sakura_wind',
+    'lantern_fest',
+    'trait_easygoing',
+    'trait_picky',
+    'trait_impatient',
+    'trait_generous',
+    'trait_nightowl',
+    'trait_spicelover',
+    'pip_on',
+    'pip_off',
+  ])
+    out.push({ ...flat(`icon/${id}`, 24, 24), category: 'icon' });
+  for (const id of ['btn_wood', 'slot_dish'])
+    out.push({ ...flat(`ui/${id}`, 24, 24), category: 'ui' });
+  for (const id of ['new_regular', 'five_star', 'festival'])
+    out.push({ ...flat(`ui/stamp_${id}`, 72, 36), category: 'ui' });
+  return out;
+}
+
 /**
  * NN-A2.3 appends strictly after the NN-A2.2 rows: 432 cat frames, 2
  * expressions and 11 accessories (9 customer + 2 staff uniform tiers).

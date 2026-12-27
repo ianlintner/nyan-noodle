@@ -41,8 +41,8 @@ describe('v2 atlas manifest', () => {
     // NN-A2.3 adds 432 cats + 2 expressions + 11 accessories (445) to the
     // merged base of 308 (which is 307 in the card + NN-FIX's extra icon).
     // The card's literal 752 is therefore 753 on this base; merged wins.
-    expect(FRAMES).toHaveLength(308 + 445);
-    expect(FRAMES).toHaveLength(753);
+    expect(FRAMES).toHaveLength(308 + 445 + 90);
+    expect(FRAMES).toHaveLength(843);
     expect(new Set(FRAMES.map((f) => f.key)).size).toBe(FRAMES.length);
     // Frozen NN-A0/NN-A1 prefix: exact metadata and restored source pixels
     // recorded from the merged 5e32622 baseline before A2 frames were added.
@@ -129,8 +129,9 @@ describe('v2 atlas build', () => {
     expect(globalThis[Symbol.for('nyan.v2.frames.cache')]).toBeUndefined();
   });
 
-  it('declares the six topping overlays without importing sim TypeScript types', () => {
-    const toppings = ['chashu', 'egg', 'nori', 'scallion', 'menma', 'corn'];
+  it('declares all nine topping overlays without importing sim TypeScript types', () => {
+    // prettier-ignore
+    const toppings = ['chashu', 'egg', 'nori', 'scallion', 'menma', 'corn', 'chili', 'yuzu', 'naruto'];
     for (const id of toppings)
       expect(
         FRAMES.some((f) => f.key === `food/top_${id}` && f.w === 48 && f.h === 48),
