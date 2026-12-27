@@ -317,6 +317,71 @@ describe('five staff stations (NN-G4.2)', () => {
     expect(cmds).toContainEqual({ t: 'focus', cat: 4 });
   });
 
+  it('Pudding defers to an armed L5 Momo ladle instead of racing it', () => {
+    const { day } = fixture(5);
+    const s = withHires(5, 5);
+    let current: LiveDay = {
+      ...day,
+      counter: { ...day.counter, focusCatId: 101 },
+      stations: day.stations.map((st, i) => ({ ...st, level: 5, busyUntilTick: i === 0 ? 8 : -1 })),
+    };
+    for (let t = 0; t <= 8; t++) current = step(s, current, []).day;
+    expect(current.counter.brothScore).toBe(800);
+  });
+
+  it('Kiki collects tips and soothes sleepy cats with heart events', () => {
+    const { state, day } = fixture(5);
+    const sleepy: CatVisit = { ...day.cats[0]!, id: 4, waitTicks: 130, pendingTip: 12 };
+    let current: LiveDay = { ...day, cats: [day.cats[0]!, sleepy] };
+    let heart = 0;
+    let tip = 0;
+    for (let t = 0; t < 20 && (heart === 0 || tip === 0); t++) {
+      const out = step(state, current, []);
+      heart += out.events.filter((e) => e.type === 'heart' && e.catId === 4).length;
+      tip += out.events.filter((e) => e.type === 'tip' && e.catId === 4).length;
+      current = out.day;
+    }
+    expect(heart).toBeGreaterThan(0);
+    expect(tip).toBeGreaterThan(0);
+    expect(current.tally.tips).toBeGreaterThanOrEqual(12);
+    expect(current.cats.find((c) => c.id === 4)?.waitTicks).toBeLessThan(130);
+  });
+
+  it('yawn and serve cancel in-flight cooking timers before a new focus', () => {
+    const base = fixture(1).day;
+    const withTimer = (focus: number | null): LiveDay => ({
+      ...base,
+      counter: { ...base.counter, focusCatId: focus },
+      stations: base.stations.map((s, i) => ({ ...s, busyUntilTick: i === 0 ? 20 : -1 })),
+    });
+    const next: CatVisit = { ...base.cats[0]!, id: 102 };
+    const yawning: LiveDay = {
+      ...withTimer(101),
+      cats: [{ ...base.cats[0]!, waitTicks: 1000 }, next],
+    };
+    const yawned = step(withHires(1), yawning, []).day;
+    expect(yawned.counter.focusCatId).toBeNull();
+    expect(yawned.stations[0]?.busyUntilTick).toBe(-1);
+    const refocused = step(withHires(1), yawned, []).day;
+    expect(refocused.counter.focusCatId).toBe(102);
+    expect(refocused.stations[0]?.busyUntilTick).toBeGreaterThan(refocused.tick);
+    const servedBowl: LiveDay = {
+      ...withTimer(101),
+      cats: [base.cats[0]!, next],
+      counter: {
+        ...base.counter,
+        focusCatId: 101,
+        broth: 'shoyu',
+        brothScore: 1000,
+        noodleScore: 1000,
+        toppingsAdded: ['chashu'],
+      },
+    };
+    const served = step(withHires(1), servedBowl, [{ t: 'serve' }]).day;
+    expect([null, 102]).toContain(served.counter.focusCatId);
+    expect(served.counter.broth).toBeNull();
+  });
+
   it('keeps the pinned replay hash bit-identical with all equipment at L0', () => {
     expect(replayDay(createSimState(1, 'cart'), choice, []).hash).toBe('9effb93526a13ed3');
     const a = replayDay(createSimState(3, 'stall'), choice, []);

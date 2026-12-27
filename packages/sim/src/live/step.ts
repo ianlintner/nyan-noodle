@@ -14,6 +14,7 @@ import {
   LIVE_BASKET_BOWLS,
   LULL_END_TICK,
   RUSH_END_TICK,
+  equipmentLevel,
 } from './constants';
 import {
   clearQueueAtLastCall,
@@ -61,7 +62,10 @@ export function startDay(
     ? LIVE_BASKET_BOWLS
     : Math.max(
         state.stock,
-        Math.min(stockCap(state.tierId), LIVE_AUTO_REFILL_CAP + state.equipment.burner * 2),
+        Math.min(
+          stockCap(state.tierId),
+          LIVE_AUTO_REFILL_CAP + equipmentLevel(state.equipment?.burner) * 2,
+        ),
       );
   const [arrivals, persona, events, staff] = seedStreams(state.seed, state.clock.day);
   const prices: Record<'shoyu' | 'miso' | 'tonkotsu', number> = {
@@ -180,7 +184,7 @@ export function step(
   state: SimState,
   day: LiveDay,
   cmds: readonly Command[],
-  knivesBonus = state.equipment.knives * 3,
+  knivesBonus = equipmentLevel(state.equipment?.knives) * 3,
 ): StepResult {
   if (day.phase === 'closed') return { day, events: [], executed: [] };
   const d = draftOf(day);

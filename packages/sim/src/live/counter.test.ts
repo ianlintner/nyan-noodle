@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createSimState } from '../state';
 import { createStaff, createStaffModel } from '../staff';
 import { closeDayCats, draftOf, sealedFrom } from './cats';
+import { stepBrothStation } from './stations';
 import {
   bandOf,
   bowlQuality,
@@ -12,6 +13,7 @@ import {
 } from './counter';
 import { PEP_COOLDOWN_TICKS, PEP_DURATION_TICKS, YAWN_WAIT_TICKS } from './constants';
 import { replayDay, startDay, step } from './index';
+import { makePolicy } from './policy';
 import type { Command, LiveDay, LiveEvent, MorningChoice } from './types';
 
 const choice: MorningChoice = { specialId: 'extra-chashu' };
@@ -293,5 +295,72 @@ describe('counter commands', () => {
     for (let t = 21; t <= 30; t++) next = step(state, next, []).day;
     expect(next.counter.broth).toBe('shoyu');
     expect(next.counter.brothScore).toBe(300);
+  });
+});
+
+describe('policies cooperate with staffed stations', () => {
+  const NAMES = ['Momo', 'Taro', 'Mochi', 'Kiki', 'Pudding'] as const;
+  function crew(hires: number, manualServe: boolean) {
+    const base = createSimState(11, 'stall');
+    const state = {
+      ...base,
+      staff: createStaffModel(NAMES.slice(0, hires).map((n, i) => createStaff(i + 1, n, 1))),
+    };
+    const day = startDay(state, choice, { manualServe });
+    const cat = {
+      ...armedDay().day.cats[0]!,
+      id: 101,
+      requiredToppings: ['chashu', 'egg'] as const,
+    };
+    return { state, day: { ...day, cats: [cat], seats: [1], nextArrivalTick: 5000 } };
+  }
+  function runStyle(style: 'chill' | 'reference' | 'master', hires: number, manual = false) {
+    const { state, day } = crew(hires, manual);
+    const policy = makePolicy(style);
+    let current = day;
+    for (let t = 0; t < 200 && current.tally.served === 0; t++) {
+      current = step(state, current, policy(state, current)).day;
+    }
+    return { day: current, state };
+  }
+  for (const style of ['chill', 'reference', 'master'] as const) {
+    it(`${style} serves with partial, full and manual-serve kitchens`, () => {
+      expect(runStyle(style, 0).day.tally.served).toBe(1);
+      expect(runStyle(style, 1).day.tally.served).toBe(1);
+      expect(runStyle(style, 2).day.tally.served).toBe(1);
+      expect(runStyle(style, 3).day.tally.served).toBe(1);
+      expect(runStyle(style, 3, true).day.tally.served).toBe(1);
+    });
+  }
+  it('never issues a noodle command that overrides Taro’s armed timer', () => {
+    for (const style of ['reference', 'master'] as const) {
+      const { state, day } = crew(2, false);
+      let current = step(state, day, [{ t: 'focus', cat: 101 }]).day;
+      for (let t = 0; t < 40 && current.counter.noodleScore === null; t++) {
+        expect(makePolicy(style)(state, current)).not.toContainEqual(
+          expect.objectContaining({ t: 'noodles' }),
+        );
+        current = step(state, current, []).day;
+      }
+      expect(current.counter.noodleScore).not.toBeNull();
+    }
+  });
+
+  it('keeps the legacy stepBrothStation wrapper broth-only', () => {
+    const { day } = armedDay();
+    const d = draftOf({ ...day, counter: { ...day.counter, focusCatId: 1 } });
+    stepBrothStation(d);
+    expect(d.events).toEqual([]);
+    expect(d.flowTenths).toBe(day.flowTenths);
+    expect(d.counter.focusCatId).toBe(1);
+  });
+
+  it('clamps malformed imported equipment levels before live arithmetic', () => {
+    const base = createSimState(11, 'stall');
+    const state = { ...base, equipment: { knives: NaN, burner: 2.5, signboard: -1 } };
+    const day = startDay(state, choice);
+    expect(Number.isFinite(day.stockRemaining)).toBe(true);
+    const next = step(state, day, [{ t: 'focus', cat: 101 }]).day;
+    expect(Number.isFinite(next.nextArrivalTick)).toBe(true);
   });
 });

@@ -147,6 +147,7 @@ export function freshCounter(d: Draft, focusCatId: number | null): Draft['counte
 
 export function resetCounter(d: Draft): void {
   d.counter = freshCounter(d, null);
+  clearCookingTimers(d);
 }
 
 /** Serve as soon as every required topping is on, unless the player serves by hand. */
@@ -199,8 +200,16 @@ export function applyServe(d: Draft, catId: number, events: LiveEvent[], knivesB
 }
 
 /** Clear the busy timers of stations whose role covers a cooking step. */
-function clearBusy(d: Draft, roles: readonly string[]): void {
-  d.stations = d.stations.map((s) => (roles.includes(s.role) ? { ...s, busyUntilTick: -1 } : s));
+export function clearCookingTimers(d: Draft, roles?: readonly string[]): void {
+  const targets = roles ?? ['broth', 'noodles', 'toppings', 'all-round'];
+  d.stations = d.stations.map((s) => (targets.includes(s.role) ? { ...s, busyUntilTick: -1 } : s));
+}
+
+/** Reset the counter for a new focus and cancel in-flight cooking timers with it. */
+export function switchFocus(d: Draft, focusCatId: number | null): void {
+  if (d.counter.focusCatId === focusCatId) return;
+  d.counter = freshCounter(d, focusCatId);
+  clearCookingTimers(d);
 }
 
 /** Apply one accepted cooking command to the working copy. */
@@ -213,10 +222,7 @@ export function applyCounterCommand(
   const focused = d.cats.find((c) => c.id === d.counter.focusCatId);
   switch (cmd.t) {
     case 'focus':
-      if (d.counter.focusCatId !== cmd.cat) {
-        d.counter = freshCounter(d, cmd.cat);
-        clearBusy(d, ['broth', 'noodles', 'toppings', 'all-round']);
-      }
+      switchFocus(d, cmd.cat);
       return;
     case 'ladle':
       if (!focused) return;
@@ -225,13 +231,13 @@ export function applyCounterCommand(
         broth: cmd.broth,
         brothScore: brothScore(cmd.broth, cmd.hold),
       };
-      clearBusy(d, ['broth', 'all-round']);
+      clearCookingTimers(d, ['broth', 'all-round']);
       events.push({ type: 'step', tick: d.tick, catId: focused.id, value: 'ladle' });
       return;
     case 'noodles':
       if (!focused) return;
       d.counter = { ...d.counter, noodleScore: noodleScore(focused.firmness, cmd.stop) };
-      clearBusy(d, ['noodles', 'all-round']);
+      clearCookingTimers(d, ['noodles', 'all-round']);
       events.push({ type: 'step', tick: d.tick, catId: focused.id, value: 'noodles' });
       maybeAutoServe(d, events, knivesBonus);
       return;
@@ -241,7 +247,7 @@ export function applyCounterCommand(
         ...rest,
         toppingsAdded: [...d.counter.toppingsAdded, cmd.id],
       };
-      clearBusy(d, ['toppings', 'all-round']);
+      clearCookingTimers(d, ['toppings', 'all-round']);
       if (focused) {
         events.push({ type: 'step', tick: d.tick, catId: focused.id, value: 'topping' });
       }

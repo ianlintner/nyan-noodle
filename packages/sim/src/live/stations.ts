@@ -2,7 +2,7 @@ import { PEP_COOLDOWN_TICKS, STATION_ROLES } from './constants';
 import type { CatVisit, LiveEvent, StationState } from './types';
 import type { StaffModel } from '../staff';
 import type { Draft } from './cats';
-import { freshCounter, maybeAutoServe } from './counter';
+import { maybeAutoServe, switchFocus } from './counter';
 import { applyPet, collectTip } from './flow';
 
 /** Fixed role mapping by roster index; the player station is not in this list. */
@@ -62,11 +62,11 @@ function routineCat(d: Draft): Cat | undefined {
   return d.cats.find((c) => c.state === 'waiting' && !c.served && !isGoldRimOrder(c, staff));
 }
 
-/** Focus the oldest routine cat if the counter is empty. */
+/** Focus the oldest routine cat if the counter is empty; cancel stale timers with the switch. */
 function autoFocus(d: Draft): void {
   if (d.counter.focusCatId !== null) return;
   const cat = routineCat(d);
-  if (cat) d.counter = freshCounter(d, cat.id);
+  if (cat) switchFocus(d, cat.id);
 }
 
 function focusedRoutine(d: Draft): Cat | undefined {
@@ -77,9 +77,23 @@ function focusedRoutine(d: Draft): Cat | undefined {
   return cat;
 }
 
-/** Compatibility wrapper for the historic broth-only station step. */
+/** Advance only the historical broth station; no other station or event is touched. */
 export function stepBrothStation(d: Draft): void {
-  stepStations(d, []);
+  const broth = stationAt(d, 0, 'broth');
+  if (!broth) return;
+  autoFocus(d);
+  const cat = focusedRoutine(d);
+  if (!cat || d.counter.broth !== null) return;
+  if (broth.busyUntilTick === d.tick) {
+    d.counter = {
+      ...d.counter,
+      broth: cat.recipeId,
+      brothScore: staffScore(broth.level, isPep(d, broth)),
+    };
+    setBusy(d, 0, -1);
+  } else if (broth.busyUntilTick < d.tick) {
+    setBusy(d, 0, d.tick + Math.max(2, (isPep(d, broth) ? 6 : 10) - pepTrim(d, 0)));
+  }
 }
 
 /** Duration trims from an all-round colleague currently in Pep. */
@@ -194,7 +208,13 @@ function stepAllRound(d: Draft, events: LiveEvent[], knivesBonus: number): void 
   const complete = s.busyUntilTick === d.tick;
   const armed = s.busyUntilTick > d.tick;
   const score = staffScore(s.level, pep);
+  const dedicatedBroth = d.stations.find((st) => st.role === 'broth');
   if (d.counter.broth === null) {
+    // Never replace an armed dedicated ladle (e.g. L5 Momo's 800-quality timer).
+    if (dedicatedBroth && dedicatedBroth.busyUntilTick >= d.tick) {
+      if (complete) setBusy(d, 4, -1);
+      return;
+    }
     if (complete) {
       d.counter = { ...d.counter, broth: cat.recipeId, brothScore: score };
       clearBusy(d, ['broth']);
@@ -204,7 +224,10 @@ function stepAllRound(d: Draft, events: LiveEvent[], knivesBonus: number): void 
   }
   const dedicatedNoodles = d.stations.find((st) => st.role === 'noodles');
   if (d.counter.noodleScore === null) {
-    if (dedicatedNoodles && dedicatedNoodles.busyUntilTick >= d.tick) return;
+    if (dedicatedNoodles && dedicatedNoodles.busyUntilTick >= d.tick) {
+      if (complete) setBusy(d, 4, -1);
+      return;
+    }
     if (complete) {
       d.counter = { ...d.counter, noodleScore: score };
       clearBusy(d, ['noodles']);
@@ -216,7 +239,10 @@ function stepAllRound(d: Draft, events: LiveEvent[], knivesBonus: number): void 
   const missing = cat.requiredToppings.find((t) => !d.counter.toppingsAdded.includes(t));
   if (missing === undefined) return;
   const dedicatedToppings = d.stations.find((st) => st.role === 'toppings');
-  if (dedicatedToppings && dedicatedToppings.busyUntilTick >= d.tick) return;
+  if (dedicatedToppings && dedicatedToppings.busyUntilTick >= d.tick) {
+    if (complete) setBusy(d, 4, -1);
+    return;
+  }
   if (complete) {
     placeTopping(d, cat, s.level, pep, events, knivesBonus);
     clearBusy(d, ['toppings']);
