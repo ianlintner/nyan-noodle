@@ -1,11 +1,13 @@
 /** v2 boot flags. Kept free of Phaser and classic modules: main.ts imports this statically. */
+import { isTierId, type ShopTierId } from '@nyan-noodle/sim';
+
 export type V2Flags = {
   v2: boolean;
   quality: 'high' | 'low';
   largeUi: boolean;
   leftHanded: boolean;
   reducedMotion: boolean;
-  room: 'cart' | 'grand-hall';
+  room: ShopTierId;
   scene: 'world' | 'kit';
   /** Optional deterministic sim seed: `?seed=<nonnegative integer>`. */
   readonly seed?: number;
@@ -28,6 +30,11 @@ export function isV2Enabled(
   }
 }
 
+/** True when the URL explicitly carries ?room=, even if its value is invalid. */
+export function hasExplicitRoomParam(search: string): boolean {
+  return new URLSearchParams(search).has('room');
+}
+
 /** Exact query keys and defaults; unknown values fall back to defaults. */
 export function readV2Flags(search = window.location.search): V2Flags {
   const q = new URLSearchParams(search);
@@ -38,7 +45,7 @@ export function readV2Flags(search = window.location.search): V2Flags {
     largeUi: q.get('largeUi') === '1',
     leftHanded: q.get('leftHanded') === '1',
     reducedMotion: q.get('reducedMotion') === '1',
-    room: q.get('room') === 'grand-hall' ? 'grand-hall' : 'cart',
+    room: isTierId(q.get('room')) ? (q.get('room') as ShopTierId) : 'cart',
     scene: q.get('scene') === 'kit' ? 'kit' : 'world',
   };
   // Attach optional keys only when valid, so readV2Flags('') keeps its exact

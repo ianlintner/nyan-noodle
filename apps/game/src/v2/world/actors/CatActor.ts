@@ -7,6 +7,7 @@ import type { CoatId } from '@nyan-noodle/sim';
 import { live } from '@nyan-noodle/sim';
 import { drawFallbackPrimitive, resolveAtlasFrame } from '../../boot/atlasFrame';
 import { yDepth } from '../depth';
+import { CART_ANCHORS, type Point, type RoomAnchors } from '../roomAnchors';
 
 export const V2_COATS = ['tabby', 'grey', 'black', 'white'] as const;
 export type V2Coat = (typeof V2_COATS)[number];
@@ -89,63 +90,76 @@ export function walkPoint(
   return { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t };
 }
 
+/**
+ * Where a cat's feet are right now, or null when it is not in the room.
+ * `seated` is its stool; `lastInside` is where it stood before it got up, so a
+ * cat walks out from its own place. A cat sent home from the queue never came
+ * in, and one that has reached the door is gone.
+ */
+export function catFeetAt(
+  cat: Pick<CatVisit, 'state' | 'stateSinceTick'>,
+  tick: number,
+  at: { readonly door: Point; readonly seated: Point | null; readonly lastInside: Point | null },
+): Point | null {
+  const { door, seated, lastInside } = at;
+  if (cat.state === 'queued') return null;
+  if (cat.state === 'leaving') {
+    if (!lastInside || tick - cat.stateSinceTick >= live.LEAVE_TICKS) return null;
+    return walkPoint(lastInside, door, cat.stateSinceTick, live.LEAVE_TICKS, tick);
+  }
+  if (!seated) return null;
+  return cat.state === 'walkingIn'
+    ? walkPoint(door, seated, cat.stateSinceTick, live.WALK_IN_TICKS, tick)
+    : seated;
+}
+
 export type CatActorHandle = {
   /** Sync from the authoritative sim day. */
   update(cat: CatVisit, tick: number, seat: number | null): void;
   setVisible(v: boolean): void;
   worldAnchor(): { x: number; y: number } | null;
+  /** Last known feet, kept after the cat has gone so late coins land on its stool. */
+  feet(): Point | null;
   destroy(): void;
   readonly catId: number;
 };
 
 /** Stable sprite for one cat id; creation/destruction is owned by CatPool. */
-export function createCatActor(scene: Phaser.Scene, cat: CatVisit, coat: V2Coat): CatActorHandle {
-  const anchor = anchorFor({ x: 112, y: 128 });
+export function createCatActor(
+  scene: Phaser.Scene,
+  cat: CatVisit,
+  coat: V2Coat,
+  getAnchors: () => RoomAnchors = () => CART_ANCHORS,
+): CatActorHandle {
+  const anchor = anchorFor(getAnchors().doorFeet());
   const sprite = scene.add.sprite(anchor.x, anchor.y, 'cats-0');
   sprite.setOrigin(0.5, 44 / 48);
   const fallback = drawFallbackPrimitive(scene, anchor.x, anchor.y, catFrameKey(coat, 'idle', 0));
   fallback.setVisible(false);
-  let currentCat: CatVisit = cat;
   let visible = true;
-  let lastX = anchor.x;
-  let lastY = anchor.y;
+  let lastFeet: Point | null = null;
+  let lastInside: Point | null = null;
 
   return {
     catId: cat.id,
     update(next, tick, seat) {
-      currentCat = next;
       const anim = animFor(next);
-      if (!anim) {
+      const feet = catFeetAt(next, tick, {
+        door: getAnchors().doorFeet(),
+        seated: seat === null ? null : getAnchors().seatFeet(seat),
+        lastInside,
+      });
+      if (!anim || !feet) {
         visible = false;
         sprite.setVisible(false);
         fallback.setVisible(false);
         return;
       }
       visible = true;
-      const seatX = seat === null ? 112 : seatFeet(seat).x;
-      const seatY = seat === null ? 96 : seatFeet(seat).y;
-      const feet =
-        next.state === 'walkingIn'
-          ? walkPoint(
-              { x: 112, y: 224 },
-              { x: seatX, y: seatY },
-              next.stateSinceTick,
-              live.WALK_IN_TICKS,
-              tick,
-            )
-          : next.state === 'leaving'
-            ? walkPoint(
-                { x: seatX, y: seatY },
-                { x: 112, y: 224 },
-                next.stateSinceTick,
-                live.LEAVE_TICKS,
-                tick,
-              )
-            : { x: seatX, y: seatY };
+      lastFeet = feet;
+      if (next.state !== 'leaving') lastInside = feet;
       const target = anchorFor(feet);
-      lastX = target.x;
-      lastY = target.y;
-      sprite.setPosition(Math.round(lastX), Math.round(lastY));
+      sprite.setPosition(Math.round(target.x), Math.round(target.y));
       sprite.setDepth(yDepth(feet.y));
       if ('flipX' in sprite) (sprite as Phaser.GameObjects.Sprite).flipX = next.state === 'leaving';
       const key = catFrameKey(coat, anim, frameFor(anim, next.stateSinceTick, tick));
@@ -165,8 +179,9 @@ export function createCatActor(scene: Phaser.Scene, cat: CatVisit, coat: V2Coat)
       fallback.setVisible(v);
     },
     worldAnchor() {
-      return visible && currentCat.state !== 'queued' ? { x: lastX, y: lastY } : null;
+      return visible && lastFeet ? anchorFor(lastFeet) : null;
     },
+    feet: () => lastFeet,
     destroy() {
       sprite.destroy();
       fallback.destroy();

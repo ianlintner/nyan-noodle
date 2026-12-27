@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { live } from '@nyan-noodle/sim';
+import { live, stockCap } from '@nyan-noodle/sim';
 import {
   DEFAULT_CHOICE,
   DEFAULT_TICK_BUDGET,
@@ -67,7 +67,6 @@ describe('LiveBridge accumulator', () => {
     expect(ticks).toBe(100);
     expect(b.getAccumulatedMs()).toBeLessThan(STEP_MS);
   });
-
   it('does nothing on a zero-tick frame', () => {
     const b = inService();
     const notices: BridgeNotice[] = [];
@@ -77,7 +76,6 @@ describe('LiveBridge accumulator', () => {
     expect(b.getAccumulatedMs()).toBe(10);
     expect(notices).toEqual([]);
   });
-
   it('drops overflow when clamped at deltaMs = 750', () => {
     const b = inService();
     b.advance(750); // min(750, 500) = 500 => 5 ticks exactly at budget
@@ -86,14 +84,12 @@ describe('LiveBridge accumulator', () => {
     b.advance(100); // next frame starts from zero, no burst
     expect(b.getState().day!.tick).toBe(6);
   });
-
   it('scales ticks by 1.5x without scaling real-time timers', () => {
     const b = inService({ pace: '1.5x' });
     b.advance(200);
     expect(b.getState().day!.tick).toBe(3); // 200 * 1.5 = 300 ms => 3 ticks
     expect(b.getAccumulatedMs()).toBeCloseTo(0);
   });
-
   it('gates advancement while paused', () => {
     const b = inService();
     b.setPaused(true);
@@ -104,7 +100,6 @@ describe('LiveBridge accumulator', () => {
     b.advance(500);
     expect(b.getState().day!.tick).toBe(5);
   });
-
   it('honours a reduced tick budget (kill switch) without changing step size', () => {
     const b = inService();
     b.setTickBudget(2);
@@ -159,9 +154,7 @@ describe('LiveBridge commands, focus and settle', () => {
     const nextId = next?.id ?? catId;
     b.enqueueUser({ t: 'pet', cat: nextId });
     b.advance(100);
-    expect(notices.filter((n) => n.kind === 'events').at(-1)).toMatchObject({
-      userPets: [nextId],
-    });
+    expect(notices.filter((n) => n.kind === 'events').at(-1)).toMatchObject({ userPets: [nextId] });
   });
 
   it('coalesces events into one notice per advance', () => {
@@ -361,5 +354,22 @@ describe('v2 save validation and persistence', () => {
       if (original) Object.defineProperty(globalThis, 'localStorage', original);
       else vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('preview room & save import', () => {
+  it('seeds an ephemeral tier preview with full stock', () => {
+    const b = new LiveBridge(flags(), { previewRoom: 'grand-hall' });
+    const st = b.getState().save.state;
+    expect(st.tierId).toBe('grand-hall');
+    expect(st.stock).toBe(stockCap('grand-hall'));
+  });
+
+  it('no-ops attachStore in preview mode', async () => {
+    const b = new LiveBridge(flags(), { previewRoom: 'grand-hall' });
+    const stub = store();
+    await b.attachStore(stub);
+    expect(stub.writes).toEqual([]);
+    expect(b.getState().save.state.stock).toBe(stockCap('grand-hall'));
   });
 });

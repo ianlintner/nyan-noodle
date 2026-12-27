@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { live, type CoatId } from '@nyan-noodle/sim';
+import { defaultItems, live, type CoatId } from '@nyan-noodle/sim';
 
 vi.mock('phaser', () => ({ default: { Loader: { Events: { COMPLETE: 'complete' } } } }));
 
@@ -8,12 +8,16 @@ import {
   CAT_ANIM,
   V2_COATS,
   animFor,
+  catFeetAt,
   catFrameKey,
+  createCatActor,
   frameFor,
   mapCoat,
   seatFeet,
   walkPoint,
 } from './CatActor';
+
+import { roomAnchorsFor } from '../roomAnchors';
 
 type CatVisit = ReturnType<typeof live.startDay>['cats'][number];
 type CatState = CatVisit['state'];
@@ -112,6 +116,76 @@ describe('deterministic walk interpolation', () => {
     expect(walkPoint(from, to, 0, 10, -1)).toEqual({ x: 0, y: 0 });
     expect(walkPoint(from, to, 0, 10, 5)).toEqual({ x: 32, y: 16 });
     expect(walkPoint(from, to, 0, 10, 99)).toEqual({ x: 64, y: 32 });
+  });
+});
+
+describe('where a cat stands', () => {
+  const door = { x: 10, y: 100 };
+  const seated = { x: 110, y: 20 };
+  const at = (over: Partial<CatVisit>, tick: number, lastInside: typeof door | null = null) =>
+    catFeetAt(cat({ stateSinceTick: 0, ...over }), tick, { door, seated, lastInside });
+
+  it('comes in through the door, sits, and leaves from its own stool', () => {
+    expect(at({ state: 'walkingIn' }, 0)).toEqual(door);
+    expect(at({ state: 'walkingIn' }, live.WALK_IN_TICKS)).toEqual(seated);
+    expect(at({ state: 'waiting' }, 50)).toEqual(seated);
+    expect(at({ state: 'leaving' }, 0, seated)).toEqual(seated);
+    const half = at({ state: 'leaving' }, live.LEAVE_TICKS / 2, seated)!;
+    expect(half).toEqual({ x: 60, y: 60 });
+  });
+
+  it('is out of the room in the queue, past the door, or if it never came in', () => {
+    expect(at({ state: 'queued' }, 5)).toBeNull();
+    expect(at({ state: 'leaving' }, live.LEAVE_TICKS, seated)).toBeNull();
+    expect(at({ state: 'leaving' }, 3, null)).toBeNull();
+  });
+});
+
+describe('cat actor in a bigger shop', () => {
+  const anchors = roomAnchorsFor('grand-hall', defaultItems('grand-hall'));
+  const actor = () => {
+    const make = () => {
+      const o = { x: 0, y: 0, depth: 0, visible: true } as Record<string, unknown>;
+      o.setOrigin = o.setTexture = () => o;
+      o.setVisible = (v: boolean) => ((o.visible = v), o);
+      o.setDepth = (d: number) => ((o.depth = d), o);
+      o.setPosition = (x: number, y: number) => ((o.x = x), (o.y = y), o);
+      o.destroy = vi.fn();
+      return o;
+    };
+    const sprite = make();
+    const scene = {
+      add: { sprite: () => sprite, rectangle: () => make() },
+      textures: { exists: () => true, get: () => ({ frameTotal: 9, has: () => true }) },
+    };
+    return { sprite, handle: createCatActor(scene as never, cat({}), 'tabby', () => anchors) };
+  };
+
+  it('walks from its own seat to the door of that shop, then disappears', () => {
+    const { sprite, handle } = actor();
+    const seat = anchors.seatFeet(17);
+    const door = anchors.doorFeet();
+    handle.update(cat({ state: 'eating', seat: 17 }), 100, 17);
+    expect(sprite).toMatchObject({ x: seat.x, y: seat.y - 22, visible: true });
+    // The sim clears the seat in the same tick the cat gets up.
+    const leaving = cat({ state: 'leaving', seat: null, stateSinceTick: 101 });
+    handle.update(leaving, 101, null);
+    expect(sprite).toMatchObject({ x: seat.x, y: seat.y - 22, visible: true });
+    handle.update(leaving, 101 + live.LEAVE_TICKS - 1, null);
+    expect(
+      Math.hypot((sprite.x as number) - door.x, (sprite.y as number) + 22 - door.y),
+    ).toBeLessThan(Math.hypot(seat.x - door.x, seat.y - door.y) / 8);
+    handle.update(leaving, 101 + live.LEAVE_TICKS, null);
+    expect(sprite.visible).toBe(false);
+    expect(handle.worldAnchor()).toBeNull();
+  });
+
+  it('never shows a cat that was sent home from the queue', () => {
+    const { sprite, handle } = actor();
+    handle.update(cat({ state: 'queued', seat: null }), 10, null);
+    handle.update(cat({ state: 'leaving', seat: null, stateSinceTick: 11 }), 12, null);
+    expect(sprite.visible).toBe(false);
+    expect(handle.feet()).toBeNull();
   });
 });
 

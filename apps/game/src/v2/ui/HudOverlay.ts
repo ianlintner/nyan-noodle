@@ -17,6 +17,7 @@ import {
 import { setTextVisible } from './audit';
 import { layout } from './layout/table';
 import { live, MAX_REPUTATION } from '@nyan-noodle/sim';
+import type { ShopTierId } from '@nyan-noodle/sim';
 import type { Rect, ViewportModel } from '../boot/viewport';
 import type { LiveBridge } from '../meta/liveBridge';
 
@@ -30,6 +31,14 @@ export type HudData = {
   readonly tick: number;
   readonly heatPct: number;
   readonly hasDay: boolean;
+  readonly tierId: ShopTierId;
+};
+const TIER_LABEL: Readonly<Record<ShopTierId, string>> = {
+  cart: 'Cart',
+  stall: 'Stall',
+  'small-shop': 'Shop',
+  'ramen-bar': 'Bar',
+  'grand-hall': 'Hall',
 };
 
 /** Read HUD telemetry from the bridge without mutating sim state. */
@@ -46,6 +55,7 @@ export function readHudData(bridge: LiveBridge): HudData {
     tick: day?.tick ?? 0,
     heatPct: day ? (day.feverTicks > 0 ? 100 : Math.floor(day.flowTenths / 10)) : 0,
     hasDay: !!day,
+    tierId: state.save.state.tierId,
   };
 }
 
@@ -124,7 +134,15 @@ export function createHudOverlay(scene: Phaser.Scene, onGear: () => void): HudOv
   };
 
   const repaint = (data: HudData): void => {
-    setPixelTextPosition(status, 'hud.status', origin.x + 8, origin.y + 6, statusRect(), 'Cart', 7);
+    setPixelTextPosition(
+      status,
+      'hud.status',
+      origin.x + 8,
+      origin.y + 6,
+      statusRect(),
+      TIER_LABEL[data.tierId],
+      7,
+    );
     const dayLabel = `D${data.day}`;
     setPixelTextPosition(
       dayText,
@@ -159,7 +177,7 @@ export function createHudOverlay(scene: Phaser.Scene, onGear: () => void): HudOv
     drawHeat(data.heatPct);
   };
 
-  repaint({ day: 1, coins: 0, reputation: 0, tick: 0, heatPct: 0, hasDay: false });
+  repaint({ day: 1, coins: 0, reputation: 0, tick: 0, heatPct: 0, hasDay: false, tierId: 'cart' });
 
   return {
     gear,
@@ -177,7 +195,7 @@ export function createHudOverlay(scene: Phaser.Scene, onGear: () => void): HudOv
         gear.setPosition(layout(vp).gearBtn.x, layout(vp).gearBtn.y);
       }
       const data = readHudData(bridge);
-      const key = `${data.day}|${data.coins}|${data.reputation}|${data.tick}|${data.heatPct}`;
+      const key = `${data.day}|${data.coins}|${data.reputation}|${data.tick}|${data.heatPct}|${data.tierId}`;
       if (key === lastKey) return;
       lastKey = key;
       repaint(data);

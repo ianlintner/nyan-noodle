@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { PALETTE_V2 } from '../../theme/paletteV2';
-import { readV2Flags, type V2Flags } from './flag';
+import { readV2Flags, hasExplicitRoomParam, type V2Flags } from './flag';
 import { computeViewport, type Insets, type ViewportModel } from './viewport';
 import { WorldScene } from '../world/WorldScene';
 import { UiScene } from '../ui/UiScene';
@@ -109,10 +109,12 @@ function makeViewport(
 /** Boots the v2 full-bleed device-pixel shell. Never touches the classic session. */
 export async function bootV2(): Promise<void> {
   const flags = readV2Flags();
-  const bridge = flags.scene === 'world' ? new LiveBridge(flags) : undefined;
+  const previewRoom = hasExplicitRoomParam(window.location.search) ? flags.room : undefined;
+  const bridge = flags.scene === 'world' ? new LiveBridge(flags, { previewRoom }) : undefined;
   // Attach the v2 save store before the user can start a day. Storage can be
   // denied or hold a malformed save; either way boot continues in memory.
-  if (bridge)
+  // An explicit ?room= preview is ephemeral: it never reads or writes saves.
+  if (bridge && !previewRoom)
     try {
       await bridge.attachStore(createSaveV2Store());
     } catch {

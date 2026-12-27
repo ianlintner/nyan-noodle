@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeViewport, roomZoom, type Insets, type ViewportOpts } from './viewport';
+import { computeViewport, ROOM_SIZES, roomZoom, type Insets, type ViewportOpts } from './viewport';
 
 const ZERO: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
 type Sizes = [number, number, number, number];
@@ -159,5 +159,15 @@ describe('computeViewport variants', () => {
       const vp = computeViewport(390, 844, dpr, ZERO);
       expect([vp.dpr, vp.effDpr, vp.devW, vp.devH, vp.uiZoom]).toEqual([1, 1, 390, 844, 2]);
     }
+  });
+
+  it('pins all five tier room sizes', () => {
+    expect(ROOM_SIZES).toEqual({
+      cart: { w: 224, h: 256 },
+      stall: { w: 288, h: 288 },
+      'small-shop': { w: 384, h: 352 },
+      'ramen-bar': { w: 480, h: 384 },
+      'grand-hall': { w: 576, h: 448 },
+    });
   });
 });

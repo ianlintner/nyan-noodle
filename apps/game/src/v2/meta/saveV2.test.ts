@@ -1,12 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createSave, createSimState, exportSaveString, serializeSave } from '@nyan-noodle/sim';
+import {
+  createSave,
+  createSimState,
+  defaultItems,
+  exportSaveString,
+  serializeSave,
+} from '@nyan-noodle/sim';
 import type { KeyValueBackend } from '../../meta/storage';
 import {
   createSaveV2Store,
   exportSaveV2,
   importSaveV2,
   V2_SAVE_KEY,
-  coerceCart,
   type SaveV2File,
 } from './saveV2';
 import { LiveBridge, validateSaveV2, V2_SAVE_KEY as BRIDGE_KEY } from './liveBridge';
@@ -116,15 +121,14 @@ describe('save import/export coercion', () => {
     expect(exportSaveString(createSave(save.state, save.savedAt))).toBe(nyan1);
   });
 
-  it('coerces classic non-cart saves to cart with default items', () => {
+  it('preserves a classic non-cart save tier and items on import', () => {
     const state = { ...createSimState(7, 'cart'), tierId: 'stall' as const };
     const classic = serializeSave(
       createSave(state as unknown as Parameters<typeof createSave>[0], '2026-01-02T00:00:00.000Z'),
     );
     const imported = importSaveV2(classic);
-    expect(imported.state.tierId).toBe('cart');
-    expect(imported.state.items).toEqual(createSimState(7, 'cart').items);
-    expect(coerceCart(state).tierId).toBe('cart');
+    expect(imported.state.tierId).toBe('stall');
+    expect(imported.state.items).toEqual(state.items);
   });
 
   it('maps a classic day-1 save to ftueDone=false', () => {
@@ -146,6 +150,65 @@ describe('save import/export coercion', () => {
 
   it('rejects malformed text', () => {
     expect(() => importSaveV2('not a save')).toThrow(/invalid save/);
+  });
+});
+
+describe('shop layouts from saves', () => {
+  const tiers = ['cart', 'stall', 'small-shop', 'ramen-bar', 'grand-hall'] as const;
+  const withItems = (tierId: (typeof tiers)[number], items: readonly object[]): SaveV2File => {
+    const base = file('2026-01-02T00:00:00.000Z', 2);
+    return { ...base, state: { ...base.state, tierId, items } } as SaveV2File;
+  };
+  const [first, ...rest] = defaultItems('stall');
+  const stool = { kind: 'stool', rot: 0 };
+  const broken: readonly (readonly [string, readonly object[], RegExp])[] = [
+    ['a piece outside the walls', [{ ...first, x: 7 }, ...rest], /out-of-bounds/],
+    ['a negative tile', [{ ...first, y: -1 }, ...rest], /out-of-bounds/],
+    ['a far-away tile', [{ ...first, x: 2 ** 40 }, ...rest], /out-of-bounds/],
+    ['two pieces on one tile', [first!, ...rest, { ...first, id: 900 }], /occupied/],
+    ['too many stools', [...defaultItems('stall'), { ...stool, id: 900, x: 6, y: 3 }], /seat-cap/],
+    ['a stove with no room for the cook', [{ ...first, y: 4 }, ...rest], /stove-front/],
+    [
+      'more pieces than tiles',
+      Array.from({ length: 5_000 }, (_, id) => ({ ...stool, id, x: 0, y: 0 })),
+      /too many items/,
+    ],
+  ];
+
+  it('accepts the standard layout of every shop on every entry point', async () => {
+    for (const tier of tiers) {
+      const save = withItems(tier, defaultItems(tier));
+      expect(validateSaveV2(save)).toBe(save);
+      const { json, nyan1 } = exportSaveV2(save);
+      for (const text of [json, nyan1]) {
+        const imported = importSaveV2(text).state;
+        expect(imported.tierId).toBe(tier);
+        expect(imported.items).toEqual(save.state.items);
+      }
+    }
+  });
+
+  it.each(broken)('refuses %s on every entry point', async (_what, items, reason) => {
+    const save = withItems('stall', items);
+    expect(() => validateSaveV2(save)).toThrow(reason);
+    const classic = createSave(save.state, save.savedAt);
+    for (const text of [JSON.stringify(save), serializeSave(classic), exportSaveString(classic)])
+      expect(() => importSaveV2(text)).toThrow(reason);
+    const stored = new Map([[V2_SAVE_KEY, JSON.stringify(save)]]);
+    const store = createSaveV2Store([backend('localstorage', stored)]);
+    expect(await store.read()).toBeNull();
+    expect(store.lastWarning).toMatch(reason);
+    const bridge = new LiveBridge({ v2: true } as never);
+    const before = bridge.getState().save;
+    expect(() => bridge.replaceSave(save)).toThrow(reason);
+    expect(bridge.getState().save).toBe(before);
+  });
+
+  it('accepts a classic save whose date is not in the exact v2 format', () => {
+    const state = createSimState(7, 'stall');
+    const imported = importSaveV2(serializeSave(createSave(state, '2026-01-02')));
+    expect(imported.savedAt).toBe('2026-01-02T00:00:00.000Z');
+    expect(validateSaveV2(imported)).toBe(imported);
   });
 });
 

@@ -1,9 +1,11 @@
 /** G3.2 live sim bridge: accumulator, command queue, phase and notices. No Phaser import. */
 import {
+  SHOP_TIERS,
   createSimState,
   live,
-  migrateState,
+  stockCap,
   type DayReport,
+  type ShopTierId,
   type SimState,
 } from '@nyan-noodle/sim';
 import type { V2Flags } from '../boot/flag';
@@ -31,14 +33,24 @@ export type SaveV2Store = {
   readonly lastError: string | null;
 };
 export type BridgeNotice =
-  | { readonly kind: 'phase'; readonly phase: LiveBridgePhase; readonly day: LiveDay | null }
+  | {
+      readonly kind: 'phase';
+      readonly phase: LiveBridgePhase;
+      readonly day: LiveDay | null;
+    }
   | {
       readonly kind: 'events';
       readonly events: readonly LiveEvent[];
       readonly userPets: readonly number[]; // accepted UI-gesture pets this tick
     }
   | { readonly kind: 'save'; readonly savedAt: string | null; readonly warning: string | null }
-  | { readonly kind: 'settings'; readonly pace: '1x' | '1.5x'; readonly manualServe: boolean };
+  | { readonly kind: 'settings'; readonly pace: '1x' | '1.5x'; readonly manualServe: boolean }
+  | {
+      /** The shop is a different one from now on; `tierUpgraded` means a bigger one. */
+      readonly kind: 'shop';
+      readonly tierId: ShopTierId;
+      readonly tierUpgraded: boolean;
+    };
 export type BridgeDebugState = {
   readonly phase: LiveBridgePhase;
   readonly day: number;
@@ -81,79 +93,10 @@ const makeSave = (seed: number, pace: '1x' | '1.5x', manualServe: boolean): Save
   state: createSimState(seed, 'cart'),
 });
 export const V2_SAVE_KEY = 'nyan-noodle/save-v2';
-/** Bound untrusted JSON before parsing or walking it (settings export/import). */
-export const MAX_SAVE_CHARS = 1_000_000;
-const ENVELOPE_KEYS = new Set(
-  'format v2Version savedAt ftueDone pace manualServe state'.split(' '),
-);
-const REPORT_NUMBERS =
-  'day customersServed customersLost revenue tips costs profit complaints reputation reputationDelta stockLeft perfectBowls'.split(
-    ' ',
-  );
-const REPORT_COMPLAINTS = 'queue sold-out too-slow pricey'.split(' ');
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
-const allStrings = (v: unknown): boolean =>
-  Array.isArray(v) && v.every((x) => typeof x === 'string');
-const goalOk = (v: unknown): boolean =>
-  isRecord(v) &&
-  ['id', 'title'].every((k) => typeof v[k] === 'string') &&
-  ['coins', 'stars'].every((k) => Number.isFinite(v[k]));
-const failSave = (what: string): never => {
-  throw new Error(`invalid v2 save: ${what}`);
-};
-const chk = (ok: unknown, what: string): void => {
-  if (!ok) failSave(what);
-};
-/** Reports are validated after migration, which fills legacy defaults. */
-const checkReport = (raw: unknown | null): void => {
-  if (raw === null || raw === undefined) return;
-  if (!isRecord(raw)) failSave('lastReport');
-  const report = raw as Record<string, unknown>;
-  for (const f of REPORT_NUMBERS) chk(Number.isFinite(report[f]), `lastReport.${f}`);
-  const complaints = isRecord(report.complaintKinds)
-    ? (report.complaintKinds as Record<string, unknown>)
-    : failSave('lastReport shape');
-  for (const f of REPORT_COMPLAINTS)
-    chk(Number.isFinite(complaints[f]), `lastReport.complaintKinds.${f}`);
-  chk(allStrings(report.unlocks), 'lastReport.unlocks');
-  chk(
-    Array.isArray(report.goalsCompleted) && report.goalsCompleted.every(goalOk),
-    'lastReport.goalsCompleted',
-  );
-};
-const ISO_MS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
-/** One validation gate for store reads, attach/replace and JSON/NYAN1 import. */
-export function validateSaveV2(raw: unknown): SaveV2File {
-  chk(!(typeof raw === 'string' && raw.length > MAX_SAVE_CHARS), 'too large');
-  const record = isRecord(raw) ? raw : failSave('envelope');
-  chk(
-    Object.keys(record).every((key) => ENVELOPE_KEYS.has(key)),
-    'envelope keys',
-  );
-  const save = record as Partial<SaveV2File>;
-  chk(save.format === 'nyan-noodle-save-v2', 'format');
-  chk(save.v2Version === 1, 'version');
-  chk(typeof save.savedAt === 'string', 'savedAt');
-  const savedAt = save.savedAt as string;
-  chk(ISO_MS.test(savedAt) && Number.isFinite(Date.parse(savedAt)), 'savedAt');
-  chk(typeof save.ftueDone === 'boolean', 'ftueDone');
-  chk(save.pace === '1x' || save.pace === '1.5x', 'pace');
-  chk(typeof save.manualServe === 'boolean', 'manualServe');
-  const rawState = isRecord(save.state) ? save.state : failSave('state');
-  const clock = isRecord(rawState.clock) ? rawState.clock : failSave('clock.day');
-  chk(Number.isInteger(clock.day) && (clock.day as number) >= 1, 'clock.day');
-  chk(Number.isFinite(rawState.seed), 'seed');
-  let state: SimState;
-  try {
-    state = migrateState(rawState);
-  } catch (error) {
-    return failSave(error instanceof Error ? error.message : String(error));
-  }
-  checkReport(state.lastReport); // migrations may have upgraded an older report
-  chk(Number.isInteger(state.clock.day) && state.clock.day >= 1, 'clock.day');
-  return state === save.state ? (save as SaveV2File) : ({ ...save, state } as SaveV2File);
-}
+/** Validation helpers live in saveV2Validate.ts; re-exported for compatibility. */
+import { validateSaveV2 } from './saveV2Validate';
+export { MAX_SAVE_CHARS, validateSaveV2 } from './saveV2Validate';
+export { checkReport } from './saveV2Validate';
 /** Backwards-compatible re-export: the implementation lives in saveV2.ts. */
 export { createLocalSaveV2Store } from './saveV2';
 export const DEFAULT_CHOICE: MorningChoice = { specialId: 'extra-chashu', weather: 'clear' };
@@ -169,13 +112,25 @@ export class LiveBridge {
   private firstRewardAtMsLocal: number | null = null;
   private _paused = false;
   private paceOverride: '1x' | '1.5x' | undefined; // runtime-only URL override
-  constructor(private readonly flags: V2Flags = { v2: false } as V2Flags) {
+  private readonly previewMode: boolean;
+  constructor(
+    private readonly flags: V2Flags = { v2: false } as V2Flags,
+    opts?: { readonly previewRoom?: ShopTierId },
+  ) {
     const seed = flags.seed ?? Date.now() >>> 0;
     const pace = flags.pace ?? '1x';
     this.paceOverride = flags.pace;
+    this.previewMode = !!opts?.previewRoom;
+    const previewRoom = opts?.previewRoom;
+    const state = previewRoom
+      ? (() => {
+          const base = createSimState(seed, previewRoom);
+          return { ...base, stock: stockCap(previewRoom) };
+        })()
+      : createSimState(seed, 'cart');
     this.state = {
       phase: 'title',
-      save: makeSave(seed, pace, false),
+      save: { ...makeSave(seed, pace, false), state },
       day: null,
       preDayState: null,
       choice: null,
@@ -232,6 +187,7 @@ export class LiveBridge {
   }
   /** Test/UI escape hatch: swap in a persisted save before boot completes. */
   async attachStore(store: SaveV2Store): Promise<void> {
+    if (this.previewMode) return; // ephemeral ?room= preview never touches storage
     this.store = store;
     const saved = await store.read();
     if (!saved) return;
@@ -245,11 +201,31 @@ export class LiveBridge {
     this.state.lastReport = save.state.lastReport;
     if (warning) this.emit({ kind: 'save', savedAt: save.savedAt, warning });
   }
+  /**
+   * Import a save. An import during service ends that day unsettled and lands on
+   * the morning screen of the imported shop, unpaused: the old day can never be
+   * settled over the new save, and the player picks the next special as usual.
+   */
   replaceSave(save: SaveV2File): void {
     const checked = validateSaveV2(save);
-    this.applySave(checked, this.store?.lastWarning ?? null);
-    this.persist();
+    const from = this.state.save.state.tierId;
+    const aborted = this.state.phase === 'service';
+    this.state.save = checked;
+    this.state.lastReport = checked.state.lastReport;
+    if (aborted) {
+      this.state.day = null;
+      this.state.preDayState = checked.state;
+      this.state.choice = null;
+      this.state.commandLog = [];
+      this.queuedCmds = [];
+      this.accMs = 0;
+      this.state.phase = 'morning';
+      this._paused = false;
+    }
+    void this.persist();
     this.emit({ kind: 'save', savedAt: checked.savedAt, warning: this.store?.lastWarning ?? null });
+    if (aborted) this.emit({ kind: 'phase', phase: 'morning', day: null });
+    this.announceShop(from);
   }
   updateSettings(
     patch: Partial<Pick<SaveV2File, 'pace' | 'manualServe' | 'ftueDone'>>,
@@ -350,6 +326,7 @@ export class LiveBridge {
         }),
     );
     this.emit({ kind: 'phase', phase: 'closing', day });
+    this.announceShop(preDayState.tierId);
   }
   advance(deltaMs: number): void {
     const { phase, day } = this.state;
@@ -393,7 +370,14 @@ export class LiveBridge {
   private getPace(): '1x' | '1.5x' {
     return this.paceOverride ?? this.state.save.pace;
   }
+  /** Called after every step that can move the player to another shop. */
+  private announceShop(from: ShopTierId): void {
+    const { tierId } = this.state.save.state;
+    if (tierId === from) return;
+    const rank = (id: ShopTierId): number => SHOP_TIERS.findIndex((t) => t.id === id);
+    this.emit({ kind: 'shop', tierId, tierUpgraded: rank(tierId) > rank(from) });
+  }
   private emit(notice: BridgeNotice): void {
-    for (const fn of this.listeners) fn(notice);
+    for (const listener of this.listeners) listener(notice);
   }
 }

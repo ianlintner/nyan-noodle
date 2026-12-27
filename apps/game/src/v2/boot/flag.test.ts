@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { isV2Enabled, readV2Flags } from './flag';
+import { hasExplicitRoomParam, isV2Enabled, readV2Flags } from './flag';
 
 describe('isV2Enabled', () => {
   it('turns on for ?v2=1', () => {
@@ -98,5 +98,12 @@ describe('readV2Flags', () => {
     expect(readV2Flags('?pace=1.5x')).toMatchObject({ pace: '1.5x' });
     expect(readV2Flags('?seed=7&pace=1x')).toMatchObject({ seed: 7, pace: '1x' });
     expect(readV2Flags('?pace=2x')).not.toHaveProperty('pace');
+  });
+
+  it('accepts all five tier ids and detects an explicit room param', () => {
+    for (const room of ['cart', 'stall', 'small-shop', 'ramen-bar', 'grand-hall'] as const)
+      expect(readV2Flags(`?room=${room}`).room).toBe(room);
+    expect(hasExplicitRoomParam('?v2=1&room=stall')).toBe(true);
+    expect(hasExplicitRoomParam('?v2=1')).toBe(false);
   });
 });
