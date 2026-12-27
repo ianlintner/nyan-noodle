@@ -22,6 +22,8 @@ import { crestFrames } from './pieces/crest.mjs';
 import { lightingFxFrames } from './pieces/lightingFx.mjs';
 import { tierTileFrames } from './pieces/tierTiles.mjs';
 import { remodelSkinFrames } from './pieces/remodelSkins.mjs';
+import { shopPropFrames } from './pieces/shopProps.mjs';
+import { decorPropFrames } from './pieces/decorProps.mjs';
 
 // Built pixel buffers are deterministic, but callers may mutate the frames they
 // receive (tests do). Cache the immutable builder output privately per manifest
@@ -57,6 +59,8 @@ export function buildAllManifestFrames(defs = FRAMES) {
         ...lightingFxFrames(),
         ...tierTileFrames(),
         ...remodelSkinFrames(),
+        ...shopPropFrames(),
+        ...decorPropFrames(),
       ].map((f) => [f.key, f.image]),
     );
   }
