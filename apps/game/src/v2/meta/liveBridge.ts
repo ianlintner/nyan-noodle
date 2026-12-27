@@ -38,8 +38,6 @@ export type BridgeNotice =
       readonly day: LiveDay | null;
       /** Set when an in-service save import aborted the day; lets UI keep its sheet open. */
       readonly reason?: 'import-abort';
-      /** The aborted day's choice, so the UI can resume it on the imported tier. */
-      readonly previousChoice?: MorningChoice;
     }
   | {
       readonly kind: 'events';
@@ -114,6 +112,8 @@ export class LiveBridge {
   private firstRewardAtMsLocal: number | null = null;
   private _paused = false;
   private paceOverride: '1x' | '1.5x' | undefined; // runtime-only URL override
+  private pausedBeforeImport = false;
+  private pendingResumeChoice: MorningChoice | null = null;
   private readonly previewMode: boolean;
   constructor(
     private readonly flags: V2Flags = { v2: false } as V2Flags,
@@ -209,6 +209,7 @@ export class LiveBridge {
     // imported tier. The UI/world see the new venue immediately via notices.
     const aborted = this.state.phase === 'service';
     const abortedChoice = this.state.choice;
+    this.pausedBeforeImport = this._paused;
     if (aborted) {
       this.state.day = null;
       this.state.preDayState = checked.state;
@@ -217,8 +218,11 @@ export class LiveBridge {
       this.queuedCmds = [];
       this.accMs = 0;
       this.state.phase = 'morning';
-      this._paused = false;
-    }
+      // The abort itself does not change pause: an open Settings sheet keeps
+      // the bridge paused until the player closes it.
+      this._paused = this.pausedBeforeImport;
+      this.pendingResumeChoice = abortedChoice;
+    } else this.pendingResumeChoice = null;
     this.applySave(checked, this.store?.lastWarning ?? null);
     if (aborted) this.state.lastReport = checked.state.lastReport;
     void this.persist();
@@ -229,8 +233,19 @@ export class LiveBridge {
         phase: 'morning',
         day: null,
         reason: 'import-abort',
-        previousChoice: abortedChoice ?? undefined,
       });
+  }
+  /**
+   * Re-enter service on the imported tier after an in-service import abort.
+   * Returns false when no abort is pending (e.g. the player chose to stay on
+   * the morning screen); the choice is owned by the bridge, not by the UI.
+   */
+  resumeAbortedDay(): boolean {
+    if (this.state.phase !== 'morning' || !this.pendingResumeChoice) return false;
+    const choice = this.pendingResumeChoice;
+    this.pendingResumeChoice = null;
+    this.startDay(choice);
+    return true;
   }
   updateSettings(
     patch: Partial<Pick<SaveV2File, 'pace' | 'manualServe' | 'ftueDone'>>,

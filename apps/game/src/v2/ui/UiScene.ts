@@ -47,9 +47,8 @@ export class UiScene extends Phaser.Scene {
   private lastPhase = '';
   /** An in-service import aborts to morning but must not dismiss the open sheet. */
   private keepSettingsOnNextPhase = false;
-  /** Legacy day-loop resumes the (aborted) service once the settings sheet closes. */
+  /** An in-service import is resumed only after the settings sheet closes. */
   private resumeServiceAfterSheetClose = false;
-  private resumedChoice?: Parameters<LiveBridge['startDay']>[0];
   private tierToast?: ReturnType<typeof createToast>;
   private toastUntil = 0;
 
@@ -99,7 +98,6 @@ export class UiScene extends Phaser.Scene {
         if (notice.reason === 'import-abort' && this.settings?.open) {
           this.keepSettingsOnNextPhase = true;
           this.resumeServiceAfterSheetClose = true;
-          this.resumedChoice = notice.previousChoice;
         }
       } else if (notice.kind === 'events') {
         for (const event of notice.events) this.liveAudio?.play(event);
@@ -254,8 +252,7 @@ export class UiScene extends Phaser.Scene {
       this.settings?.open === false
     ) {
       this.resumeServiceAfterSheetClose = false;
-      bridge.startDay(this.resumedChoice);
-      this.resumedChoice = undefined;
+      bridge.resumeAbortedDay();
     }
     const phase = state.phase;
     const service = phase === 'service' && !!state.day && !bridge.paused;
