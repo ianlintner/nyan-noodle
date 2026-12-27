@@ -193,11 +193,13 @@ async function toppingLabelOverlaps(page: Page): Promise<string[]> {
     };
     for (const scene of (window as unknown as HdWindow).__nyan.scene.getScenes(true))
       scene.children.list.forEach(visit);
+    const box = (o: (typeof texts)[number]) =>
+      `${o.name} x ${o.left.toFixed(1)}-${o.right.toFixed(1)} y ${o.top.toFixed(1)}-${o.bottom.toFixed(1)}`;
     const hits: string[] = [];
     texts.forEach((a, i) =>
       texts.slice(i + 1).forEach((b) => {
         if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)
-          hits.push(`${a.name}@${Math.round(a.left)},${Math.round(a.top)}`);
+          hits.push(`${box(a)} over ${box(b)}`);
       }),
     );
     return hits;
@@ -324,10 +326,11 @@ test('moving between a standard and a Retina display redraws at the new sharpnes
 test('a DPR change mid shop drag does not jump the camera', async ({ browser, baseURL }) => {
   test.setTimeout(180_000);
   const page = await openTitle(browser, baseURL!, { width: 1440, height: 790, dpr: 1 });
-  await page.goto('/?scene=shop&seed=2026&speed=8');
+  await page.goto('/?scene=shop&seed=2026&speed=8&sharp=full');
   await page.waitForFunction(
     () => (window as unknown as Partial<HdWindow>).__nyan?.registry.get('shopReady') === true,
   );
+  const backing = (await measure(page)).backing;
   const center = () =>
     page.evaluate(() => {
       const api = (
@@ -343,6 +346,8 @@ test('a DPR change mid shop drag does not jump the camera', async ({ browser, ba
   await page.mouse.down();
   await moveTo(page, 1440, 790, 2);
   await expect.poll(async () => (await measure(page)).dpr).toBe(2);
+  // Without a new canvas size there is nothing stale to jump from.
+  await expect.poll(async () => (await measure(page)).backing).toBeGreaterThan(backing);
   await page.mouse.move(box.x + box.width / 2 + 2, box.y + box.height / 2);
   const after = await center();
   // A two-canvas-pixel move is one native pixel at 2x: no 30+ unit jump from stale coordinates.

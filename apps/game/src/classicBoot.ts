@@ -159,7 +159,7 @@ export function bootClassic(): void {
      * do not reliably send a resize for that), and draw fewer pixels on a machine that has been
      * slow for seconds.
      */
-    const guard = new FrameGuard();
+    const guard = new FrameGuard(document);
     function onFrame(): void {
       if ((window.devicePixelRatio || 1) !== fit.dpr) applyFit();
       if (

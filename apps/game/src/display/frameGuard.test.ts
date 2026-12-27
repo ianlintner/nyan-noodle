@@ -47,6 +47,26 @@ describe('FrameGuard', () => {
     expect(firstSignal(guard, 8, 2, 60_100)).toBeNull();
   });
 
+  it('ignores the time a tab was hidden, when no frame was drawn while it was away', () => {
+    // This is what browsers do: no tick at all until the page is visible again.
+    const page = new EventTarget();
+    const guard = new FrameGuard(page);
+    expect(firstSignal(guard, 8, 2)).toBeNull();
+    page.dispatchEvent(new Event('visibilitychange')); // hidden
+    page.dispatchEvent(new Event('visibilitychange')); // back
+    expect(guard.tick(60_000, true)).toBe(false);
+    // The slow spell before leaving is forgotten too, and real slowness is still noticed.
+    expect(firstSignal(guard, 8, 2, 60_125)).toBeNull();
+    expect(firstSignal(guard, 8, 4, 62_250)).not.toBeNull();
+  });
+
+  it('treats one long pause, such as laptop sleep, as a single hitch', () => {
+    const guard = new FrameGuard();
+    expect(firstSignal(guard, 60, 2)).toBeNull();
+    expect(guard.tick(3_600_000, true)).toBe(false);
+    expect(firstSignal(guard, 60, 5, 3_600_017)).toBeNull();
+  });
+
   it('resets its slow streak when the page is hidden mid-slump', () => {
     const guard = new FrameGuard();
     expect(guard.tick(1000)).toBe(false);

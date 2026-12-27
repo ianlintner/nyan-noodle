@@ -4,7 +4,7 @@ import { ATLAS_KEY } from '../shop/CatActor';
 import { PALETTE } from '../theme/palette';
 import { FONT_FAMILY } from '../theme/hud';
 import type { Rect } from './layout';
-import { stageBar, stageVessels } from './layout';
+import { stageBar, stageVessels, toppingRowY } from './layout';
 import type { CookStage } from './touch';
 import { bowlFrame, TOPPING_ART } from './toppingArt';
 
@@ -86,7 +86,7 @@ export class KitchenArt {
     required.forEach((id, i) => {
       const art = TOPPING_ART[id]!;
       const x = cooking.x + 8 + i * 20;
-      const y = bowlY + 44;
+      const y = toppingRowY(bowlY, cooking);
       const image = this.scene.add
         .image(x, y, ATLAS_KEY, art.frame)
         .setScale(1)

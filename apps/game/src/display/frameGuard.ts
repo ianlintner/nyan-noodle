@@ -17,6 +17,21 @@ export class FrameGuard {
   private slow = 0;
 
   /**
+   * `page` is the document. Browsers stop asking for frames while a tab is hidden, so no tick
+   * happens then: only its visibility event tells an absence apart from a very slow frame.
+   */
+  constructor(page?: EventTarget) {
+    page?.addEventListener('visibilitychange', () => this.reset());
+  }
+
+  /** Forget everything measured so far; the next frame starts a new measurement. */
+  reset(): void {
+    this.last = -1;
+    this.frames = 0;
+    this.slow = 0;
+  }
+
+  /**
    * True once when the game has been visibly slow for several seconds; it then starts
    * counting again. `visible` defaults to the document's own visibility state.
    */
@@ -31,10 +46,9 @@ export class FrameGuard {
       return false;
     }
     if (gap >= WINDOW_MS) {
-      // A focused page that went this long without drawing really is that slow. Count each
-      // missed window, so a 1.1 s frame still contributes after three of them.
-      const missed = Number.isFinite(gap) ? Math.max(1, Math.floor(gap / WINDOW_MS)) : 0;
-      this.slow += missed;
+      // A visible page that went this long without drawing is slow. However long the gap, it
+      // counts once: a laptop waking from sleep is one pause, not many slow seconds.
+      if (Number.isFinite(gap)) this.slow += 1;
       this.start = now;
       this.frames = 0;
       const fire = this.slow >= SLOW_WINDOWS;

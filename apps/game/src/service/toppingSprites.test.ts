@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { hintCopy } from './hint';
+import { serviceLayout, stageBar, stageVessels, toppingRowY } from './layout';
 import { bowlFrame, TOPPING_ART } from './toppingArt';
 
 const atlasFrames = new Set(
@@ -40,5 +41,18 @@ describe('topping sprite mapping', () => {
     expect(hintCopy(true, 3)).toContain('Tap pot');
     expect(hintCopy(true, 3)).toContain('Tap Serve');
     expect(hintCopy(false, 3)).not.toContain('Tap pot');
+  });
+});
+
+describe('toppingRowY', () => {
+  it('keeps both name lines inside the cooking panel in either orientation', () => {
+    for (const portrait of [false, true]) {
+      const { cooking } = serviceLayout(portrait);
+      const bowlY = stageVessels(cooking, stageBar(cooking)).pot.y + 20;
+      const y = toppingRowY(bowlY, cooking);
+      // The lower name starts 18 px under the icon's middle and its glyphs are 8 px tall.
+      expect(y + 18 + 8, portrait ? 'portrait' : 'landscape').toBeLessThan(cooking.y + cooking.h);
+      expect(y).toBeGreaterThan(bowlY + 38);
+    }
   });
 });
