@@ -366,8 +366,7 @@ test.describe('five shop rooms', () => {
       expect(bubbles.length, 'one visible bubble per waiting cat').toBe(4);
       const seats = expectCatTargets(f, 'grand-hall', view.label);
       expect(seats.length, 'four waiting cats on their own targets').toBe(4);
-      // Four 44 CSS px targets need a little more room than the fit zoom has on a phone.
-      expect(f.zoom, 'the view widened to fit four tap boxes').toBeGreaterThan(2);
+      expect(f.zoom, 'the view widened to fit four 44 CSS px tap boxes').toBeGreaterThan(2);
       await page.screenshot({
         path: path.join('test-results', 'phone-portrait--v2-grand-hall-four.png'),
       });
