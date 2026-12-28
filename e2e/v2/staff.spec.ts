@@ -21,10 +21,18 @@ type Snapshot = {
   texts: Array<{ id: string; text: string; cssRect: Rect }>;
 };
 type Stamped = { tick: number; cmd: { t: string; staff?: number; cat?: number } };
+type Station = { staffId: number; pepUntilTick: number; pepCooldownUntilTick: number };
+type BridgeState = {
+  phase: string;
+  tick: number;
+  served: number;
+  waitingCats: number;
+  stations: Station[];
+};
 type Hooks = {
   __nyanV2?: {
     sceneStarts?: number;
-    bridgeState?: () => { phase: string; tick: number; served: number; waitingCats: number };
+    bridgeState?: () => BridgeState;
     bridgeCommands?: () => Stamped[];
     bridgeAdvance?: (deltaMs: number) => void;
   };
@@ -135,29 +143,37 @@ test.describe('NN-G4.3 staff service', () => {
       expect(pep.visible).not.toBe(false);
       await tap(page, 'counter.pep');
       await page.evaluate(() => (window as unknown as Hooks).__nyanV2!.bridgeAdvance!(100));
-      const cmds = await page.evaluate(() =>
-        (window as unknown as Hooks).__nyanV2!.bridgeCommands!(),
+      const afterDock = await page.evaluate(() =>
+        (window as unknown as Hooks).__nyanV2!.bridgeState!(),
       );
-      const pepCmd = cmds.at(-1)?.cmd as { t: string; staff?: number } | undefined;
-      expect(pepCmd?.t).toBe('pep');
-      expect(pepCmd?.staff, 'dock Pep addresses the persistent staff id').toBe(1);
+      // The dock's Pep boost lands on the first hire's station (persistent id 1).
+      const first = afterDock.stations.find((s) => s.staffId === 1)!;
+      const second = afterDock.stations.find((s) => s.staffId === 2)!;
+      expect(first.pepUntilTick, 'dock Pep boosts station 1').toBeGreaterThan(afterDock.tick);
+      expect(first.pepCooldownUntilTick, 'dock Pep puts station 1 on cooldown').toBeGreaterThan(
+        afterDock.tick,
+      );
+      expect(second.pepUntilTick, 'station 2 is untouched by the dock Pep').toBeLessThan(0);
       // The world zone carries the same persistent id, not its compacted slot.
       const worldStaff = (await snap(page)).targets.find((t) => t.id === 'world.staff.1');
-      if (worldStaff) {
-        const n = await page.evaluate(
-          () => (window as unknown as Hooks).__nyanV2!.bridgeCommands!().length,
-        );
-        await tap(page, 'world.staff.1');
-        await page.evaluate(() => (window as unknown as Hooks).__nyanV2!.bridgeAdvance!(100));
-        const worldCmds = await page.evaluate(() =>
-          (window as unknown as Hooks).__nyanV2!.bridgeCommands!(),
-        );
-        const cmd = worldCmds
-          .slice(n)
-          .map((c) => c.cmd)
-          .find((c) => c.t === 'pep') as { staff?: number } | undefined;
-        expect(cmd?.staff, 'world Pep addresses the second hire by id').toBe(2);
-      }
+      expect(worldStaff, 'the second hire has a world target on its own station').toBeTruthy();
+      await tap(page, 'world.staff.1');
+      await page.evaluate(() => (window as unknown as Hooks).__nyanV2!.bridgeAdvance!(100));
+      const afterWorld = await page.evaluate(() =>
+        (window as unknown as Hooks).__nyanV2!.bridgeState!(),
+      );
+      const secondAfter = afterWorld.stations.find((s) => s.staffId === 2)!;
+      expect(secondAfter.pepUntilTick, 'world Pep boosts the second hire').toBeGreaterThanOrEqual(
+        afterDock.tick + 100,
+      );
+      expect(
+        secondAfter.pepCooldownUntilTick,
+        'world Pep puts the second hire on cooldown',
+      ).toBeGreaterThan(afterWorld.tick);
+      const firstAfter = afterWorld.stations.find((s) => s.staffId === 1)!;
+      expect(firstAfter.pepUntilTick, 'the world Pep does not re-boost station 1').toBe(
+        first.pepUntilTick,
+      );
       // Gold-rim orders carry the '*' marker; routine bowls never do. Advance
       // the simulated clock while polling because arrival cadence is seeded.
       await expect

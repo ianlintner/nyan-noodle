@@ -376,19 +376,21 @@ export class UiScene extends Phaser.Scene {
       const gold = (day?.stations.length ?? 0) > 0 && live.isGoldRimOrder(cat, true);
       this.bubbles[seat]!.sync(target, orderText(cat, live.YAWN_WAIT_TICKS), gold);
     }
-    this.createStaffTargets(2);
-    const staffOrder = [...staffPlan].sort((a, b) => (a.staffIndex ?? 0) - (b.staffIndex ?? 0));
-    this.staffZones.forEach((zone, i) => {
-      const target = staffOrder[i];
+    // Zones are bound by *station index* (not compacted plan order) so a cooldown or a
+    // clipped neighbour never changes which hire a tap addresses.
+    const staffCount = Math.min(5, day?.stations.length ?? 0);
+    this.createStaffTargets(staffCount);
+    this.staffZones.forEach((zone, idx) => {
+      const target = staffPlan.find((z) => z.staffIndex === idx);
       const on = !!target && service;
       zone
         .setActive(on)
         .setVisible(on)
         .setData('staffId', target?.staffId ?? -1);
-      setTargetVisible(`world.staff.${i}`, on);
+      setTargetVisible(`world.staff.${idx}`, on);
       if (!target) return;
       zone.setPosition(target.rect.x, target.rect.y);
-      setTargetBounds(`world.staff.${i}`, target.rect);
+      setTargetBounds(`world.staff.${idx}`, target.rect);
     });
   }
 }

@@ -11,6 +11,7 @@ import {
 import type { V2Flags } from '../boot/flag';
 type Command = Parameters<typeof live.step>[2][number];
 type LiveDay = ReturnType<typeof live.startDay>;
+type Station = LiveDay['stations'][number];
 type Stamped = { readonly tick: number; readonly cmd: Command };
 type DayTally = LiveDay['tally'];
 type LiveEvent = ReturnType<typeof live.step>['events'][number];
@@ -65,6 +66,8 @@ export type BridgeDebugState = {
   readonly waitingCats: number;
   /** Which seats they sit on, in order. */
   readonly waitingSeats: readonly number[];
+  /** NN-G4.3 live station timers (staff id, pep boost + cooldown). */
+  readonly stations: readonly Pick<Station, 'staffId' | 'pepUntilTick' | 'pepCooldownUntilTick'>[];
   readonly sceneFlags: { readonly seed: number; readonly pace: '1x' | '1.5x' | null };
 };
 export type RunSnapshot = {
@@ -186,6 +189,11 @@ export class LiveBridge {
       manualServe: save.manualServe,
       waitingCats: waiting.length,
       waitingSeats: waiting.flatMap((c) => c.seat ?? []).sort((a, b) => a - b),
+      stations: (day?.stations ?? []).map((s) => ({
+        staffId: s.staffId,
+        pepUntilTick: s.pepUntilTick,
+        pepCooldownUntilTick: s.pepCooldownUntilTick,
+      })),
       sceneFlags: { seed: save.state.seed, pace: this.flags.pace ?? null },
     };
   }
