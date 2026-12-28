@@ -15,7 +15,7 @@ import { setTextVisible } from './audit';
 import type { DayReport } from '@nyan-noodle/sim';
 import type { LiveBridge } from '../meta/liveBridge';
 
-export type CoasterLayout = { panel: Rect; stamp: Rect; next: Rect; settings: Rect };
+export type CoasterLayout = { panel: Rect; stamp: Rect; next: Rect; catalog: Rect; settings: Rect };
 
 /** Panel centred below the HUD; action row remains inside 200x220 and 320x125. */
 export function coasterLayout(vp: ViewportModel): CoasterLayout {
@@ -27,13 +27,14 @@ export function coasterLayout(vp: ViewportModel): CoasterLayout {
   const x = Math.floor((vp.uiW - w) / 2);
   const y = r.hudTop.y + r.hudTop.h + 8;
   const rowY = y + h - 42;
-  const rowW = 180;
+  const rowW = 190;
   const rowX = x + Math.floor((w - rowW) / 2);
   return {
     panel: { x, y, w, h },
     stamp: { x: x + w - 72, y: y + 8, w: 64, h: 30 },
-    next: { x: rowX, y: rowY, w: 140, h: 36 },
-    settings: { x: rowX + 148, y: rowY, w: 32, h: 32 },
+    next: { x: rowX, y: rowY, w: 92, h: 32 },
+    catalog: { x: rowX + 98, y: rowY, w: 54, h: 32 },
+    settings: { x: rowX + 158, y: rowY, w: 32, h: 32 },
   };
 }
 
@@ -74,6 +75,7 @@ export function createCoasterModal(
   scene: Phaser.Scene,
   bridge: LiveBridge,
   onSettings: () => void,
+  onCatalog: () => void,
 ): CoasterModalHandle {
   const vp = scene.registry.get('v2Viewport') as ViewportModel;
   const at = coasterLayout(vp);
@@ -101,8 +103,8 @@ export function createCoasterModal(
     id: 'closing.nextDay',
     x: at.next.x,
     y: at.next.y,
-    uiW: 140,
-    uiH: 36,
+    uiW: 92,
+    uiH: 32,
     label: 'Next Day',
     zone: 'counter',
     group: 'closing',
@@ -110,16 +112,27 @@ export function createCoasterModal(
   });
   // Frozen world.spec taps 'counter.primary' after closing, so the coaster's
   // Next Day action keeps that legacy id as an alias for the closing phase.
-  const alias = scene.add.zone(at.next.x, at.next.y, 140, 36).setOrigin(0, 0);
+  const alias = scene.add.zone(at.next.x, at.next.y, 92, 32).setOrigin(0, 0);
   registerTarget(scene, alias, {
     id: 'counter.primary',
     group: 'closing',
     zone: 'counter',
-    uiW: 140,
-    uiH: 36,
+    uiW: 92,
+    uiH: 32,
     words: 1,
   });
   const detachAlias = attachTap(alias, () => bridge.nextDay());
+  const catalog = createPrimaryButton(scene, {
+    id: 'closing.catalog',
+    x: at.catalog.x,
+    y: at.catalog.y,
+    uiW: 54,
+    uiH: 32,
+    label: 'Shop',
+    zone: 'counter',
+    group: 'closing',
+    onClick: onCatalog,
+  });
   const settings = createToolButton(scene, {
     id: 'closing.settings',
     x: at.settings.x,
@@ -139,6 +152,7 @@ export function createCoasterModal(
       setTextVisible(`closing.${FIELDS[i]}`, v);
     }
     next.setVisible(v);
+    catalog.setVisible(v);
     settings.setVisible(v);
     alias.setVisible(v);
     setTargetVisible('counter.primary', v);
@@ -166,6 +180,7 @@ export function createCoasterModal(
         stamp.setPosition(r.stamp.x, r.stamp.y);
       }
       next.setPosition(r.next.x, r.next.y);
+      catalog.setPosition(r.catalog.x, r.catalog.y);
       settings.setPosition(r.settings.x, r.settings.y);
       alias.setPosition(r.next.x, r.next.y);
       setTargetBounds('counter.primary', r.next);
@@ -188,6 +203,7 @@ export function createCoasterModal(
       stamp.destroy();
       for (let i = 0; i < FIELDS.length; i++) destroyPixelText(`closing.${FIELDS[i]}`, texts[i]!);
       next.destroy();
+      catalog.destroy();
       settings.destroy();
       detachAlias();
       unregisterTarget('counter.primary');

@@ -7,6 +7,8 @@ import { live } from '@nyan-noodle/sim';
 import type { Rect, ViewportModel } from '../boot/viewport';
 import { layout } from './layout/table';
 import { createCard, CARD_W, CARD_H } from './kit/card';
+import { createPrimaryButton } from './kit/buttons';
+import { catalogLayout } from './catalogLayout';
 import { createPixelText, measurePixelText, setPixelTextPosition, destroyPixelText } from './text';
 import { setTextVisible } from './audit';
 import { registerTarget, setTargetBounds, setTargetVisible, unregisterTarget } from './hit';
@@ -64,7 +66,11 @@ export type MorningTrayHandle = {
   destroy(): void;
 };
 
-export function createMorningTray(scene: Phaser.Scene, bridge: LiveBridge): MorningTrayHandle {
+export function createMorningTray(
+  scene: Phaser.Scene,
+  bridge: LiveBridge,
+  onCatalog: () => void,
+): MorningTrayHandle {
   const save = bridge.getState().save.state;
   let choices = deal(save.seed, save.clock.day);
   let dayAt = save.clock.day;
@@ -109,10 +115,25 @@ export function createMorningTray(scene: Phaser.Scene, bridge: LiveBridge): Morn
     });
     return { zone, id, detach };
   });
+  const catalog = createPrimaryButton(scene, {
+    id: 'morning.catalog',
+    x: 0,
+    y: 0,
+    uiW: 54,
+    uiH: 32,
+    label: 'Shop',
+    zone: 'sheet',
+    group: 'morning',
+    onClick: onCatalog,
+  });
   let visible = false;
   let currentVp = scene.registry.get('v2Viewport') as ViewportModel;
 
   const place = (): void => {
+    const entry = catalogLayout(currentVp, layout(currentVp).hudTop).morningEntry;
+    catalog.setPosition(entry.x, entry.y);
+    if (currentVp.family === 'stacked') setTargetBounds('morning.catalog', entry);
+    catalog.setVisible(visible);
     const slots = morningSlots(currentVp);
     for (let i = 0; i < cards.length; i++) {
       const slot = slots[i];
@@ -162,6 +183,7 @@ export function createMorningTray(scene: Phaser.Scene, bridge: LiveBridge): Morn
       if (changed) place();
     },
     destroy() {
+      catalog.destroy();
       for (const card of cards) card.destroy();
       for (const tag of tags) destroyPixelText(`morning.card.${tags.indexOf(tag)}.tag`, tag);
       for (const z of zones) {

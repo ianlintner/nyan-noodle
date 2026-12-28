@@ -36,17 +36,19 @@ type Widget = { setVisible(v: boolean): void; destroy(): void };
 export function catalogCards(state: SimState, tab: CatalogTab, page: number) {
   const stars = state.economy.reputation;
   if (tab === 'recipes')
-    return RECIPES.slice(0, 3).map((r) => {
-      const level = state.mastery[r.id] ?? 0;
-      const owned = state.unlockedRecipes.includes(r.id);
-      return {
-        title: r.name,
-        body: `L${level} ${'●'.repeat(level)}${'○'.repeat(MASTERY_MAX - level)}`,
-        price: owned ? (level >= MASTERY_MAX ? 'MAX' : `${masteryCost(level)}c`) : '60c',
-        action: { kind: owned ? 'train-mastery' : 'unlock-recipe', recipe: r.id } as ShopAction,
-        enabled: owned ? level < MASTERY_MAX : stars >= 1,
-      };
-    });
+    return Object.values(RECIPES)
+      .slice(0, 3)
+      .map((r) => {
+        const level = state.mastery[r.id] ?? 0;
+        const owned = state.unlockedRecipes.includes(r.id);
+        return {
+          title: r.name,
+          body: `L${level} ${'●'.repeat(level)}${'○'.repeat(MASTERY_MAX - level)}`,
+          price: owned ? (level >= MASTERY_MAX ? 'MAX' : `${masteryCost(level)}c`) : '60c',
+          action: { kind: owned ? 'train-mastery' : 'unlock-recipe', recipe: r.id } as ShopAction,
+          enabled: owned ? level < MASTERY_MAX : stars >= 1,
+        };
+      });
   if (tab === 'kitchen')
     return EQUIPMENT.slice(0, 3).map((e) => {
       const level = state.equipment[e.id] ?? 0;
@@ -104,7 +106,7 @@ const button = (
   r: Rect,
   id: string,
   label: string,
-  skin: typeof SLICE_SKINS.btn_hero,
+  skin: (typeof SLICE_SKINS)[keyof typeof SLICE_SKINS],
   onClick: () => void,
   group: string,
 ): BaseButtonHandle => {
