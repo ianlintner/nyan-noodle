@@ -40,7 +40,6 @@ const SEAT_PITCH_TEXELS = 64;
  */
 export function crowdZoom(boxUi: number, effDpr: number, uiZoom: number, base: number): number {
   const step = boxUi * uiZoom + Math.ceil(TAP_GAP_CSS * effDpr);
-  void uiZoom;
   return Math.max(base, Math.ceil(step / SEAT_PITCH_TEXELS));
 }
 

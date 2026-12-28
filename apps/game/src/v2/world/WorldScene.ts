@@ -6,7 +6,7 @@ import { preloadV2Atlases } from '../boot/atlasFrame';
 import { preloadV2Assets } from '../boot/preload';
 import { ROOM_SIZES, roomZoom, type RoomId, type ViewportModel } from '../boot/viewport';
 import { applyWorldCamera, crowdTarget, crowdZoom, type FollowTarget } from './camera';
-import { CAT_MIDDLE, CAT_TOP, type RoomAnchors } from './roomAnchors';
+import { CAT_MIDDLE, CAT_TOP, type Point, type RoomAnchors } from './roomAnchors';
 import { createRoomStage, type RoomStageHandle } from './roomStage';
 import type { LiveBridge, BridgeNotice } from '../meta/liveBridge';
 import { createCatPool, type CatPoolHandle } from './actors/CatPool';
@@ -241,13 +241,18 @@ export class WorldScene extends Phaser.Scene {
     const zoom = crowd ? crowdZoom(catTarget(this.vp), this.vp.effDpr, this.vp.uiZoom, base) : base;
     const focus = day?.counter.focusCatId ?? null;
     const feet = focus === null ? null : this.cats?.feetOf(focus);
+    // The camera centres the middle of a cat, not its feet (see `cameraScroll`).
+    const middle = (p: Point): FollowTarget => ({ x: p.x, y: p.y - CAT_MIDDLE });
     const group = crowd
       ? crowdTarget(
           stage,
           { w, h },
           zoom,
-          waiting.map((c) => this.cats?.feetOf(c.id)).filter((p): p is FollowTarget => !!p),
-          feet ?? null,
+          waiting
+            .map((c) => this.cats?.feetOf(c.id))
+            .filter((p): p is Point => !!p)
+            .map(middle),
+          feet ? middle(feet) : null,
         )
       : null;
     const fits = w * zoom <= stage.w && h * zoom <= stage.h;
@@ -261,8 +266,7 @@ export class WorldScene extends Phaser.Scene {
       else if (hadZoom) this.updateCamera();
       return;
     }
-    const goal =
-      group ?? (feet ? { x: feet.x, y: feet.y - CAT_MIDDLE } : this.getRoomAnchors().stoveCentre());
+    const goal = group ?? (feet ? middle(feet) : this.getRoomAnchors().stoveCentre());
     const override = zoom > base ? zoom : undefined;
     if (this.crowdZoomLevel !== override) {
       this.crowdZoomLevel = override;
