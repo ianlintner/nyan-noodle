@@ -4,6 +4,8 @@ import type { Rect, ViewportModel } from '../boot/viewport';
 import type { LiveBridge } from '../meta/liveBridge';
 import { CAT_MIDDLE, CAT_TOP, type RoomAnchors } from '../world/roomAnchors';
 import { arrange, type Box, type Pair, type Spot, type Way } from './arrange';
+import { cameraScroll, coverZoom, crowdZoom, crowdZoomFit } from '../world/camera';
+import type { RoomBounds } from '../world/camera';
 import {
   BUBBLE_H,
   BUBBLE_TAIL_H,
@@ -227,4 +229,34 @@ export function planWorldTargets(opts: {
       };
     }),
   };
+}
+
+/**
+ * The zoom for a crowd of four or more waiting cats on a phone. The planner is the judge:
+ * arranging boxes is the only way to know whether a zoom keeps a tap box for every cat
+ * (a box may sit a little off its cat, so a zoom below the plain pitch arithmetic can
+ * still hold the whole row). The candidates, ascending, are the fit zoom, the pitch zoom
+ * and the cover zoom, plus one step past the cover zoom so a row that no zoom can show at
+ * once (a 320 px phone) lets the camera pan to the focused cat.
+ */
+export function crowdPlanZoom(opts: {
+  readonly state: LiveState;
+  readonly vp: ViewportModel;
+  readonly anchors: RoomAnchors;
+  readonly room: RoomBounds;
+  readonly base: number;
+  readonly focusedCatId?: number;
+  readonly seats: readonly number[];
+}): number {
+  const { state, vp, anchors, room, base, focusedCatId } = opts;
+  const wanted = crowdZoom(catTarget(vp), vp.effDpr, vp.uiZoom, base);
+  const cover = Math.max(base, coverZoom(vp.stage, room));
+  const candidates = [...new Set([base, wanted, cover, Math.max(wanted, cover + 1)])].sort(
+    (a, b) => a - b,
+  );
+  return crowdZoomFit(candidates, (zoom) => {
+    const cam = cameraScroll(vp.stage, room, vp.effDpr, undefined, false, zoom);
+    const zones = planWorldTargets({ state, cam, vp, anchors, focusedCatId }).zones;
+    return opts.seats.every((seat) => zones.some((z) => z.seat === seat));
+  });
 }

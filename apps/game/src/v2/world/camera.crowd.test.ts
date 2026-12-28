@@ -1,39 +1,34 @@
 import { describe, expect, it, vi } from 'vitest';
 import type Phaser from 'phaser';
 import { NO_INSETS, ROOM_SIZES, computeViewport } from '../boot/viewport';
-import { applyWorldCamera, cameraZoom, coverZoom, crowdZoom, fitCrowd } from './camera';
+import { applyWorldCamera, cameraZoom, crowdZoom, fitCrowd } from './camera';
 
 const PHONE = computeViewport(390, 844, 3, NO_INSETS);
-const HALL = ROOM_SIZES['grand-hall'];
 
 describe('crowd camera for four waiting cats on a phone', () => {
   it('widens the zoom only when the four tap boxes collide at the fit zoom', () => {
     const room = ROOM_SIZES['grand-hall'];
     const fit = cameraZoom(PHONE.stage, room, PHONE.effDpr);
     // Four 30 UI px boxes plus 8 CSS px gaps need 30 * 5 + 24 = 174 device px between boxes.
-    expect(crowdZoom(30, PHONE.effDpr, PHONE.uiZoom, fit, PHONE.stage, room)).toBe(3);
+    expect(crowdZoom(30, PHONE.effDpr, PHONE.uiZoom, fit)).toBe(3);
     // A room with room for four keeps the fit zoom.
-    expect(crowdZoom(30, PHONE.effDpr, PHONE.uiZoom, 9, PHONE.stage, room)).toBe(9);
+    expect(crowdZoom(30, PHONE.effDpr, PHONE.uiZoom, 9)).toBe(9);
     // The widened zoom really puts the four boxes far enough apart.
     expect(64 * 3).toBeGreaterThanOrEqual(30 * PHONE.uiZoom + 8 * PHONE.effDpr);
   });
 
-  it('never widens past the cover zoom where four cats already fit', () => {
-    // 375x667@2 low quality: boxes 30 UI px at 2x, gaps 8 CSS px -> 60 + 8 = 68 device px
-    // apart. Zoom 2 would separate them, but at zoom 1 the stage already spans four
-    // 64-texel stools (256 texels) and the planner places all four boxes there.
+  it('gives the pitch zoom, the zoom at which neighbouring boxes are far enough apart', () => {
+    // 375x667@2 low quality: boxes 30 UI px at 2x, gaps 8 CSS px -> 60 + 8 = 68 device px.
+    // Neighbouring stools are 64 texels apart, so the pitch zoom is 2.
     const phone = computeViewport(375, 667, 2, NO_INSETS, { quality: 'low' });
     expect([phone.stage.w, phone.stage.h, phone.uiZoom]).toEqual([375, 328, 2]);
-    expect(coverZoom(phone.stage, ROOM_SIZES.stall)).toBe(2);
-    // Cover zoom for the stall: 375/288 = 1.30 -> 2; so zoom 2 is still allowed...
-    expect(crowdZoom(30, phone.effDpr, phone.uiZoom, 1, phone.stage, ROOM_SIZES.stall)).toBe(2);
-    // ...and a room that already spans its whole width at zoom 1 keeps zoom 1.
-    expect(coverZoom(phone.stage, ROOM_SIZES['small-shop'])).toBe(1);
-    expect(
-      crowdZoom(30, phone.effDpr, phone.uiZoom, 1, phone.stage, ROOM_SIZES['small-shop']),
-    ).toBe(1);
-    // A wide desktop stage shows the whole room at fit zoom: no widening at all.
-    expect(crowdZoom(30, 1, 1, 1, PHONE.stage, HALL)).toBeLessThanOrEqual(3);
+    expect(crowdZoom(30, phone.effDpr, phone.uiZoom, 1)).toBe(2);
+    // A phone whose boxes already fit at the fit zoom keeps it.
+    expect(crowdZoom(30, PHONE.effDpr, PHONE.uiZoom, 9)).toBe(9);
+    // Whether a zoom is actually used is the planner's call: `crowdPlanZoom` in
+    // worldTargets tries the fit zoom first, and the planner holds all four boxes there on
+    // the low-quality phone even though the pitch zoom is 2 (see worldTargets.crowd.test).
+    expect(crowdZoom(30, 1, 1, 1)).toBe(1);
   });
 
   it('frames the focused cat even when a longer run of waiting cats sits elsewhere', () => {
@@ -65,6 +60,25 @@ describe('crowd camera for four waiting cats on a phone', () => {
     // No waiting cats: the focused cat alone is framed; nothing at all is null.
     expect(fitCrowd(tight, room, 3, [], { x: 300, y: 200 })).toEqual({ x: 300, y: 200 });
     expect(fitCrowd(tight, room, 3, [], null)).toBeNull();
+  });
+
+  it('keeps the focused cat in the picture when it sits on another row than the longest run', () => {
+    // The picture holds 128 x 200 texels. The longest run on the x-axis is row y=100
+    // (cats at x=48, 112, 176, 240). The focused cat is at x=150 but on the lower row
+    // y=380: axis-local reasoning would centre on y=100 and lose it vertically.
+    const picture = { x: 0, y: 0, w: 384, h: 600 };
+    const room = { w: 576, h: 448 };
+    const waiting = [
+      { x: 48, y: 100 },
+      { x: 112, y: 100 },
+      { x: 176, y: 100 },
+      { x: 240, y: 100 },
+      { x: 150, y: 380 },
+    ];
+    const focus = { x: 150, y: 380 };
+    const centre = fitCrowd(picture, room, 3, waiting, focus)!;
+    expect(Math.abs(focus.x - centre.x)).toBeLessThanOrEqual(384 / 3 / 2 + 0.001);
+    expect(Math.abs(focus.y - centre.y)).toBeLessThanOrEqual(600 / 3 / 2 + 0.001);
   });
 
   it('applies the widened zoom to the camera when given one', () => {

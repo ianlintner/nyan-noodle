@@ -5,7 +5,13 @@ import type { V2Flags } from '../boot/flag';
 import { preloadV2Atlases } from '../boot/atlasFrame';
 import { preloadV2Assets } from '../boot/preload';
 import { ROOM_SIZES, roomZoom, type RoomId, type ViewportModel } from '../boot/viewport';
-import { applyWorldCamera, coverZoom, crowdZoom, fitCrowd, type FollowTarget } from './camera';
+import {
+  applyWorldCamera,
+  crowdNeedsPan,
+  fitCrowd,
+  framesCrowd,
+  type FollowTarget,
+} from './camera';
 import { CAT_MIDDLE, CAT_TOP, type Point, type RoomAnchors } from './roomAnchors';
 import { createRoomStage, type RoomStageHandle } from './roomStage';
 import type { LiveBridge, BridgeNotice } from '../meta/liveBridge';
@@ -14,7 +20,7 @@ import { yDepth } from './depth';
 import { WorldLighting, type ShadowHandle, type TimeOfDayPhase } from './lighting';
 import { isReducedMotion } from '../ui/kit/motion';
 import { triggerTierParticles } from './tierCelebration';
-import { catTarget } from '../ui/worldTargets';
+import { crowdPlanZoom } from '../ui/worldTargets';
 
 type LiveDay = NonNullable<ReturnType<LiveBridge['getState']>['day']>;
 
@@ -235,17 +241,34 @@ export class WorldScene extends Phaser.Scene {
     const { w, h } = ROOM_SIZES[this.room];
     const base = roomZoom(this.vp, this.room);
     // Four waiting cats on a phone need a wider view, or not all of them fit a row of
-    // 44 px tap boxes: widen the zoom (never past the cover zoom) and frame the group.
+    // 44 px tap boxes: `crowdPlanZoom` picks the zoom the planner can hold every waiting
+    // cat at, and the camera then frames the group (or, where the whole row cannot fit
+    // the stage at any zoom, pans to the cat being served).
     const waiting = day?.cats.filter((c) => c.state === 'waiting') ?? [];
     const crowd = this.vp.size === 'phone' && waiting.length >= 4 && !!this.cats;
     const zoom = crowd
-      ? crowdZoom(catTarget(this.vp), this.vp.effDpr, this.vp.uiZoom, base, stage, { w, h })
+      ? crowdPlanZoom({
+          state: this.bridge!.getState(),
+          vp: this.vp,
+          anchors: this.getRoomAnchors(),
+          room: { w, h },
+          base,
+          focusedCatId: day?.counter.focusCatId ?? undefined,
+          seats: waiting.map((c) => c.seat!).filter((s) => s >= 0),
+        })
       : base;
     const focus = day?.counter.focusCatId ?? null;
     const feet = focus === null ? null : this.cats?.feetOf(focus);
     // The camera centres the middle of a cat, not its feet (see `cameraScroll`).
     const middle = (p: Point): FollowTarget => ({ x: p.x, y: p.y - CAT_MIDDLE });
     const fits = w * zoom <= stage.w && h * zoom <= stage.h;
+    // A 320 px stage is narrower than one row of four box stools: the zoom goes past the
+    // cover zoom and the picture scrolls to the cat being served, one screen of three
+    // boxes at a time. The picture cannot hold the whole group then, so it frames the
+    // focused cat (the first waiting cat when none is in focus) instead.
+    const pans = crowd && crowdNeedsPan(stage, zoom, { w, h });
+    const anchor = feet ?? (pans ? this.cats?.feetOf(waiting[0]?.id ?? -1) : null);
+    const focusPoint = anchor ? middle(anchor) : null;
     const group = crowd
       ? fitCrowd(
           stage,
@@ -257,10 +280,12 @@ export class WorldScene extends Phaser.Scene {
             .map((c) => this.cats?.feetOf(c.id))
             .filter((p): p is Point => !!p)
             .map(middle),
-          feet ? middle(feet) : null,
+          focusPoint,
         )
       : null;
-    const framed = group !== null || (zoom > base && zoom >= coverZoom(stage, { w, h }));
+    // On a fit room the follow target does nothing: only a widened zoom or a panning
+    // row is worth leaving the fit framing for.
+    const framed = group !== null || framesCrowd(zoom, base, stage, { w, h }) || pans;
     if (!day || (fits && !framed)) {
       // Clear the zoom override before republishing the camera: updateCamera reads
       // crowdZoomLevel, so clearing it afterwards would leave the old zoom on screen
