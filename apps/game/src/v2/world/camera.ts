@@ -27,84 +27,6 @@ export function cameraZoom(stage: Rect, room: RoomBounds, effDpr: number): numbe
 }
 
 /**
- * Which four waiting stools the crowd camera frames. When the player has
- * focused one of them, the window must include that stool — otherwise the
- * focused cat can end up outside the view even though four others are shown.
- */
-export function crowdSeatWindow(seats: readonly number[], focusSeat: number | null): number[] {
-  const sorted = [...seats].sort((a, b) => a - b);
-  if (sorted.length <= 4) return sorted;
-  if (focusSeat === null) return sorted.slice(0, 4);
-  const index = sorted.indexOf(focusSeat);
-  if (index < 0) return sorted.slice(0, 4);
-  const start = Math.min(Math.max(0, index - 1), sorted.length - 4);
-  return sorted.slice(start, start + 4);
-}
-
-/**
- * Four stools are 64 texels apart. Each cat needs a 44 CSS px tap target with
- * 8 CSS px clear of the next one; at fit zoom on a phone the boxes collide.
- * Widen the view by whole zoom steps until a whole row of four fits.
- */
-export function crowdZoom(
-  base: number,
-  effDpr: number,
-  waiting: number,
-  seatGapTexels = 64,
-): number {
-  if (waiting < 4) return base;
-  const targetDev = 44 * effDpr;
-  const needed = Math.ceil((targetDev + 8 * effDpr) / seatGapTexels);
-  return Math.max(base, needed);
-}
-
-/**
- * Follow point for a crowd: keep every framed cat inside the clipped stage,
- * with priority for the focused cat when a row break makes that impossible.
- * Works in the camera's texel space, so it composes with `cameraScroll`.
- */
-export function crowdFocusTarget(
-  stage: Rect,
-  room: RoomBounds,
-  zoom: number,
-  points: readonly FollowTarget[],
-  focus?: FollowTarget | null,
-  effDpr = 1,
-): FollowTarget {
-  const viewW = stage.w / zoom;
-  const viewH = stage.h / zoom;
-  const margin = (22 * effDpr + 2 * effDpr) / zoom;
-  const clamp = (value: number, span: number, view: number): number =>
-    Math.min(Math.max(0, Math.floor(Math.max(0, span - view) * zoom) / zoom), value);
-  const axis = (which: 'x' | 'y'): number => {
-    const values = points.length ? points : focus ? [focus] : [];
-    if (!values.length) return (which === 'x' ? room.w : room.h) / 2;
-    const view = which === 'x' ? viewW : viewH;
-    const interval = (p: FollowTarget): [number, number] => [
-      p[which] - view + margin,
-      p[which] - margin,
-    ];
-    const [lo, hi] = values
-      .map(interval)
-      .reduce<[number, number]>(
-        (a, b) => [Math.max(a[0], b[0]), Math.min(a[1], b[1])],
-        [-Infinity, Infinity],
-      );
-    const chosen =
-      lo <= hi
-        ? (lo + hi) / 2
-        : focus
-          ? (() => {
-              const [flo, fhi] = interval(focus);
-              return (flo + fhi) / 2;
-            })()
-          : values[0]![which];
-    return clamp(chosen, which === 'x' ? room.w : room.h, view);
-  };
-  return { x: axis('x') + viewW / 2, y: axis('y') + viewH / 2 };
-}
-
-/**
  * Scroll in texels. At fit zoom the room is centred in the stage; at larger
  * zoom the follow target is centred and clamped to the room. Scroll is snapped
  * so scroll * zoom is an exact integer (device-pixel aligned rendering).
@@ -118,9 +40,8 @@ export function cameraScroll(
   effDpr: number,
   followTarget?: FollowTarget,
   anchorBottom = false,
-  zoomOverride?: number,
 ): WorldCamera {
-  const Z = zoomOverride ?? cameraZoom(stage, room, effDpr);
+  const Z = cameraZoom(stage, room, effDpr);
   const fit = Math.min(Math.floor(stage.w / room.w), Math.floor(stage.h / room.h));
   const snap = (value: number): number => Math.round(value * Z) / Z;
   const maxScroll = (span: number, view: number): number =>
@@ -155,9 +76,8 @@ export function applyWorldCamera(
   effDpr: number,
   followTarget?: FollowTarget,
   anchorBottom = false,
-  zoomOverride?: number,
 ): WorldCamera {
-  const model = cameraScroll(stage, room, effDpr, followTarget, anchorBottom, zoomOverride);
+  const model = cameraScroll(stage, room, effDpr, followTarget, anchorBottom);
   cam
     .setViewport(stage.x, stage.y, stage.w, stage.h)
     .setOrigin(0, 0)

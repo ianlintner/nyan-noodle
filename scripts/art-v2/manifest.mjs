@@ -1,6 +1,6 @@
 // Shared frame table for the v2 atlas pipeline. The single source of truth for
 // frame keys, sizes, pivots and page membership; the rig/pieces own the pixels.
-import { buildA2Frames, buildA2Frames3 } from './manifestA2.mjs';
+import { buildA2Frames, buildA2Frames3, buildA2Frames4 } from './manifestA2.mjs';
 const cat = { page: 'cats-0', outlined: true, extruded: false, trimmed: true };
 const catOverlay = { page: 'cats-0', outlined: false, extruded: false, trimmed: false };
 const catAccessory = { page: 'cats-0', outlined: true, extruded: false, trimmed: true };
@@ -225,6 +225,7 @@ for (let i = 0; i < 2; i++)
 // NN-A2.1 appended rows: 40 tier architecture tiles and 12 remodel colourway frames.
 frames.push(...buildA2Frames(ANIMATIONS));
 frames.push(...buildA2Frames3());
+frames.push(...buildA2Frames4());
 
 /** @type {{ key: string, category: string, w: number, h: number, pivot: {x:number,y:number}|null }[]} */
 export const FRAMES = frames;

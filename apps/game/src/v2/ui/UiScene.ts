@@ -343,18 +343,12 @@ export class UiScene extends Phaser.Scene {
       zone.setActive(!!cat).setVisible(!!cat);
       setTargetVisible(id, !!cat);
       if (!target || !cat) {
-        this.bubbles[seat]!.sync(null, 'SHO', false);
+        this.bubbles[seat]!.sync(null, 'SHO');
         continue;
       }
       zone.setPosition(target.rect.x, target.rect.y);
       setTargetBounds(id, target.rect);
-      // One projection only: the plan is already in UI px, as OrderBubble expects.
-      this.bubbles[seat]!.sync(
-        target.bubbleFrom,
-        orderText(cat, live.YAWN_WAIT_TICKS),
-        true,
-        target.pointerAt.x,
-      );
+      this.bubbles[seat]!.sync(target, orderText(cat, live.YAWN_WAIT_TICKS));
     }
   }
 }

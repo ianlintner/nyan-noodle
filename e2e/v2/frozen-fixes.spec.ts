@@ -274,31 +274,29 @@ test.describe('NN-FIX frozen numbers, labels and stage', () => {
       );
       const labels = await page.evaluate(() => {
         const snap = (window as unknown as Hooks).__nyanUi!.snapshot();
-        const vp = (window as unknown as Hooks).__nyanV2!.viewport!();
-        // Insets are authored in UI px (4 around the label). One UI px is
-        // effDpr/uiZoom CSS px, so the same clear margin is smaller in CSS on a
-        // dense phone; compare in the space the bubble was drawn in.
-        const scale = vp.effDpr / vp.uiZoom;
-        return {
-          scale,
-          labels: snap.texts
-            .filter((t) => t.id.startsWith('order.bubble.'))
-            .map((t) => ({ id: t.id, text: t.text, rect: t.cssRect, parent: t.parentRect })),
-        };
+        return snap.texts
+          .filter((t) => t.id.startsWith('order.bubble.'))
+          .map((t) => ({
+            id: t.id,
+            text: t.text,
+            rect: { ...t.cssRect, h: t.capHeightCss },
+            parent: t.parentRect,
+          }));
       });
-      expect(labels.labels.length).toBeGreaterThan(0);
-      for (const l of labels.labels) {
-        const margin = 4 * labels.scale - 0.1;
-        expect(l.rect.x - l.parent.x, `${l.id} left inset`).toBeGreaterThanOrEqual(margin);
+      expect(labels.length).toBeGreaterThan(0);
+      for (const l of labels) {
+        // The label sits inside its bubble with 5 UI px on every side. The codes have only
+        // capitals and dots, so the room for tails below the line does not count.
+        expect(l.rect.x - l.parent.x, `${l.id} left inset`).toBeGreaterThanOrEqual(4);
         expect(
           l.parent.x + l.parent.w - (l.rect.x + l.rect.w),
           `${l.id} right inset`,
-        ).toBeGreaterThanOrEqual(margin);
-        expect(l.rect.y - l.parent.y, `${l.id} top inset`).toBeGreaterThanOrEqual(margin);
+        ).toBeGreaterThanOrEqual(4);
+        expect(l.rect.y - l.parent.y, `${l.id} top inset`).toBeGreaterThanOrEqual(4);
         expect(
           l.parent.y + l.parent.h - (l.rect.y + l.rect.h),
           `${l.id} bottom inset`,
-        ).toBeGreaterThanOrEqual(margin);
+        ).toBeGreaterThanOrEqual(4);
       }
     } finally {
       await context.close();

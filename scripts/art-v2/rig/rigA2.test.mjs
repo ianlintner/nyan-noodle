@@ -132,11 +132,11 @@ describe('NN-A2.3 breed roster and animation matrix', () => {
   });
 
   it('appends A2.3 frames strictly after the frozen 308-frame base', () => {
-    expect(FRAMES).toHaveLength(753);
+    expect(FRAMES).toHaveLength(843);
     expect(FRAMES.slice(308).filter((f) => f.category === 'cat')).toHaveLength(432);
     expect(FRAMES.slice(308).filter((f) => f.key.startsWith('expr/'))).toHaveLength(2);
     expect(FRAMES.slice(308).filter((f) => f.category === 'catAccessory')).toHaveLength(11);
-    for (const def of FRAMES.slice(308)) {
+    for (const def of FRAMES.slice(308, 308 + 445)) {
       const page = CATEGORIES[def.category].page;
       expect(frames.has(def.key) && ['cats-0'].includes(page), def.key).toBe(true);
     }

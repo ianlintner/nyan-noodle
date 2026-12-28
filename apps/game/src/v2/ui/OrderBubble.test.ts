@@ -1,17 +1,16 @@
-/** Order bubble placement: the 27x19 bubble stays inside the stage and its
- *  label never touches the bubble edge or the 30 px cat zone beneath it. */
+/** Order bubble placement: the bubble stays inside the stage, its label inside the bubble,
+ *  and its pointer over what it belongs to. */
 import { describe, expect, it } from 'vitest';
 import { computeViewport, NO_INSETS } from '../boot/viewport';
 import {
+  BUBBLE_GAP,
   BUBBLE_H,
   BUBBLE_TAIL_H,
   BUBBLE_W,
-  BUBBLE_ZONE_GAP,
-  TAIL_INSET,
   bubbleAt,
   bubbleLabelAt,
   bubbleLabelFits,
-  tailAnchorX,
+  tailAt,
 } from './kit/bubble';
 
 const SIZES: Array<[string, number, number, number]> = [
@@ -34,9 +33,6 @@ const stageUi = (w: number, h: number, dpr: number) => {
   };
 };
 
-// The body bottom sits BUBBLE_ZONE_GAP + BUBBLE_TAIL_H above the tip.
-const LIFT = BUBBLE_H + BUBBLE_ZONE_GAP + BUBBLE_TAIL_H;
-
 describe('order bubble placement', () => {
   it('keeps the label inside the bubble with a clear margin', () => {
     const label = bubbleLabelAt(0, 0);
@@ -47,62 +43,32 @@ describe('order bubble placement', () => {
     expect(bubbleLabelFits(0, 0)).toBe(true);
   });
 
-  it.each(SIZES)(
-    '%s keeps the bubble inside the stage and clear of the zone',
-    (label, w, h, dpr) => {
-      const stage = stageUi(w, h, dpr);
-      // Zone centres swept across the stage, including both edges.
-      for (const fx of [0, 0.25, 0.5, 0.75, 1]) {
-        for (const fy of [0, 0.25, 0.5, 0.75, 1]) {
-          const anchor = { x: stage.x + stage.w * fx, y: stage.y + stage.h * fy };
-          const at = bubbleAt(anchor, stage);
-          expect(at.x).toBeGreaterThanOrEqual(stage.x);
-          expect(at.x + BUBBLE_W).toBeLessThanOrEqual(stage.x + stage.w);
-          expect(at.y).toBeGreaterThanOrEqual(stage.y);
-          expect(at.y + BUBBLE_H).toBeLessThanOrEqual(stage.y + stage.h + 0.001);
-          expect(bubbleLabelFits(at.x, at.y), `${label} label fits`).toBe(true);
-          // Only bubbles placed in the normal (unclamped) lift are guaranteed
-          // to clear the target centre; clamped ones stay inside the frame.
-          if (at.y === anchor.y - LIFT)
-            expect(at.y + BUBBLE_H).toBeLessThanOrEqual(anchor.y - BUBBLE_ZONE_GAP - BUBBLE_TAIL_H);
-        }
+  it.each(SIZES)('%s keeps the bubble inside the stage and off its cat', (label, w, h, dpr) => {
+    const stage = stageUi(w, h, dpr);
+    for (const fx of [0, 0.25, 0.5, 0.75, 1])
+      for (const fy of [0, 0.25, 0.5, 0.75, 1]) {
+        const tip = { x: stage.x + stage.w * fx, y: stage.y + stage.h * fy };
+        const at = bubbleAt(tip, stage);
+        expect(at.x).toBeGreaterThanOrEqual(stage.x);
+        expect(at.x + BUBBLE_W).toBeLessThanOrEqual(stage.x + stage.w);
+        expect(at.y).toBeGreaterThanOrEqual(stage.y);
+        expect(at.y + BUBBLE_H).toBeLessThanOrEqual(stage.y + stage.h);
+        expect(bubbleLabelFits(at.x, at.y), `${label} label fits`).toBe(true);
+        // The label sits on whole UI px. A bubble between two of them would drift around it.
+        expect([at.x % 1, at.y % 1]).toEqual([0, 0]);
+        const above = at.y + BUBBLE_H + BUBBLE_TAIL_H + BUBBLE_GAP;
+        if (fy > 0.25) expect(above).toBeLessThanOrEqual(tip.y + 0.5);
       }
-    },
-  );
-
-  it('does not overlap a neighbouring bubble in a row of four zones', () => {
-    const stage = stageUi(360, 640, 3);
-    const gapUi = 16;
-    const step = 30 + gapUi;
-    const centres = [0, 1, 2, 3].map((i) => ({
-      x: stage.x + 20 + i * step + 15,
-      y: stage.y + 120,
-    }));
-    const bubbles = centres.map((c) => bubbleAt(c, stage));
-    for (let i = 1; i < bubbles.length; i++) {
-      expect(bubbles[i]!.x).toBeGreaterThanOrEqual(bubbles[i - 1]!.x + BUBBLE_W);
-    }
   });
 
-  it('keeps the pointer aimed at its own cat when a bubble is clamped to an edge', () => {
-    const stage = stageUi(390, 844, 3);
-    const anchor = { x: stage.x + 10, y: stage.y + 60 };
-    const at = bubbleAt(anchor, stage);
-    expect(at.x).toBe(stage.x);
-    const tipOffset = tailAnchorX(at.x, anchor.x);
-    expect(tipOffset).toBeCloseTo(anchor.x - at.x, 0);
-    expect(tipOffset).toBeGreaterThanOrEqual(TAIL_INSET);
-    expect(tipOffset).toBeLessThanOrEqual(BUBBLE_W - 1 - TAIL_INSET);
+  it('points at its cat as far as the corners of the bubble allow', () => {
+    expect(tailAt(113.5, 100)).toBe(13); // straight down from the middle
+    expect(tailAt(106, 100)).toBe(6);
+    expect([tailAt(90, 100), tailAt(140, 100)]).toEqual([4, BUBBLE_W - 5]);
   });
 
-  it('gives four crowded cats four distinct pointer tips', () => {
-    const stage = stageUi(390, 844, 3);
-    const anchors = [30, 70, 110, 150].map((x) => ({ x: stage.x + x, y: stage.y + 60 }));
-    const tips = anchors.map((a) => {
-      const at = bubbleAt(a, stage);
-      return at.x + tailAnchorX(at.x, a.x);
-    });
-    expect(new Set(tips).size).toBe(4);
-    tips.forEach((tip, i) => expect(tip).toBe(anchors[i]!.x));
+  it('is narrower than the tap box of a cat, so boxes that fit have bubbles that fit', () => {
+    expect(BUBBLE_W).toBeLessThan(30);
+    expect(BUBBLE_H + BUBBLE_TAIL_H).toBeLessThan(30);
   });
 });
