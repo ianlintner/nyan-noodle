@@ -290,6 +290,18 @@ describe('particles', () => {
     expect(l.getActiveParticleCount()).toBe(12);
     expect(l.burstHearts(0, 0, 2)).toBe(0);
   });
+
+  it('ignores invalid weather modes and stays inert after destroy', () => {
+    const { l, emitters } = make();
+    l.setWeather('rain');
+    expect(emitters.length).toBeGreaterThan(3); // lazy weather emitters created
+    l.setWeather('bogus' as never);
+    expect(l.currentWeather).toBe('rain');
+    const afterInvalid = emitters.length;
+    l.destroy();
+    l.setWeather('snow');
+    expect(emitters).toHaveLength(afterInvalid); // disposed setter allocates nothing
+  });
 });
 
 describe('viewport changes and teardown', () => {

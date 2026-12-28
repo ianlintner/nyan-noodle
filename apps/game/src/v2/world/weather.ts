@@ -85,6 +85,7 @@ export class WeatherFx {
   private accumulator = 0;
   private rippleAccumulator = 0;
   private tick = 0;
+  private disposed = false;
 
   constructor(
     scene: Phaser.Scene,
@@ -103,7 +104,12 @@ export class WeatherFx {
   }
 
   setMode(mode: WeatherMode): void {
-    if (mode === this.mode) return;
+    if (
+      this.disposed ||
+      !['clear', 'rain', 'petals', 'leaves', 'snow', 'fireflies'].includes(mode) ||
+      mode === this.mode
+    )
+      return;
     this.teardown();
     this.mode = mode;
     this.accumulator = 0;
@@ -166,6 +172,7 @@ export class WeatherFx {
   }
 
   destroy(): void {
+    this.disposed = true;
     this.teardown();
     this.mode = 'clear';
   }
