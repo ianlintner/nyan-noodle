@@ -7,7 +7,7 @@ import { live } from '@nyan-noodle/sim';
 import type { Rect, ViewportModel } from '../boot/viewport';
 import { layout } from './layout/table';
 import { createCard, CARD_W, CARD_H } from './kit/card';
-import { createPixelText, setPixelTextPosition, destroyPixelText } from './text';
+import { createPixelText, measurePixelText, setPixelTextPosition, destroyPixelText } from './text';
 import { setTextVisible } from './audit';
 import { registerTarget, setTargetBounds, setTargetVisible, unregisterTarget } from './hit';
 import { attachTap } from './gesture';
@@ -46,11 +46,17 @@ export function morningSlots(vp: ViewportModel): readonly MorningSlot[] {
   ].filter((slot) => slot.y + slot.h <= bottomY + 0.001);
 }
 
-const LABELS: Readonly<Record<string, { title: string; body: string }>> = {
+export const LABELS: Readonly<Record<string, { title: string; body: string }>> = {
   'extra-chashu': { title: 'Chashu', body: 'Extra pork' },
   'cozy-broth': { title: 'Cozy broth', body: 'Warm bowls' },
   'regulars-night': { title: 'Regulars', body: 'Familiar faces' },
 };
+
+/** Largest title cap (UI px) whose widest label still fits inside a card. */
+export const MORNING_TITLE_CAP = Math.floor(
+  ((CARD_W - 16) * 7) /
+    Math.max(...Object.values(LABELS).map((l) => measurePixelText(l.title, 7).w)),
+);
 
 export type MorningTrayHandle = {
   setVisible(v: boolean): void;
@@ -69,6 +75,7 @@ export function createMorningTray(scene: Phaser.Scene, bridge: LiveBridge): Morn
       y: 0,
       title: LABELS[choices[i]!]!.title,
       body: LABELS[choices[i]!]!.body,
+      titleCapHeight: MORNING_TITLE_CAP,
     }),
   );
   // Small overlay labels are re-stamped on re-deal; createCard's own texts stay
@@ -148,6 +155,9 @@ export function createMorningTray(scene: Phaser.Scene, bridge: LiveBridge): Morn
       if (day !== dayAt) {
         choices = deal(seed, day);
         dayAt = day;
+        cards.forEach((card, i) =>
+          card.setCopy(LABELS[choices[i]!]!.title, LABELS[choices[i]!]!.body),
+        );
       }
       if (changed) place();
     },

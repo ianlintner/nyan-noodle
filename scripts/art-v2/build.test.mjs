@@ -144,10 +144,11 @@ describe('v2 atlas build', () => {
     }
   });
 
+  // Rebuilds every atlas twice; on a loaded CI worker it can exceed 5s.
   it('is deterministic', () => {
     expect([...buildAtlases().keys()]).toEqual([...atlases.keys()]);
     for (const [path, buf] of atlases) expect(sha(buildAtlases().get(path))).toBe(sha(buf));
-  });
+  }, 20_000);
 
   // PNG IDAT compression is zlib-version dependent, so compare the decoded
   // pixels and the PNG header; the JSON side is still compared byte-for-byte.

@@ -4,6 +4,9 @@ import type { Rect, ViewportModel } from '../boot/viewport';
 import type { LiveBridge } from '../meta/liveBridge';
 import { CAT_MIDDLE, CAT_TOP, type RoomAnchors } from '../world/roomAnchors';
 import { arrange, type Box, type Pair, type Spot, type Way } from './arrange';
+import { cameraScroll, type FollowTarget } from '../world/camera';
+import { crowdCameraAt, crowdFrame } from './crowdFrame';
+import type { RoomBounds } from '../world/camera';
 import {
   BUBBLE_H,
   BUBBLE_TAIL_H,
@@ -26,6 +29,18 @@ export type WorldCamera = {
 export const MAX_WORLD_CAT_TARGETS = 4;
 /** Every cat target is one 30x30 UI px square. */
 export const CAT_TARGET = 30;
+/** On a phone a tap target must be at least this many CSS px on each side. */
+export const PHONE_TARGET_CSS = 44;
+
+/**
+ * The side of a cat target in UI px: 30 on desktop, and on a phone the smallest whole
+ * number of UI px that is at least 44 CSS px, so a low-quality phone (fewer device
+ * pixels per UI px) gets a larger box instead of a box under the finger's reach.
+ */
+export function catTarget(vp: Pick<ViewportModel, 'size' | 'effDpr' | 'uiZoom'>): number {
+  if (vp.size !== 'phone') return CAT_TARGET;
+  return Math.max(CAT_TARGET, Math.ceil((PHONE_TARGET_CSS * vp.effDpr) / vp.uiZoom));
+}
 /** Free space between two targets, in CSS px. */
 const GAP_CSS = 8;
 /**
@@ -108,7 +123,8 @@ export function planWorldTargets(opts: {
   if (!day) return { zones: [] };
   // All distances below are whole device px, and so is every place: the camera moves in them.
   const { stage, uiZoom } = vp;
-  const half = (CAT_TARGET / 2) * uiZoom;
+  const target = catTarget(vp);
+  const half = (target / 2) * uiZoom;
   const step = 2 * half + Math.ceil(GAP_CSS * vp.effDpr);
   // Edges of a hit box count as inside, and a tap can miss the middle of a cat by half a
   // CSS px. This much room keeps that tap on the right side of every edge.
@@ -183,7 +199,14 @@ export function planWorldTargets(opts: {
   let chosen: readonly Seated[] = [];
   let targets: readonly Spot[] = [];
   let bubbles: readonly Spot[] = [];
-  for (const c of order) {
+  // The focused cat is offered first; then waiting cats in `order`, and one that has no
+  // room is passed over for the next (a cat one seat away must not lose its order
+  // because a cat across the room took a slot).
+  const offers = [
+    ...order.filter((c) => rank(c.cat, focusedCatId) === 0),
+    ...order.filter((c) => rank(c.cat, focusedCatId) !== 0),
+  ];
+  for (const c of offers) {
     if (chosen.length >= MAX_WORLD_CAT_TARGETS) break;
     const next = [...chosen, c];
     const boxes = firstOf([edge, 0], (past) => placeTargets(next, past));
@@ -197,14 +220,51 @@ export function planWorldTargets(opts: {
         seat,
         catId: cat.id,
         rect: {
-          x: box.x / uiZoom - CAT_TARGET / 2,
-          y: box.y / uiZoom - CAT_TARGET / 2,
-          w: CAT_TARGET,
-          h: CAT_TARGET,
+          x: box.x / uiZoom - target / 2,
+          y: box.y / uiZoom - target / 2,
+          w: target,
+          h: target,
         },
         bubble: { ...bubble, w: BUBBLE_W, h: BUBBLE_H },
         tail: tailAt(at.x / uiZoom, bubble.x),
       };
     }),
   };
+}
+
+/**
+ * The camera for a crowd of four or more waiting cats on a phone, checked against the
+ * planner: the fit zoom is kept when the planner holds every waiting cat there (a room
+ * that already fits the stage shows the most cats at once; zooming in narrows the
+ * picture), otherwise the first wider zoom (pitch, cover) that holds them all, otherwise
+ * the fit zoom again with the camera panning to the focused cat (a 320 px phone whose
+ * row no zoom can show at once).
+ */
+export function crowdPlanCamera(opts: {
+  readonly state: LiveState;
+  readonly vp: ViewportModel;
+  readonly anchors: RoomAnchors;
+  readonly room: RoomBounds;
+  readonly base: number;
+  readonly focusedCatId?: number;
+  readonly waiting: readonly FollowTarget[];
+  readonly focus: FollowTarget | null;
+  readonly seats: readonly number[];
+}): { readonly zoom: number; readonly follow: FollowTarget | undefined } {
+  const { state, vp, anchors, room, base, focusedCatId } = opts;
+  const held = (zoom: number): boolean => {
+    const at = crowdCameraAt({ ...opts, zoom });
+    const cam = cameraScroll(
+      vp.stage,
+      room,
+      vp.effDpr,
+      at.follow,
+      false,
+      zoom > base ? zoom : undefined,
+    );
+    const zones = planWorldTargets({ state, cam, vp, anchors, focusedCatId }).zones;
+    return opts.seats.every((seat) => zones.some((z) => z.seat === seat));
+  };
+  const { frame } = crowdFrame({ ...opts, holds: held });
+  return { zoom: frame.zoom, follow: frame.follow };
 }

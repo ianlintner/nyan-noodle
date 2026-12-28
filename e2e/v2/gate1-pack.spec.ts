@@ -308,13 +308,12 @@ async function playPack(
     await expectUxLints(page, ref, 'title');
     await shot(page, ref, 'title');
     const save = await exportSave(page);
-    expect(save.manualServe).toBe(false);
-    expect((await state(page)).manualServe).toBe(false);
+    expect([save.manualServe, (await state(page)).manualServe]).toEqual([false, false]);
     await tap(page, 'title.play');
     await waitPhase(page, 'morning');
-    expect((await snap(page)).targets.filter((t) => t.id.startsWith('morning.card.')).length).toBe(
-      3,
-    );
+    const morningTargets = async () =>
+      (await snap(page)).targets.filter((t) => t.id.startsWith('morning.card.')).length;
+    await expect.poll(morningTargets).toBe(3);
     const choice = await shownChoice(page, save);
     await expectUxLints(page, ref, 'morning');
     await shot(page, ref, 'morning');
