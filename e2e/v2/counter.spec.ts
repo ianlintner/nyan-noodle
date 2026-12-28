@@ -240,6 +240,40 @@ test.describe('v2 counter dock', () => {
         return v2.bridgeState!().waitingCats;
       });
       expect(waiting, 'a cat is waiting at the counter').toBeGreaterThan(0);
+      // Focus a waiting cat with a real tap and flush the command through the
+      // sim. CounterDock only ladles when a cat is focused with an empty pot;
+      // a bare waiting cat is not enough, so establish that state explicitly.
+      const catRect = await page.evaluate(() => {
+        const w = window as unknown as Hooks;
+        for (let i = 0; i < 4; i++) {
+          const t = w
+            .__nyanUi!.snapshot()
+            .targets.find(
+              (candidate) => candidate.id === `world.cat.${i}` && candidate.visible !== false,
+            );
+          if (t) return { ...t.cssRect, seat: i };
+        }
+        return null;
+      });
+      expect(catRect, 'a waiting cat seat is visible').not.toBeNull();
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [
+          {
+            x: Math.round(catRect!.x + catRect!.w / 2),
+            y: Math.round(catRect!.y + catRect!.h / 2),
+            radiusX: 4,
+            radiusY: 4,
+            force: 1,
+          },
+        ],
+      });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await page.evaluate(() => (window as unknown as Hooks).__nyanV2!.bridgeAdvance!(100));
+      const focusCmds = await page.evaluate(() =>
+        (window as unknown as Hooks).__nyanV2!.bridgeCommands!().map((s) => s.cmd.t),
+      );
+      expect(focusCmds, 'the cat was focused before the pot was pressed').toContain('focus');
       const before = await page.evaluate(() => ({
         ladles: (window as unknown as Hooks).__nyanV2!.bridgeCommands!().filter(
           (s) => s.cmd.t === 'ladle',
@@ -289,6 +323,9 @@ test.describe('v2 counter dock', () => {
         g.__holdNow = false;
         performance.now = g.__origNow!;
       });
+      // Queued commands only enter the log on a sim tick, so force one before
+      // asserting that no ladle was queued.
+      await page.evaluate(() => (window as unknown as Hooks).__nyanV2!.bridgeAdvance!(100));
       const after = await page.evaluate(() => ({
         ladles: (window as unknown as Hooks).__nyanV2!.bridgeCommands!().filter(
           (s) => s.cmd.t === 'ladle',
@@ -301,6 +338,50 @@ test.describe('v2 counter dock', () => {
       expect(after.ladles, 'a sub-220ms hold never ladles').toBe(before.ladles);
       expect(after.feedback, 'a sub-220ms hold shows squash-tint feedback').toBeGreaterThan(
         before.feedback,
+      );
+      // Positive control: with the same focus and clock discipline, a hold over
+      // 220 ms must ladle. This keeps the test from passing when feedback and a
+      // ladle are both emitted for a short hold, or when ladling is broken.
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [{ x, y, radiusX: 4, radiusY: 4, force: 1 }],
+      });
+      await page.waitForFunction(
+        (prev: number) =>
+          ((window as unknown as Hooks).__nyanCounter?.firstGestureAtMs ?? 0) > prev,
+        downAt,
+        { timeout: 5_000 },
+      );
+      const longDownAt = await page.evaluate(
+        () => (window as unknown as Hooks).__nyanCounter!.firstGestureAtMs!,
+      );
+      await page.evaluate((at: number) => {
+        const g = globalThis as typeof globalThis & {
+          __origNow?: () => number;
+          __holdNow?: boolean;
+        };
+        g.__origNow ??= performance.now.bind(performance);
+        g.__holdNow = true;
+        performance.now = () => (g.__holdNow ? at + 580 : g.__origNow!());
+      }, longDownAt);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await page.evaluate(() => {
+        const g = globalThis as typeof globalThis & {
+          __origNow?: () => number;
+          __holdNow?: boolean;
+        };
+        g.__holdNow = false;
+        performance.now = g.__origNow!;
+        (window as unknown as Hooks).__nyanV2!.bridgeAdvance!(100);
+      });
+      const controlLadles = await page.evaluate(
+        () =>
+          (window as unknown as Hooks).__nyanV2!.bridgeCommands!().filter(
+            (s) => s.cmd.t === 'ladle',
+          ).length,
+      );
+      expect(controlLadles, 'a 580ms hold ladles when a cat is focused').toBeGreaterThan(
+        after.ladles,
       );
     } finally {
       await context.close();

@@ -18,22 +18,19 @@ type Snapshot = {
   cssH: number;
   safe: { top: number; right: number; bottom: number; left: number };
   reducedMotion: boolean;
+  // prettier-ignore
   targets: Array<{
-    id: string;
-    group: string;
-    zone: string;
-    uiW: number;
-    uiH: number;
-    cssRect: Rect;
-    words: number;
+    id: string; group: string; zone: string; uiW: number; uiH: number; cssRect: Rect; words: number;
   }>;
   copy: Array<{ id: string; kind: string; words: number; cssRect: Rect }>;
   texts: Array<{ id: string; text: string; capHeightCss: number; cssRect: Rect }>;
 };
+// prettier-ignore
+type KitHookState = { sheetOpen?: () => boolean; modalOpen?: () => boolean; holdCount?: () => number; dragCount?: () => number; swipeCount?: () => number };
 type Hooks = {
   __nyanUi?: { snapshot: () => Snapshot };
   __nyanV2?: { sceneStarts: number };
-  __nyanKit?: {
+  __nyanKit?: KitHookState & {
     layout: () => unknown;
     motion: () => { reduced: boolean; fadeMs: number; pressEase: string; pressDownMs: number };
     hitSize: () => { w: number; h: number; displayW: number; displayH: number };
@@ -41,19 +38,10 @@ type Hooks = {
     clicks: () => number;
     pill: () => { setVisible(v: boolean): void; setLabel(t: string): void };
     tab?: () => 'Kit A' | 'Kit B';
-    sheetOpen?: () => boolean;
-    modalOpen?: () => boolean;
-    holdCount?: () => number;
-    dragCount?: () => number;
-    swipeCount?: () => number;
   };
 };
-async function open(
-  browser: Browser,
-  testInfo: TestInfo,
-  label: string,
-  reduced = false,
-): Promise<{ page: Page; context: BrowserContext }> {
+// prettier-ignore
+async function open(browser: Browser, testInfo: TestInfo, label: string, reduced = false): Promise<{ page: Page; context: BrowserContext }> {
   const ref = REFERENCE_VIEWPORTS.find((r) => r.label === label)!;
   const context = await browser.newContext({
     baseURL: testInfo.project.use.baseURL,
@@ -304,6 +292,15 @@ const waitKit = (page: Page, key: string, value: unknown): Promise<unknown> =>
     { key, value },
   );
 
+/* Pin performance.now to a fixed offset: 0 before down, 120 before up, null after. */
+// prettier-ignore
+const setClock = (page: Page, offsetMs: number | null): Promise<void> => page.evaluate((step) => {
+  const g = globalThis as typeof globalThis & { __origNow?: () => number; __clockAt?: number };
+  g.__origNow ??= performance.now.bind(performance);
+  g.__clockAt ??= g.__origNow();
+  performance.now = step === null ? g.__origNow! : () => g.__clockAt! + step;
+}, offsetMs);
+
 test.describe('v2 Kit B (G1.6)', () => {
   const overlay = async (page: Page, open: string, id: string): Promise<void> => {
     await clickId(page, open);
@@ -377,8 +374,15 @@ test.describe('v2 Kit B (G1.6)', () => {
         await waitKit(page, 'sheetOpen', true);
         const closeRect = await rect(page, 'sheet.close');
         const swipe = { x: (await snap(page)).cssW / 2, y: closeRect.y + closeRect.h + 16 };
+        // The clock pins down at t0 and release at t0+120: 60px in 120ms is
+        // 0.5px/ms regardless of host speed. Wait for the sheet to close.
+        await setClock(page, 0);
         const swipes = await kit<number>(page, 'swipeCount');
-        await Promise.all([down(swipe), move({ x: swipe.x, y: swipe.y + 60 }), up()]);
+        await down(swipe);
+        await setClock(page, 120);
+        await move({ x: swipe.x, y: swipe.y + 60 });
+        await up();
+        await setClock(page, null);
         await page.waitForFunction(
           (n: number) => (window as unknown as Hooks).__nyanKit!.swipeCount!() > n,
           swipes,
