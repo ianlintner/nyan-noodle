@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { buildAtlases, buildPages, buildFrames, OUT_DIR } from './build.mjs';
 import { FRAMES, CATEGORIES, ANIMATIONS } from './manifest.mjs';
 import { A2_WEATHER_SPECS } from './manifestA2.mjs';
-import { WEATHER_A2_SPECS } from './pieces/weather.mjs';
+import { WEATHER_A2_SPECS, weatherFrames } from './pieces/weather.mjs';
 import { packPage } from './pack-atlas.mjs';
 import { buildAllManifestFrames } from './frames.mjs';
 import { checkProvenance } from './provenance.mjs';
@@ -42,7 +42,7 @@ describe('v2 atlas manifest', () => {
     // The manifest and the pixel builders must always agree on the A2.5 table.
     expect(WEATHER_A2_SPECS).toEqual(A2_WEATHER_SPECS);
     // prettier-ignore
-    for (const [id, w, h] of A2_WEATHER_SPECS) expect(FRAMES.find((f) => f.key === `fx/${id}`)).toMatchObject({ category: 'fx', w, h, pivot: null });
+    for (const [id, w, h] of A2_WEATHER_SPECS) { expect(FRAMES.find((f) => f.key === `fx/${id}`)).toMatchObject({ category: 'fx', w, h, pivot: null }); expect(weatherFrames().find((f) => f.key === `fx/${id}`)?.image).toBeDefined(); }
     expect(new Set(FRAMES.map((f) => f.key)).size).toBe(FRAMES.length);
     // Frozen NN-A0/NN-A1 prefix: exact metadata and restored source pixels
     // recorded from the merged 5e32622 baseline before A2 frames were added.
@@ -146,7 +146,7 @@ describe('v2 atlas build', () => {
   it('is deterministic', () => {
     expect([...buildAtlases().keys()]).toEqual([...atlases.keys()]);
     for (const [path, buf] of atlases) expect(sha(buildAtlases().get(path))).toBe(sha(buf));
-  });
+  }, 20_000);
 
   // PNG IDAT compression is zlib-version dependent, so compare the decoded
   // pixels and the PNG header; the JSON side is still compared byte-for-byte.

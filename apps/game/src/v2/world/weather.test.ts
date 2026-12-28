@@ -217,6 +217,29 @@ describe('quality and reducedMotion caps', () => {
     expect(m.w.getMode()).toBe('rain');
   });
 
+  it.each<Exclude<WeatherMode, 'clear'>>(['rain', 'petals', 'leaves', 'snow', 'fireflies'])(
+    'rebuilds %s emitters on every quality flip so the halved cap takes effect',
+    (mode) => {
+      const m = fx();
+      m.w.setMode(mode);
+      const original = m.emitters[0]!;
+      m.w.onViewportChange(vp('low'));
+      expect(original.destroy).toHaveBeenCalled();
+      expect(m.w.getMode()).toBe(mode);
+      expect(m.emitters.at(-1)).not.toBe(original);
+      // ripples are high-only; a low-quality rain rebuild adds only the main emitter
+      if (mode === 'rain') expect(m.emitters.length).toBe(3); // 2 original + 1 new
+      for (const e of m.emitters) e.advance!();
+      m.w.update(0, 5000);
+      expect(m.w.getMainParticleCount()).toBeLessThanOrEqual(22);
+      const lowEmitter = m.emitters[0]!;
+      m.w.onViewportChange(vp('high'));
+      expect(lowEmitter.destroy).toHaveBeenCalled();
+      expect(m.w.getMode()).toBe(mode);
+      expect(m.emitters.at(-1)).not.toBe(lowEmitter);
+    },
+  );
+
   it('caps at 12, spawns at 0.25x and disables ripples under reducedMotion', () => {
     const m = fx({ reduced: true });
     m.w.setMode('rain');
@@ -270,6 +293,27 @@ describe('WorldLighting composition', () => {
     expect(overlay.fill).toHaveBeenLastCalledWith(blendRainNight(0xf2c8a2, 0.16).color, 0.22);
     l.setTimeOfDay('midday');
     expect(overlay.setVisible).toHaveBeenLastCalledWith(false);
+    l.destroy();
+  });
+
+  it('restores the base ambient tint when leaving rain at night', () => {
+    const m = makeScene();
+    const rt = { fill: vi.fn(), clear: vi.fn(), stamp: vi.fn(), render: vi.fn() };
+    m.raw.add.renderTexture = vi.fn(() => chainable([], rt)) as never;
+    const l = new WorldLighting(m.scene, WORLD, { quality: 'high', reducedMotion: false });
+    const canvas = m.raw.add.renderTexture as unknown as ReturnType<typeof vi.fn>;
+    const overlay = canvas.mock.results[0]!.value as Obj;
+    l.setTimeOfDay('night');
+    const baseNight = [...(overlay.fill as ReturnType<typeof vi.fn>).mock.calls].at(-1);
+    l.setWeather('rain');
+    const rainyNight = [...(overlay.fill as ReturnType<typeof vi.fn>).mock.calls].at(-1);
+    expect(rainyNight).toEqual([
+      blendRainNight(baseNight![0] as number, baseNight![1] as number).color,
+      0.54,
+    ]);
+    l.setWeather('clear');
+    expect(l.currentWeather).toBe('clear');
+    expect([...(overlay.fill as ReturnType<typeof vi.fn>).mock.calls].at(-1)).toEqual(baseNight);
     l.destroy();
   });
 

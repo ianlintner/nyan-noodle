@@ -127,25 +127,21 @@ function sparkle(frame) {
  */
 export const WEATHER_A2_SPECS = A2_WEATHER_SPECS;
 
-const A2_BUILDERS = [
-  ripple(0),
-  ripple(1),
-  ripple(2),
-  petal1(),
-  leaf(0),
-  leaf(1),
-  snow(0),
-  snow(1),
-  firefly(0),
-  firefly(1),
-  sparkle(0),
-  sparkle(1),
-];
+// Keyed by id (not position) so reordering the shared table cannot mispair
+// a key with the wrong pixel builder.
+// prettier-ignore
+const A2_BUILDERS = {
+  rain_ripple_0: ripple(0), rain_ripple_1: ripple(1), rain_ripple_2: ripple(2),
+  petal_1: petal1(), leaf_0: leaf(0), leaf_1: leaf(1),
+  snow_0: snow(0), snow_1: snow(1),
+  firefly_0: firefly(0), firefly_1: firefly(1),
+  sparkle_0: sparkle(0), sparkle_1: sparkle(1),
+};
 
 export function weatherFrames() {
   return [
     { key: 'fx/rain_drop', image: rainDrop() },
     { key: 'fx/petal_0', image: petal() },
-    ...WEATHER_A2_SPECS.map(([id], i) => ({ key: `fx/${id}`, image: A2_BUILDERS[i] })),
+    ...WEATHER_A2_SPECS.map(([id]) => ({ key: `fx/${id}`, image: A2_BUILDERS[id] })),
   ];
 }

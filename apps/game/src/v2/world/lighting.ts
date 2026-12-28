@@ -122,8 +122,11 @@ export class WorldLighting {
   }
 
   setWeather(mode: WeatherMode): void {
+    const hadRain = this.currentWeather === 'rain';
     this.weather.setMode(mode);
-    if (mode === 'rain' && this.phase !== 'morning' && this.phase !== 'midday')
+    // Entering OR leaving rain must repaint the ambient pass; otherwise the
+    // blended night tint lingers after currentWeather reports 'clear'.
+    if ((hadRain || mode === 'rain') && this.phase !== 'morning' && this.phase !== 'midday')
       this.redrawAmbient();
   }
 
