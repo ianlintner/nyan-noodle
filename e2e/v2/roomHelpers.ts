@@ -30,7 +30,13 @@ type Viewport = { stage: Rect; effDpr: number; uiZoom: number };
 type Hooks = {
   __nyanV2: {
     sceneStarts: number;
-    bridgeState: () => { phase: string; day: number; tick: number; waitingCats: number };
+    bridgeState: () => {
+      phase: string;
+      day: number;
+      tick: number;
+      waitingCats: number;
+      waitingSeats: number[];
+    };
     bridgeCommands: () => Stamped[];
     bridgeAdvance: (ms: number) => void;
     bridgeWallet: () => { coins: number };
@@ -47,7 +53,7 @@ export type Frame = {
   vp: Viewport;
   targets: Box[];
   texts: (Box & { text: string })[];
-  state: { phase: string; day: number; tick: number; waitingCats: number };
+  state: { phase: string; day: number; tick: number; waitingCats: number; waitingSeats: number[] };
 };
 
 export async function boot(page: Page, query: string): Promise<void> {
@@ -172,13 +178,11 @@ export function expectCatTargets(f: Frame, tier: ShopTierId, what: string): numb
       );
       expect(gap, `${what}: 8 CSS px between targets`).toBeGreaterThanOrEqual(7.99);
     }
-    // The bubble belongs to this cat: centred on it unless the stage edge is near.
+    // The bubble belongs to this cat: some part of it is right above the cat's middle.
     const bubble = f.texts.find((t) => t.id === `order.bubble.${seats[i]}.label`);
     expect(bubble, `${what}: seat ${seats[i]} has its order bubble`).toBeDefined();
     const mid = bubble!.cssRect.x + bubble!.cssRect.w / 2;
-    expect(Math.abs(mid - (r.x + r.w / 2)), `${what}: bubble over its cat`).toBeLessThanOrEqual(
-      18 * ui,
-    );
+    expect(Math.abs(mid - cat.x), `${what}: bubble over its cat`).toBeLessThanOrEqual(15.5 * ui);
   });
   const bubbles = f.texts.filter((t) => t.id.startsWith('order.bubble.'));
   expect(bubbles, `${what}: no bubble without a target`).toHaveLength(cats.length);

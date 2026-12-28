@@ -1,15 +1,21 @@
-/** G1.5 speech bubble (36x36). Non-interactive visual; no target registration. */
+/** G1.5 speech bubble: a 27x17 body around three letters and a small pointer under it.
+ * Non-interactive visual; no target registration. */
 import type Phaser from 'phaser';
 import type { Rect } from '../../boot/viewport';
-import { SLICE_SKINS, makeSlice } from './nineSlice';
+import { SLICE_SKINS, makeSlice, sliceColor } from './nineSlice';
 import { setTextVisible } from '../audit';
 import { createPixelText, destroyPixelText, setPixelTextPosition } from '../text';
 
 export type BubbleOptions = { id: string; x: number; y: number; text: string };
-export const BUBBLE_W = 36;
-export const BUBBLE_H = 36;
-/** Top-left of the bubble label inside its 36x36 slice (UI px). */
-export const BUBBLE_LABEL_INSET = { x: 8, y: 12 } as const;
+/** Narrower than the 30 px tap box of a cat: where the boxes fit, the bubbles fit. */
+export const BUBBLE_W = 27;
+export const BUBBLE_H = 17;
+/** The pointer hangs below the body and ends in a single pixel. */
+export const BUBBLE_TAIL_H = 3;
+/** How close to the left or right edge of the body the tip of the pointer may be. */
+export const TAIL_INSET = 4;
+/** Top-left of the bubble label inside its body (UI px): 5 px clear on every side. */
+export const BUBBLE_LABEL_INSET = { x: 5, y: 5 } as const;
 
 /** Label box for the longest order code ('SHO', 3 chars, 17 UI px wide). */
 export const bubbleLabelAt = (x: number, y: number): Rect => ({
@@ -27,26 +33,52 @@ export const bubbleLabelFits = (x: number, y: number): boolean => {
   );
 };
 
-/** Clearance between the bubble's bottom edge and the 30x30 cat zone top. */
-export const BUBBLE_ZONE_GAP = 4;
+/** Clearance between the tip of the pointer and what the bubble hangs over. */
+export const BUBBLE_GAP = 1;
 
 /**
- * Pure placement for a 36x36 order bubble above a 30x30 zone whose centre is
- * `anchor` (UI px). The bubble is clamped into the stage frame and lifted so
- * its bottom edge sits `BUBBLE_ZONE_GAP` px above the zone top (anchor.y - 15),
- * keeping its label clear of the cat area.
+ * Pure placement: the top-left of the body of a bubble whose pointer ends just above
+ * `tip` (UI px). It is moved into the stage frame where needed, and it is a whole
+ * number of UI px, like its text, so that the two never drift apart.
  */
 export function bubbleAt(
-  anchor: { readonly x: number; readonly y: number },
+  tip: { readonly x: number; readonly y: number },
   stageUi: Rect,
 ): { x: number; y: number } {
-  const maxX = Math.max(stageUi.x, stageUi.x + stageUi.w - BUBBLE_W);
-  const maxY = Math.max(stageUi.y, stageUi.y + stageUi.h - BUBBLE_H);
-  const lift = 15 + BUBBLE_H + BUBBLE_ZONE_GAP;
   return {
-    x: Math.min(Math.max(anchor.x - BUBBLE_W / 2, stageUi.x), maxX),
-    y: Math.min(Math.max(anchor.y - lift, stageUi.y), maxY),
+    x: into(tip.x - BUBBLE_W / 2, stageUi.x, stageUi.w - BUBBLE_W),
+    y: into(tip.y - BUBBLE_GAP - BUBBLE_TAIL_H - BUBBLE_H, stageUi.y, stageUi.h - BUBBLE_H),
   };
+}
+
+/** The whole number next to `v` that is inside a span; the start of the span comes first. */
+function into(v: number, from: number, size: number): number {
+  const first = Math.ceil(from);
+  return Math.max(first, Math.min(Math.max(first, Math.floor(from + size)), Math.round(v)));
+}
+
+/**
+ * How far to the left and to the right the body may be so that it still hangs over `x`
+ * and reaches at least `past` UI px beyond it on both sides. At the edge of the stage it
+ * goes as far as the stage lets it.
+ */
+export function bubbleOver(x: number, past: number, stageUi: Rect): readonly [number, number] {
+  const inStage = (v: number): number => into(v, stageUi.x, stageUi.w - BUBBLE_W);
+  return [inStage(Math.ceil(x + past - BUBBLE_W)), inStage(Math.floor(x - past))];
+}
+
+/** Where the tip of the pointer is inside the body, for something at `x` (UI px). */
+export const tailAt = (x: number, bubbleX: number): number =>
+  Math.max(TAIL_INSET, Math.min(BUBBLE_W - 1 - TAIL_INSET, Math.floor(x - bubbleX)));
+
+/** The pointer, open to the body above it. Its tip is the pixel at (0, 2). */
+function makePointer(scene: Phaser.Scene): Phaser.GameObjects.Graphics {
+  const gfx = scene.add.graphics();
+  gfx.fillStyle(sliceColor(SLICE_SKINS.bubble_cream.edge));
+  for (let row = 0; row < BUBBLE_TAIL_H; row++) gfx.fillRect(row - 2, row, 5 - 2 * row, 1);
+  gfx.fillStyle(sliceColor(SLICE_SKINS.bubble_cream.fill));
+  gfx.fillRect(-2, -2, 5, 2).fillRect(-1, 0, 3, 1).fillRect(0, 1, 1, 1);
+  return gfx;
 }
 
 export function createBubble(
@@ -55,13 +87,16 @@ export function createBubble(
 ): {
   container: Phaser.GameObjects.Container;
   setVisible(v: boolean): void;
-  setPosition(x: number, y: number): void;
+  /** `tail`: where the pointer ends inside the body; see `tailAt`. */
+  setPosition(x: number, y: number, tail?: number): void;
   destroy(): void;
 } {
   const { id, x, y, text } = options;
   const current = text;
   const container = scene.add.container(x, y);
   container.add(makeSlice(scene, SLICE_SKINS.bubble_cream, BUBBLE_W, BUBBLE_H));
+  const pointer = makePointer(scene).setPosition(Math.floor(BUBBLE_W / 2), BUBBLE_H);
+  container.add(pointer);
   const label = createPixelText(scene, {
     id: `${id}.label`,
     x: x + BUBBLE_LABEL_INSET.x,
@@ -78,8 +113,9 @@ export function createBubble(
       label.setVisible(v);
       setTextVisible(`${id}.label`, v);
     },
-    setPosition: (nx: number, ny: number) => {
+    setPosition: (nx: number, ny: number, tail = Math.floor(BUBBLE_W / 2)) => {
       container.setPosition(nx, ny);
+      pointer.setX(tail);
       setPixelTextPosition(
         label,
         `${id}.label`,

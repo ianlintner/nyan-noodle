@@ -123,11 +123,15 @@ test.describe('five shop rooms', () => {
         for (const tier of TIERS) {
           await boot(page, `room=${tier}&seed=42`);
           await startDay(page);
-          await advanceTo(page, 190);
+          await advanceTo(page, 206); // two cats wait at the Cart, three elsewhere
           await page.waitForTimeout(400);
           await expectFramed(page, tier, `${label} ${tier}`);
-          const seats = expectCatTargets(await frame(page), tier, `${label} ${tier}`);
-          expect(seats.length, `${label} ${tier}`).toBeGreaterThan(0);
+          const f = await frame(page);
+          const seats = expectCatTargets(f, tier, `${label} ${tier}`);
+          expect(f.state.waitingCats, `${label} ${tier}`).toBe(tier === 'cart' ? 2 : 3);
+          const waiting = f.state.waitingSeats;
+          expect(waiting, `${label} ${tier}: they all sit`).toHaveLength(f.state.waitingCats);
+          expect(seats, `${label} ${tier}: every waiting cat shows its order`).toEqual(waiting);
           expect(await textOf(page, 'hud.status')).toBe(TIER_LABEL[tier]);
           await page.screenshot({
             path: path.join('test-results', 'shops', `${label}--${tier}.png`),
