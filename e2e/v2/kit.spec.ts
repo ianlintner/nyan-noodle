@@ -85,6 +85,7 @@ async function withPage(
     await context.close();
   }
 }
+
 const snap = (page: Page): Promise<Snapshot> =>
   page.evaluate(() => (window as unknown as Hooks).__nyanUi!.snapshot());
 const kit = <T>(page: Page, name: string, ...args: unknown[]): Promise<T> =>
@@ -95,9 +96,11 @@ const kit = <T>(page: Page, name: string, ...args: unknown[]): Promise<T> =>
       ]!(...s.args),
     { name, args },
   );
+
 const rect = async (page: Page, id: string): Promise<Rect> =>
   (await snap(page)).targets.find((t) => t.id === id)!.cssRect;
 const center = (r: Rect) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
+
 const overlap = (a: Rect, b: Rect): boolean =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 const gap = (a: Rect, b: Rect): number =>
@@ -141,6 +144,7 @@ async function expectLints(page: Page, reduced: boolean, hasTouch = false): Prom
     expect(t.capHeightCss, `${t.id} U4`).toBeGreaterThanOrEqual(10.65);
   }
 }
+
 test.describe('v2 Kit A gallery (G1.5)', () => {
   for (const label of ['phone-portrait', 'desktop-1920'] as const)
     test(`${label} passes every UX lint in default and reduced-motion modes`, async ({
@@ -281,6 +285,7 @@ test.describe('v2 Kit A gallery (G1.5)', () => {
 });
 
 /** G1.6 tabs, overlays and gestures. */
+
 const clickId = async (page: Page, id: string): Promise<void> => {
   const p = center(await rect(page, id));
   await page.mouse.click(p.x, p.y);
@@ -327,7 +332,8 @@ test.describe('v2 Kit B (G1.6)', () => {
   for (const label of ['phone-portrait', 'desktop-1920'] as const)
     test(`${label} completes tap, hold, drag and swipe gestures`, async ({ browser }, testInfo) => {
       await withPage(browser, testInfo, label, async (page) => {
-        // One CDP connection keeps press/move/release ordered and inside the swipe gate.
+        // Await each CDP send so pointerdown -> pointermove -> pointerup are
+        // strictly ordered before the game classifies the release.
         const cdp = await page.context().newCDPSession(page);
         const touch = label === 'phone-portrait';
         const pt = (p: { x: number; y: number }) => ({ x: Math.round(p.x), y: Math.round(p.y) });
@@ -371,22 +377,13 @@ test.describe('v2 Kit B (G1.6)', () => {
         await waitKit(page, 'sheetOpen', true);
         const closeRect = await rect(page, 'sheet.close');
         const swipe = { x: (await snap(page)).cssW / 2, y: closeRect.y + closeRect.h + 16 };
-        for (let attempt = 0; attempt < 3; attempt++) {
-          const swipes = await kit<number>(page, 'swipeCount');
-          void down(swipe);
-          void move({ x: swipe.x, y: swipe.y + 60 });
-          await up();
-          try {
-            await page.waitForFunction(
-              (n: number) => (window as unknown as Hooks).__nyanKit!.swipeCount!() > n,
-              swipes,
-              { timeout: 1_000 },
-            );
-            break;
-          } catch {
-            // No swipe registered; retry while the sheet is still open.
-          }
-        }
+        const swipes = await kit<number>(page, 'swipeCount');
+        await Promise.all([down(swipe), move({ x: swipe.x, y: swipe.y + 60 }), up()]);
+        await page.waitForFunction(
+          (n: number) => (window as unknown as Hooks).__nyanKit!.swipeCount!() > n,
+          swipes,
+          { timeout: 5_000 },
+        );
         await page.waitForFunction(
           () =>
             (window as unknown as Hooks).__nyanKit!.swipeCount!() >= 1 &&
