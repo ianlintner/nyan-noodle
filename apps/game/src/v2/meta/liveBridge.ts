@@ -1,4 +1,3 @@
-/** G3.2 live sim bridge: accumulator, command queue, phase and notices. No Phaser import. */
 import {
   SHOP_TIERS,
   createSimState,
@@ -47,7 +46,6 @@ export type BridgeNotice =
   | { readonly kind: 'save'; readonly savedAt: string | null; readonly warning: string | null }
   | { readonly kind: 'settings'; readonly pace: '1x' | '1.5x'; readonly manualServe: boolean }
   | {
-      /** The shop is a different one from now on; `tierUpgraded` means a bigger one. */
       readonly kind: 'shop';
       readonly tierId: ShopTierId;
       readonly tierUpgraded: boolean;
@@ -64,7 +62,6 @@ export type BridgeDebugState = {
   readonly pace: '1x' | '1.5x';
   readonly manualServe: boolean;
   readonly waitingCats: number;
-  /** Which seats they sit on, in order. */
   readonly waitingSeats: readonly number[];
   readonly stations: readonly Pick<Station, 'staffId' | 'pepUntilTick' | 'pepCooldownUntilTick'>[];
   readonly sceneFlags: { readonly seed: number; readonly pace: '1x' | '1.5x' | null };
@@ -97,11 +94,9 @@ const makeSave = (seed: number, pace: '1x' | '1.5x', manualServe: boolean): Save
   state: createSimState(seed, 'cart'),
 });
 export const V2_SAVE_KEY = 'nyan-noodle/save-v2';
-/** Validation helpers live in saveV2Validate.ts; re-exported for compatibility. */
 import { validateSaveV2 } from './saveV2Validate';
 export { MAX_SAVE_CHARS, validateSaveV2 } from './saveV2Validate';
 export { checkReport } from './saveV2Validate';
-/** Backwards-compatible re-export: the implementation lives in saveV2.ts. */
 export { createLocalSaveV2Store } from './saveV2';
 export const DEFAULT_CHOICE: MorningChoice = { specialId: 'extra-chashu', weather: 'clear' };
 export class LiveBridge {
@@ -197,7 +192,6 @@ export class LiveBridge {
       sceneFlags: { seed: save.state.seed, pace: this.flags.pace ?? null },
     };
   }
-  /** Test/UI escape hatch: swap in a persisted save before boot completes. */
   async attachStore(store: SaveV2Store): Promise<void> {
     if (this.previewMode) return; // ephemeral ?room= preview never touches storage
     this.store = store;
@@ -213,11 +207,6 @@ export class LiveBridge {
     this.state.lastReport = save.state.lastReport;
     if (warning) this.emit({ kind: 'save', savedAt: save.savedAt, warning });
   }
-  /**
-   * Import a save. An import during service ends that day unsettled and lands on
-   * the morning screen of the imported shop, unpaused: the old day can never be
-   * settled over the new save, and the player picks the next special as usual.
-   */
   replaceSave(save: SaveV2File): void {
     const checked = validateSaveV2(save);
     const from = this.state.save.state.tierId;
@@ -292,12 +281,10 @@ export class LiveBridge {
   }
   enqueueUser(cmd: Command): void {
     if (this.state.phase !== 'service') return;
-    // A player focus tap outranks autoFocus for as long as its cat waits.
     if (cmd.t === 'focus') this.manualFocusCatId = cmd.cat;
     this.userCmds.add(cmd);
     this.queuedCmds.push(cmd);
   }
-  /** NN-G4.4: commit a shop purchase made from the morning or closing sheet. */
   commitShopState(nextState: SimState, meta?: { readonly tierUpgraded?: boolean }): boolean {
     const { phase, save } = this.state;
     if (phase !== 'morning' && phase !== 'closing') return false;
@@ -314,7 +301,6 @@ export class LiveBridge {
     });
     return true;
   }
-  /** Persist the current save and announce the result. */
   private writeSave(): void {
     const savedAt = this.state.save.savedAt;
     void this.store?.write(this.state.save).then(
@@ -322,7 +308,6 @@ export class LiveBridge {
       () => this.emit({ kind: 'save', savedAt, warning: this.store?.lastWarning ?? 'save failed' }),
     );
   }
-  /** Execute one 100 ms sim tick, stamping commands with the PRE-step tick. */
   private tick(): void {
     const { day, preDayState } = this.state;
     if (!day || !preDayState) return;
@@ -375,7 +360,6 @@ export class LiveBridge {
         if (this.state.phase !== 'service') break;
         this.tick();
       }
-      // Hitch/tab resume: drop overflow so no burst leaks into later frames.
       this.accMs = 0;
       return;
     }
@@ -383,7 +367,6 @@ export class LiveBridge {
       if (this.state.phase !== 'service') break;
       this.tick();
     }
-    // Preserve the fractional remainder (< STEP_MS): no stall, no drift.
     this.accMs -= rawTicks * STEP_MS;
   }
   private autoFocus(): void {
@@ -394,7 +377,6 @@ export class LiveBridge {
     const staff = day.stations.length > 0;
     const writing = day.cats.filter((c) => c.state === 'waiting' && !c.served);
     const gold = staff ? writing.filter((c) => live.isGoldRimOrder(c, true)) : [];
-    // A player tap holds focus; an auto routine focus yields to a gold-rim bowl.
     const keep = this.manualFocusCatId === f?.id || (!!f && live.isGoldRimOrder(f, staff));
     if (f && f.state === 'waiting' && !f.served && (keep || gold.length === 0)) return;
     const pool = gold.length > 0 ? gold : writing;
@@ -404,7 +386,6 @@ export class LiveBridge {
   private getPace(): '1x' | '1.5x' {
     return this.paceOverride ?? this.state.save.pace;
   }
-  /** Called after every step that can move the player to another shop. */
   private announceShop(from: ShopTierId): void {
     const { tierId } = this.state.save.state;
     if (tierId === from) return;

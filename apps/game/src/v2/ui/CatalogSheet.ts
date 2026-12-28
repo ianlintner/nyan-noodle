@@ -1,10 +1,23 @@
 /** NN-G4.4 self-contained tabbed catalogue sheet; no kit/sheet.ts or kit/tabs.ts. */
-import Phaser from 'phaser';
+import type Phaser from 'phaser';
 import type { Rect, ViewportModel } from '../boot/viewport';
 import { buildHandle, createToolButton, type BaseButtonHandle } from './kit/buttons';
 import { SLICE_SKINS, makeSlice } from './kit/nineSlice';
 import { createPixelText, destroyPixelText } from './text';
 import { registerCopy, setCopyVisible, unregisterCopy } from './audit';
+import { layout } from './layout/table';
+import { morningSlots } from './MorningTray';
+import { TOAST_H, TOAST_W } from './kit/toast';
+
+export function catalogToastAt(vp: ViewportModel): { x: number; y: number } {
+  const { hudTop } = layout(vp);
+  const below = Math.max(hudTop.y + hudTop.h, ...morningSlots(vp).map((s) => s.y + s.h)) + 8;
+  const lowest = vp.uiH - vp.uiSafe.bottom - TOAST_H - 8;
+  return {
+    x: Math.round(hudTop.x + (hudTop.w - TOAST_W) / 2),
+    y: Math.max(0, Math.min(below, lowest)),
+  };
+}
 import { catalogLayout, CATALOG_TABS, type CatalogLayout, type CatalogTab } from './catalogLayout';
 import {
   EQUIPMENT,

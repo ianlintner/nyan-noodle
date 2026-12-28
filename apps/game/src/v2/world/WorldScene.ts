@@ -39,7 +39,6 @@ export class WorldScene extends Phaser.Scene {
   private staff?: StaffPoolHandle;
   private lighting?: WorldLighting;
   private layoutKey = '';
-  private drawnItems?: readonly BuildItem[];
   private celebrate = false;
   private reducedMotion = false;
   private readonly catShadows = new Map<number, ShadowHandle>();
@@ -172,7 +171,7 @@ export class WorldScene extends Phaser.Scene {
    */
   private syncLayout(): void {
     const state = this.bridge?.getState().save.state;
-    if (!state || (state.tierId === this.room && state.items === this.drawnItems)) return;
+    if (!state) return;
     const key = layoutKeyFor(state.tierId, state.items);
     if (key === this.layoutKey) return;
     if (state.tierId === this.room) this.draw();
@@ -369,7 +368,6 @@ export class WorldScene extends Phaser.Scene {
       .setOrigin(0)
       .setDepth(-3000);
     const items = this.bridge?.getState().save.state.items ?? defaultItems(this.room);
-    this.drawnItems = items;
     this.layoutKey = layoutKeyFor(this.room, items);
     this.stage = createRoomStage(this, this.room, items);
     this.registry.set('v2RoomAnchors', this.stage);
