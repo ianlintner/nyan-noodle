@@ -66,7 +66,6 @@ export type BridgeDebugState = {
   readonly waitingCats: number;
   /** Which seats they sit on, in order. */
   readonly waitingSeats: readonly number[];
-  /** NN-G4.3 live station timers (staff id, pep boost + cooldown). */
   readonly stations: readonly Pick<Station, 'staffId' | 'pepUntilTick' | 'pepCooldownUntilTick'>[];
   readonly sceneFlags: { readonly seed: number; readonly pace: '1x' | '1.5x' | null };
 };
@@ -190,7 +189,11 @@ export class LiveBridge {
       manualServe: save.manualServe,
       waitingCats: waiting.length,
       waitingSeats: waiting.flatMap((c) => c.seat ?? []).sort((a, b) => a - b),
-      stations: day?.stations ?? [],
+      stations: (day?.stations ?? []).map(({ staffId, pepUntilTick, pepCooldownUntilTick }) => ({
+        staffId,
+        pepUntilTick,
+        pepCooldownUntilTick,
+      })),
       sceneFlags: { seed: save.state.seed, pace: this.flags.pace ?? null },
     };
   }
@@ -289,7 +292,7 @@ export class LiveBridge {
   }
   enqueueUser(cmd: Command): void {
     if (this.state.phase !== 'service') return;
-    // A player focus tap outranks autoFocus for as long as that cat waits.
+    // A player focus tap outranks autoFocus for as long as its cat waits.
     if (cmd.t === 'focus') this.manualFocusCatId = cmd.cat;
     this.userCmds.add(cmd);
     this.queuedCmds.push(cmd);
@@ -371,17 +374,14 @@ export class LiveBridge {
     if (!day) return;
     if (this.queuedCmds.some((c) => c.t === 'focus')) return;
     const f = day.cats.find((c) => c.id === day.counter.focusCatId);
-    const hasStaff = day.stations.length > 0;
+    const staff = day.stations.length > 0;
     const writing = day.cats.filter((c) => c.state === 'waiting' && !c.served);
-    const goldRim = hasStaff ? writing.filter((c) => live.isGoldRimOrder(c, true)) : [];
-    // A player tap holds focus while its cat waits; an auto routine focus
-    // yields once a gold-rim bowl waits (the player hand-crafts those).
-    const waiting = !!f && f.state === 'waiting' && !f.served;
-    const keep = this.manualFocusCatId === f?.id || (!!f && !!live.isGoldRimOrder(f, hasStaff));
-    if (waiting && (keep || goldRim.length === 0)) return;
-    const oldest = (goldRim.length > 0 ? goldRim : writing).sort(
-      (a, b) => a.stateSinceTick - b.stateSinceTick || a.id - b.id,
-    )[0];
+    const gold = staff ? writing.filter((c) => live.isGoldRimOrder(c, true)) : [];
+    // A player tap holds focus; an auto routine focus yields to a gold-rim bowl.
+    const keep = this.manualFocusCatId === f?.id || (!!f && live.isGoldRimOrder(f, staff));
+    if (f && f.state === 'waiting' && !f.served && (keep || gold.length === 0)) return;
+    const pool = gold.length > 0 ? gold : writing;
+    const oldest = pool.sort((a, b) => a.stateSinceTick - b.stateSinceTick || a.id - b.id)[0];
     if (oldest) this.queuedCmds.unshift({ t: 'focus', cat: oldest.id });
   }
   private getPace(): '1x' | '1.5x' {

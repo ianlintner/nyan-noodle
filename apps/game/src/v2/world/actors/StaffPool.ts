@@ -41,8 +41,9 @@ export type StaffVisual = {
 /**
  * Pure visual choice for one station. Pep and an armed station timer are read
  * against the current `tick` (never against 0), so a finished Pep stops the
- * cook pose. A floor/all-round hire carrying a bowl plays `carry`, the rest
- * idle unless they are cooking.
+ * cook pose. Once the sim closes the day its tick freezes, so `closed` stops
+ * the cook pose too (the station timers would never expire). A floor/all-round
+ * hire between orders plays `carry`; the rest idle unless they are cooking.
  */
 export function staffVisual(
   staff: Pick<StaffState, 'level' | 'busyUntilTick' | 'pepUntilTick'> & {
@@ -50,13 +51,14 @@ export function staffVisual(
   },
   idx: number,
   tick = 0,
+  closed = false,
 ): StaffVisual {
   const i = Math.min(STAFF_COATS.length - 1, Math.max(0, Math.floor(idx)));
   const coat = STAFF_COATS[i] ?? 'grey';
   const level = Math.max(1, Math.floor(staff.level));
   const uniform = level >= 5 ? 'uniform_master' : level >= 3 ? 'uniform_happi' : 'apron';
   const accessory = STAFF_ACCESSORIES[i] ?? 'scarf';
-  const cooking = staff.pepUntilTick > tick || staff.busyUntilTick > tick;
+  const cooking = !closed && (staff.pepUntilTick > tick || staff.busyUntilTick > tick);
   const carrier = !!staff.role && CARRIERS.includes(staff.role);
   const anim: StaffAnim = cooking ? 'cook' : carrier ? 'carry' : 'idle';
   return { coat, uniform, accessory, anim, frame: 0 };
@@ -104,7 +106,13 @@ export function staffAnimFrame(anim: StaffAnim, tick: number): number {
 
 export type StaffActorHandle = {
   readonly staffId: number;
-  update(staff: StaffState | undefined, tick: number, idx: number, ready: boolean): void;
+  update(
+    staff: StaffState | undefined,
+    tick: number,
+    idx: number,
+    ready: boolean,
+    closed?: boolean,
+  ): void;
   setVisible(v: boolean): void;
   worldAnchor(): Point | null;
   destroy(): void;
@@ -155,7 +163,7 @@ export function createStaffActor(
     get staffId() {
       return staffId;
     },
-    update(staff, tick, idx, ready) {
+    update(staff, tick, idx, ready, closed = false) {
       if (!staff) {
         visible = false;
         sprite.setVisible(false);
@@ -167,7 +175,7 @@ export function createStaffActor(
       staffId = staff.staffId;
       const feet = getAnchors().staffAnchor(Math.min(idx, 4));
       lastFeet = feet;
-      const visual = staffVisual(staff, idx, tick);
+      const visual = staffVisual(staff, idx, tick, closed);
       const at = { x: Math.round(feet.x), y: Math.round(feet.y - 22) };
       sprite.setPosition(at.x, at.y);
       sprite.setDepth(yDepth(feet.y));
@@ -210,7 +218,7 @@ export function createStaffActor(
 }
 
 export type StaffPoolHandle = {
-  sync(staff: readonly StaffState[], tick: number, service: boolean): void;
+  sync(staff: readonly StaffState[], tick: number, service: boolean, closed?: boolean): void;
   feetOf(idx: number): Point | null;
   destroy(): void;
   readonly size: number;
@@ -226,7 +234,7 @@ export function createStaffPool(
     get size() {
       return actors.size;
     },
-    sync(staff, tick, service) {
+    sync(staff, tick, service, closed = false) {
       const liveIds = new Set(staff.map((s) => s.staffId));
       for (const [idx, actor] of actors)
         if (!liveIds.has(idx)) {
@@ -243,7 +251,7 @@ export function createStaffPool(
           actor.setVisible(false);
           return;
         }
-        actor.update(s, tick, idx, tick >= s.pepCooldownUntilTick);
+        actor.update(s, tick, idx, tick >= s.pepCooldownUntilTick, closed);
       });
     },
     feetOf: (idx) => actors.get(idx)?.worldAnchor() ?? null,

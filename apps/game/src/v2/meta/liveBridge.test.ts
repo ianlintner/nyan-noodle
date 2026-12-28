@@ -143,22 +143,14 @@ describe('LiveBridge commands, focus and settle', () => {
     const b = inService();
     const day = () => b.getState().day!;
     const d = (): DayMut => day() as unknown as DayMut;
-    const base = {
-      ...day().cats[0]!,
-      seat: 0,
-      state: 'waiting' as const,
-      served: false,
-      stateSinceTick: 10,
-      regularIndex: null,
-      requiredToppings: [],
-    };
-    const routine = { ...base, id: 101 };
-    const gold = { ...base, id: 102, seat: 1, stateSinceTick: 11, regularIndex: 3 };
-    // One broth station; `arm` simulates an in-flight timer, `run` one frame.
-    const station = { ...day().stations[0]!, staffId: 1, role: 'broth' as const, level: 1 };
-    station.busyUntilTick = -1;
+    const c0 = day().cats[0]!;
+    const w = { ...c0, seat: 0, state: 'waiting' as const, served: false };
+    const plain = { ...w, regularIndex: null, requiredToppings: [] };
+    const routine = { ...plain, id: 101, stateSinceTick: 10 };
+    const gold = { ...plain, id: 102, seat: 1, stateSinceTick: 11, regularIndex: 3 };
+    const st0 = { staffId: 1, role: 'broth' as const, level: 1, pepUntilTick: -1 };
+    const station = { ...st0, pepCooldownUntilTick: 0, busyUntilTick: -1 };
     const arm = (tick: number) => (d().stations = [{ ...station, busyUntilTick: tick + 50 }]);
-    // autoFocus() runs inside advance(); the command log proves the choice.
     const focusPick = () =>
       b
         .getRunSnapshot()
@@ -168,32 +160,44 @@ describe('LiveBridge commands, focus and settle', () => {
     d().stations = [station];
     d().cats = [routine];
     d().counter.focusCatId = null;
-    // Routine bowl only: the staff cat owns it, so it is focused and armed.
     expect(run()).toEqual([101]);
     expect(day().counter.focusCatId).toBe(101);
     expect(day().stations[0]!.busyUntilTick).toBeGreaterThan(day().tick);
-    // A gold-rim bowl arrives: it outranks the routine bowl and takes focus,
-    // cancelling the routine station's armed timer instead of letting it fire.
+    // A gold-rim bowl takes focus, cancelling the armed station timer.
     arm(day().tick);
     d().cats = [{ ...routine, stateSinceTick: 20 }, gold];
     expect(run()).toEqual([101, 102]);
     expect(day().counter.focusCatId).toBe(102);
     expect(day().counter.broth).toBeNull();
     expect(day().stations[0]!.busyUntilTick).toBe(-1);
-    // Gold-rim served: focus returns to the oldest routine bowl and the broth
-    // station re-arms on the new order (proving it was idle, not stuck).
+    // Gold-rim served: focus returns to routine and the timer re-arms.
     arm(day().tick);
     d().cats = [routine, { ...gold, state: 'eating', served: true }];
     expect(run()).toEqual([101, 102, 101]);
     expect(day().counter.focusCatId).toBe(101);
     expect(day().counter.broth).toBeNull();
     expect(day().stations[0]!.busyUntilTick).toBeGreaterThan(day().tick);
-    // A manual focus tap is never stolen while its cat remains waiting, even
-    // when a gold-rim bowl is waiting beside it.
+    // A manual focus tap is never stolen while its cat waits.
     d().cats = [{ ...routine, id: 104, stateSinceTick: 1 }, gold];
-    d().counter.focusCatId = 104;
-    expect(run()).toEqual([101, 102, 101]);
+    b.enqueueUser({ t: 'focus', cat: 104 });
+    expect(run()).toEqual([101, 102, 101, 104]);
     expect(day().counter.focusCatId).toBe(104);
+    expect(run()).toEqual([101, 102, 101, 104]);
+    expect(day().counter.focusCatId).toBe(104);
+  });
+  it('projects station timers on the debug surface instead of live Day objects', () => {
+    const b = inService();
+    const d = b.getState().day! as unknown as DayMut;
+    const st = {
+      staffId: 7,
+      role: 'floor' as const,
+      level: 3,
+      pepUntilTick: 5,
+      pepCooldownUntilTick: 9,
+    };
+    d.stations = [{ ...st, busyUntilTick: 9 }];
+    const [station] = b.getDebugState().stations;
+    expect(station).toEqual({ staffId: 7, pepUntilTick: 5, pepCooldownUntilTick: 9 });
   });
   it('coalesces events into one notice per advance', () => {
     const b = inService();

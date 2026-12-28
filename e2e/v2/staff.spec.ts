@@ -179,10 +179,14 @@ test.describe('NN-G4.3 staff service', () => {
       // bubble seat, so a stray '*' anywhere else cannot satisfy this.
       const goldSeat = async (): Promise<string | null> => {
         const s = await snap(page);
-        const star = s.texts.find((t) => t.text === '*' && t.id.endsWith('.goldMarker'));
+        const star = s.texts.find(
+          (t) => t.text === '*' && t.id.endsWith('.goldMarker') && t.visible !== false,
+        );
         if (!star) return null;
         const seat = star.id.slice('order.bubble.'.length, -'.goldMarker'.length);
-        const label = s.texts.find((t) => t.id === `order.bubble.${seat}.label`);
+        const label = s.texts.find(
+          (t) => t.id === `order.bubble.${seat}.label` && t.visible !== false,
+        );
         return label ? seat : null;
       };
       let seat: string | null = null;
@@ -191,7 +195,6 @@ test.describe('NN-G4.3 staff service', () => {
           async () => {
             seat = await goldSeat();
             if (!seat) await advance(page, 1000);
-            else await page.screenshot({ path: SHOT });
             return seat;
           },
           { timeout: 45_000 },
@@ -200,19 +203,63 @@ test.describe('NN-G4.3 staff service', () => {
       // The gold-rim seat is an occupied seat in the live day (the marker is
       // drawn over a real cat's bubble, not a stray glyph).
       expect(Number.isInteger(Number(seat))).toBe(true);
-      // Adaptive counter while the gold-rim bowl is the focused order: the
-      // player's own verb stays lit (AUTO gives way) or a routine step shows AUTO.
-      const labels = await snap(page);
-      const dockText = (id: string): string | undefined =>
-        labels.texts.find((t) => t.id === `${id}.label`)?.text;
-      const dock = ['counter.pot', 'counter.basket', 'counter.top.0', 'counter.serve'].map(
-        dockText,
-      );
+      // The screenshot is taken only once the gold-rim seat is verified on
+      // screen, and the same state is re-checked right after so the frame the
+      // file captures is the one this test proved.
+      const goldNow = await goldSeat();
+      expect(goldNow, 'gold-rim seat is on screen for the screenshot').toBe(seat);
+      await page.screenshot({ path: SHOT });
+      expect(await goldSeat(), 'gold-rim seat is still on screen after the shot').toBe(seat);
+
+      // Adaptive counter: visible dock labels, reduced to what reads on screen.
+      const dockLabels = async (): Promise<Record<string, string>> => {
+        const s = await snap(page);
+        const out: Record<string, string> = {};
+        for (const id of ['counter.pot', 'counter.basket', 'counter.serve', 'counter.top.0']) {
+          const t = s.texts.find((x) => x.id === `${id}.label` && x.visible !== false);
+          if (t) out[id] = t.text;
+        }
+        return out;
+      };
+      // Focus the gold-rim cat by tapping its seat: the player's own verbs must
+      // stay lit and no visible dock slot may read AUTO.
+      await tap(page, `world.cat.${seat}`);
+      await advance(page, 100);
+      const goldDock = await dockLabels();
+      const goldValues = Object.values(goldDock);
+      expect(goldValues.length, 'gold-rim focus has visible dock slots').toBeGreaterThan(0);
+      expect(goldValues, 'gold-rim focus keeps the player verbs lit').not.toContain('AUTO');
+      expect(goldValues.some((t) => ['POT', 'NDL', 'GO'].includes(t))).toBe(true);
+      // Focus a routine bowl instead: the staff-run stations flip to AUTO.
+      const routineSeat = async (): Promise<string | null> => {
+        const s = await snap(page);
+        const label = s.texts.find((t) => {
+          if (!t.id.startsWith('order.bubble.') || !t.id.endsWith('.label')) return false;
+          if (t.visible === false || !t.cssRect) return false;
+          const id = t.id.slice(0, -'.label'.length);
+          const gold = s.texts.find((x) => x.id === `${id}.goldMarker`);
+          return !gold && t.text !== '...';
+        });
+        return label ? label.id.slice('order.bubble.'.length, -'.label'.length) : null;
+      };
+      let routine: string | null = null;
+      await expect
+        .poll(
+          async () => {
+            routine = await routineSeat();
+            if (!routine) await advance(page, 1000);
+            return routine;
+          },
+          { timeout: 30_000 },
+        )
+        .not.toBeNull();
+      await tap(page, `world.cat.${routine}`);
+      await advance(page, 100);
+      const routineDock = await dockLabels();
       expect(
-        dock.some((t) => t !== undefined),
-        'dock labels are on screen',
+        Object.values(routineDock).includes('AUTO'),
+        'a routine focus dims the staff-run stations to AUTO',
       ).toBe(true);
-      expect(dock.includes('AUTO') || dock.includes('GO') || dock.includes('POT')).toBe(true);
     } finally {
       await context.close();
     }

@@ -223,7 +223,10 @@ export class WorldScene extends Phaser.Scene {
     // Cats first: the camera, shadows and UiScene all read where they stand now.
     const { day, phase } = bridge.getState();
     this.cats?.sync(day);
-    this.staff?.sync(day?.stations ?? [], day?.tick ?? 0, phase === 'service');
+    // A closed day's tick is frozen: tell the pool so a station timer that
+    // was armed at last call cannot pin the cook pose for the rest of the day.
+    const closed = day?.phase === 'closed';
+    this.staff?.sync(day?.stations ?? [], day?.tick ?? 0, phase === 'service', closed);
     this.registry.set(
       'v2ReadyStaff',
       phase === 'service' && day

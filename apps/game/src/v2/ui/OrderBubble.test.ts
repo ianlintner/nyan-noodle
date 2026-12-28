@@ -12,7 +12,88 @@ import {
   bubbleLabelFits,
   tailAt,
 } from './kit/bubble';
-import { goldRimDepth } from './OrderBubble';
+import type Phaser from 'phaser';
+import { createOrderBubble } from './OrderBubble';
+
+type Stub = {
+  depth: number;
+  visible: boolean;
+  setDepth(d: number): Stub;
+  getDepth(): number;
+  isVisible(): boolean;
+  setVisible(v: boolean): Stub;
+};
+
+/** Minimal Phaser scene mock for the real createOrderBubble/raiseRim path. */
+function rig() {
+  const stub = (): Stub & Record<string, unknown> => {
+    const o: Stub & Record<string, unknown> = {
+      depth: 0,
+      visible: true,
+      setDepth(d) {
+        o.depth = d;
+        return o;
+      },
+      getDepth: () => o.depth,
+      isVisible: () => o.visible,
+      setVisible(v) {
+        o.visible = v;
+        return o;
+      },
+      destroy: () => undefined,
+    };
+    return o;
+  };
+  const gfx: Stub[] = [];
+  const markers: Stub[] = [];
+  const containers: Stub[] = [];
+  const adds = {
+    container: () => {
+      const c = stub();
+      Object.assign(c, { add: () => c, setPosition: () => c });
+      containers.push(c);
+      return c;
+    },
+    nineslice: () => {
+      const n = stub();
+      Object.assign(n, { setOrigin: () => n });
+      return n;
+    },
+    graphics: () => {
+      const g = stub();
+      Object.assign(g, {
+        clear: () => g,
+        lineStyle: () => g,
+        strokeRect: () => g,
+        fillStyle: () => g,
+        fillRect: () => g,
+        setPosition: () => g,
+        setX: () => g,
+      });
+      gfx.push(g);
+      return g;
+    },
+    bitmapText: (_x: number, _y: number, _k: string, text: string) => {
+      const t = stub();
+      Object.assign(t, {
+        setTint: () => t,
+        setOrigin: () => t,
+        setX: () => t,
+        setPosition: () => t,
+        setText: () => t,
+      });
+      if (text === '*') markers.push(t);
+      return t;
+    },
+  };
+  const scene = { add: adds } as unknown as Phaser.Scene;
+  return {
+    scene,
+    containers,
+    rim: (): Stub => gfx[1]!,
+    marker: (): Stub => markers[markers.length - 1]!,
+  };
+}
 
 const SIZES: Array<[string, number, number, number]> = [
   ['phone-portrait', 390, 844, 3],
@@ -73,15 +154,21 @@ describe('order bubble placement', () => {
     expect(BUBBLE_H + BUBBLE_TAIL_H).toBeLessThan(30);
   });
 
-  it('draws the gold rim and its * marker strictly above the live bubble', () => {
-    for (const liveDepth of [0, 5, -3]) {
-      const { rim, marker } = goldRimDepth(liveDepth);
-      expect(rim).toBeGreaterThan(liveDepth);
-      expect(marker).toBeGreaterThan(rim);
-    }
-    // A rebuilt bubble at a higher depth must still be under the raised rim.
-    const rebuilt = 12;
-    expect(goldRimDepth(rebuilt).rim).toBeGreaterThan(rebuilt);
-    expect(goldRimDepth(rebuilt).marker).toBeGreaterThan(goldRimDepth(rebuilt).rim);
+  it('draws the gold rim and its * marker above the live bubble, even after a text rebuild', () => {
+    const { scene, containers, rim, marker } = rig();
+    const bubble = createOrderBubble(scene, 'cat.0');
+    const plan = { bubble: { x: 10, y: 20, w: BUBBLE_W, h: BUBBLE_H }, tail: 8 };
+    bubble.sync(plan, 'SHO', true);
+    const first = containers[0]!;
+    expect(rim().getDepth()).toBeGreaterThan(first.getDepth());
+    expect(marker().getDepth()).toBeGreaterThan(rim().getDepth());
+    // A recipe change rebuilds the bubble container; the rim must re-raise above it.
+    first.setDepth(12);
+    bubble.sync(plan, 'MIS', true);
+    const rebuilt = containers[1]!;
+    expect(rebuilt).not.toBe(first);
+    expect(rim().getDepth()).toBeGreaterThan(rebuilt.getDepth());
+    expect(marker().getDepth()).toBeGreaterThan(rim().getDepth());
+    expect(rim().isVisible()).toBe(true);
   });
 });

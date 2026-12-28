@@ -250,6 +250,22 @@ describe('StaffPool visual contracts', () => {
     pool.destroy();
   });
 
+  it('stops the cook pose on a closed day whose tick is frozen', () => {
+    // Last call can leave a station timer and a Pep beyond the frozen tick.
+    const open = station({ busyUntilTick: 1300, pepUntilTick: 1300 });
+    expect(staffVisual(open, 0, 1250).anim).toBe('cook');
+    expect(staffVisual(open, 0, 1250, true).anim).toBe('idle');
+    // A carrier shows the carry pose instead of a stuck cook pose.
+    expect(staffVisual({ ...open, role: 'floor' }, 0, 1250, true).anim).toBe('carry');
+    // Through the pool: a closed day sync draws carry/idle, never cook.
+    const frames = new Set([...SHIPPED, 'cat/grey/carry_0']);
+    const s = scene(frames);
+    const pool = createStaffPool(s as never, () => CART_ANCHORS);
+    pool.sync([station({ staffId: 1, role: 'floor', busyUntilTick: 1300 })], 1250, true, true);
+    expect(snapOf(s.objects[0]).frame).toMatch(/^cat\/grey\/carry_\d$/);
+    pool.destroy();
+  });
+
   it('hides staff outside service', () => {
     const s = scene();
     const pool = createStaffPool(s as never, () => CART_ANCHORS);
