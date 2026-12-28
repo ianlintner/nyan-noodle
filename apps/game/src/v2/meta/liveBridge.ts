@@ -122,11 +122,11 @@ export class LiveBridge {
     private readonly flags: V2Flags = { v2: false } as V2Flags,
     opts?: { readonly previewRoom?: ShopTierId },
   ) {
+    this.previewMode = !!opts?.previewRoom;
+    const previewRoom = opts?.previewRoom;
     const seed = flags.seed ?? Date.now() >>> 0;
     const pace = flags.pace ?? '1x';
     this.paceOverride = flags.pace;
-    this.previewMode = !!opts?.previewRoom;
-    const previewRoom = opts?.previewRoom;
     const state = previewRoom
       ? (() => {
           const base = createSimState(seed, previewRoom);
@@ -297,6 +297,31 @@ export class LiveBridge {
     this.userCmds.add(cmd);
     this.queuedCmds.push(cmd);
   }
+  /** NN-G4.4: commit a shop purchase made from the morning or closing sheet. */
+  commitShopState(nextState: SimState, meta?: { readonly tierUpgraded?: boolean }): boolean {
+    const { phase, save } = this.state;
+    if (phase !== 'morning' && phase !== 'closing') return false;
+    const from = save.state.tierId;
+    this.state.save = { ...save, savedAt: new Date().toISOString(), state: nextState };
+    this.state.preDayState = nextState;
+    this.writeSave();
+    const rank = (id: ShopTierId): number => SHOP_TIERS.findIndex((t) => t.id === id);
+    const upgraded = Boolean(meta?.tierUpgraded) || rank(nextState.tierId) > rank(from);
+    this.emit({
+      kind: 'shop',
+      tierId: nextState.tierId,
+      tierUpgraded: upgraded,
+    });
+    return true;
+  }
+  /** Persist the current save and announce the result. */
+  private writeSave(): void {
+    const savedAt = this.state.save.savedAt;
+    void this.store?.write(this.state.save).then(
+      () => this.emit({ kind: 'save', savedAt, warning: null }),
+      () => this.emit({ kind: 'save', savedAt, warning: this.store?.lastWarning ?? 'save failed' }),
+    );
+  }
   /** Execute one 100 ms sim tick, stamping commands with the PRE-step tick. */
   private tick(): void {
     const { day, preDayState } = this.state;
@@ -332,15 +357,7 @@ export class LiveBridge {
     };
     this.state.lastReport = settled.report;
     this.state.phase = 'closing';
-    void this.store?.write(this.state.save).then(
-      () => this.emit({ kind: 'save', savedAt: this.state.save.savedAt, warning: null }),
-      () =>
-        this.emit({
-          kind: 'save',
-          savedAt: this.state.save.savedAt,
-          warning: this.store?.lastWarning ?? 'save failed',
-        }),
-    );
+    this.writeSave();
     this.emit({ kind: 'phase', phase: 'closing', day });
     this.announceShop(preDayState.tierId);
   }
