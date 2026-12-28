@@ -119,6 +119,12 @@ describe('blendRainNight', () => {
 });
 
 describe('WeatherFx lifecycle', () => {
+  it('keeps weather emitters below ambient tint and bubbles, fireflies in the glow band', () => {
+    expect(DEPTH_WEATHER).toBe(8200);
+    expect(DEPTH_WEATHER).toBeLessThan(8500); // ambient multiply pass
+    expect(DEPTH_WEATHER).toBeLessThan(9000); // world bubble band
+  });
+
   it('creates zero emitters until the first non-clear mode', () => {
     const m = fx();
     expect(m.emitters).toHaveLength(0);
@@ -310,5 +316,26 @@ describe('WorldLighting composition', () => {
     const third = new WorldLighting(m3.scene, WORLD, { quality: 'high', reducedMotion: false });
     third.destroy();
     expect(win.__nyanWeather).toBeUndefined();
+  });
+
+  it('keeps a newer hook when an older lighting instance is destroyed last', () => {
+    const firstScene = makeScene();
+    const first = new WorldLighting(firstScene.scene, WORLD, {
+      quality: 'high',
+      reducedMotion: false,
+    });
+    const firstHook = (window as unknown as { __nyanWeather?: unknown }).__nyanWeather;
+    const secondScene = makeScene();
+    const second = new WorldLighting(secondScene.scene, WORLD, {
+      quality: 'high',
+      reducedMotion: false,
+    });
+    const secondHook = (window as unknown as { __nyanWeather?: unknown }).__nyanWeather;
+    expect(secondHook).not.toBe(firstHook);
+    second.destroy();
+    expect((window as unknown as { __nyanWeather?: unknown }).__nyanWeather).toBeUndefined();
+    first.destroy(); // must not resurrect or clobber anything
+    expect((window as unknown as { __nyanWeather?: unknown }).__nyanWeather).toBeUndefined();
+    void firstHook;
   });
 });

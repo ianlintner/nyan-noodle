@@ -2,19 +2,14 @@
 import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
 import { decodePng } from '../art/core.mjs';
-import {
-  existsSync,
-  readFileSync,
-  mkdirSync,
-  mkdtempSync,
-  writeFileSync,
-  rmSync,
-  symlinkSync,
-} from 'node:fs';
+// prettier-ignore
+import { existsSync, readFileSync, mkdirSync, mkdtempSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildAtlases, buildPages, buildFrames, OUT_DIR } from './build.mjs';
 import { FRAMES, CATEGORIES, ANIMATIONS } from './manifest.mjs';
+import { A2_WEATHER_SPECS } from './manifestA2.mjs';
+import { WEATHER_A2_SPECS } from './pieces/weather.mjs';
 import { packPage } from './pack-atlas.mjs';
 import { buildAllManifestFrames } from './frames.mjs';
 import { checkProvenance } from './provenance.mjs';
@@ -44,6 +39,10 @@ describe('v2 atlas manifest', () => {
     // The card's literal 752 is therefore 753 on this base; merged wins.
     expect(FRAMES).toHaveLength(308 + 445 + 90 + 12);
     expect(FRAMES).toHaveLength(855);
+    // The manifest and the pixel builders must always agree on the A2.5 table.
+    expect(WEATHER_A2_SPECS).toEqual(A2_WEATHER_SPECS);
+    // prettier-ignore
+    for (const [id, w, h] of A2_WEATHER_SPECS) expect(FRAMES.find((f) => f.key === `fx/${id}`)).toMatchObject({ category: 'fx', w, h, pivot: null });
     expect(new Set(FRAMES.map((f) => f.key)).size).toBe(FRAMES.length);
     // Frozen NN-A0/NN-A1 prefix: exact metadata and restored source pixels
     // recorded from the merged 5e32622 baseline before A2 frames were added.

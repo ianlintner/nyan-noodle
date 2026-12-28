@@ -9,7 +9,10 @@ const MAX_PARTICLES = 60;
 const MAX_PARTICLES_REDUCED = 12;
 const REDUCED_INTERVAL_FACTOR = 4; // 0.25x spawn rate under reducedMotion
 
-export const DEPTH_WEATHER = 8700; // falling precipitation above DEPTH_GLOW
+/** Stylebook 7.1/7.2: weather sits at 8200, below the 8500 ambient multiply
+ * pass and the 9000 in-world bubbles, so rain reads as part of the rainy night
+ * instead of floating un-tinted above it. Fireflies keep the 8600 glow band. */
+export const DEPTH_WEATHER = 8200;
 export const RAIN_NIGHT_TINT = 0x5b6fa6;
 
 export type WeatherMode = 'clear' | 'rain' | 'petals' | 'leaves' | 'snow' | 'fireflies';
@@ -147,8 +150,9 @@ export class WeatherFx {
     const wasLow = this.lowQuality;
     this.lowQuality = vp.quality === 'low';
     if (wasLow === this.lowQuality) return;
-    // Ripples are high-quality-only; rebuild the mode when the tier flips.
-    if (this.mode === 'rain') {
+    // Quality changes affect every mode's cap; rain also gains/loses its
+    // high-quality-only ripple emitter, so rebuild the active mode wholesale.
+    if (this.mode !== 'clear') {
       const mode = this.mode;
       this.mode = 'clear';
       this.setMode(mode);

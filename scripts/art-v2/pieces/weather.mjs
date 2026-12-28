@@ -1,5 +1,6 @@
 // Weather FX: a diagonal 45-degree rain streak and a tumbling sakura petal.
 import { CanvasV2 } from '../canvas.mjs';
+import { A2_WEATHER_SPECS } from '../manifestA2.mjs';
 
 function rainDrop() {
   const c = new CanvasV2(8, 16);
@@ -119,37 +120,32 @@ function sparkle(frame) {
   return c.toImage();
 }
 
-/** NN-A2.5: 12 new weather/seasonal FX frames, appended after all A2.4 rows. */
-export const WEATHER_A2_SPECS = [
-  ['fx/rain_ripple_0', 16, 8],
-  ['fx/rain_ripple_1', 16, 8],
-  ['fx/rain_ripple_2', 16, 8],
-  ['fx/petal_1', 8, 8],
-  ['fx/leaf_0', 10, 10],
-  ['fx/leaf_1', 10, 10],
-  ['fx/snow_0', 8, 8],
-  ['fx/snow_1', 8, 8],
-  ['fx/firefly_0', 8, 8],
-  ['fx/firefly_1', 8, 8],
-  ['fx/sparkle_0', 12, 12],
-  ['fx/sparkle_1', 12, 12],
+/**
+ * NN-A2.5: 12 new weather/seasonal FX frames, appended after all A2.4 rows.
+ * The id/size table lives once in manifestA2.mjs; both the manifest rows and
+ * these pixel builders derive from it, so a rename can never desync them.
+ */
+export const WEATHER_A2_SPECS = A2_WEATHER_SPECS;
+
+const A2_BUILDERS = [
+  ripple(0),
+  ripple(1),
+  ripple(2),
+  petal1(),
+  leaf(0),
+  leaf(1),
+  snow(0),
+  snow(1),
+  firefly(0),
+  firefly(1),
+  sparkle(0),
+  sparkle(1),
 ];
 
 export function weatherFrames() {
   return [
     { key: 'fx/rain_drop', image: rainDrop() },
     { key: 'fx/petal_0', image: petal() },
-    { key: 'fx/rain_ripple_0', image: ripple(0) },
-    { key: 'fx/rain_ripple_1', image: ripple(1) },
-    { key: 'fx/rain_ripple_2', image: ripple(2) },
-    { key: 'fx/petal_1', image: petal1() },
-    { key: 'fx/leaf_0', image: leaf(0) },
-    { key: 'fx/leaf_1', image: leaf(1) },
-    { key: 'fx/snow_0', image: snow(0) },
-    { key: 'fx/snow_1', image: snow(1) },
-    { key: 'fx/firefly_0', image: firefly(0) },
-    { key: 'fx/firefly_1', image: firefly(1) },
-    { key: 'fx/sparkle_0', image: sparkle(0) },
-    { key: 'fx/sparkle_1', image: sparkle(1) },
+    ...WEATHER_A2_SPECS.map(([id], i) => ({ key: `fx/${id}`, image: A2_BUILDERS[i] })),
   ];
 }

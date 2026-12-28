@@ -150,17 +150,23 @@ test('writes test-results/v2-weather/desktop-1920--v2-rain-night.png', async ({
 }, testInfo) => {
   const { context, page, errors } = await open(browser, testInfo, '?v2=1&room=cart&seed=42');
   try {
+    // Visual proof: the same night room must look different once rain and its
+    // 50% cool tint are active, not merely report a different mode string.
     await page.evaluate(() => {
       const l = (window as unknown as Hooks).__nyanLighting!;
       const w = (window as unknown as Hooks).__nyanWeather!;
       l.setTimeOfDay('night');
-      w.setWeather('rain');
+      w.setWeather('clear');
     });
+    await page.waitForTimeout(300);
+    const clearNight = await page.screenshot({ scale: 'css' });
+    await page.evaluate(() => (window as unknown as Hooks).__nyanWeather!.setWeather('rain'));
     await page.waitForTimeout(600);
-    await page.screenshot({
+    const rainNight = await page.screenshot({
       path: 'test-results/v2-weather/desktop-1920--v2-rain-night.png',
       scale: 'css',
     });
+    expect(rainNight.equals(clearNight)).toBe(false);
     const counts = await page.evaluate(() => (window as unknown as Hooks).__nyanWeather!.counts());
     expect(counts.weather).toBeGreaterThan(0);
     expect(counts.total).toBeLessThanOrEqual(60);
