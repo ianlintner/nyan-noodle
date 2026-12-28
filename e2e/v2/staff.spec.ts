@@ -11,6 +11,8 @@ import path from 'node:path';
 import { createSimState } from '@nyan-noodle/sim';
 import { REFERENCE_VIEWPORTS } from './viewports';
 
+const SHOT = path.join('test-results', 'desktop-1920--v2-ramen-bar.png');
+
 const BASE = process.env.E2E_BASE_PATH ?? '/';
 type Rect = { x: number; y: number; w: number; h: number };
 type Target = { id: string; zone: string; cssRect: Rect; visible?: boolean };
@@ -172,25 +174,45 @@ test.describe('NN-G4.3 staff service', () => {
       expect(firstAfter.pepUntilTick, 'the world Pep does not re-boost station 1').toBe(
         first.pepUntilTick,
       );
-      // Gold-rim orders carry '*' in both the readout and the `*` marker text;
-      // advance the seeded clock while polling.
-      const goldMarked = async (): Promise<boolean> => {
+      // Gold-rim orders carry '*' in the marker text beside a bubble label;
+      // advance the seeded clock while polling. The marker id is tied to the
+      // bubble seat, so a stray '*' anywhere else cannot satisfy this.
+      const goldSeat = async (): Promise<string | null> => {
         const s = await snap(page);
-        return s.texts.some((t) => t.text.includes('*'));
+        const star = s.texts.find((t) => t.text === '*' && t.id.endsWith('.goldMarker'));
+        if (!star) return null;
+        const seat = star.id.slice('order.bubble.'.length, -'.goldMarker'.length);
+        const label = s.texts.find((t) => t.id === `order.bubble.${seat}.label`);
+        return label ? seat : null;
       };
+      let seat: string | null = null;
       await expect
         .poll(
           async () => {
-            const seen = await goldMarked();
-            if (!seen) await advance(page, 1500);
-            return seen;
+            seat = await goldSeat();
+            if (!seat) await advance(page, 1000);
+            else await page.screenshot({ path: SHOT });
+            return seat;
           },
           { timeout: 45_000 },
         )
-        .toBe(true);
-      // The AUTO label state shows on automated routine controls (the dock is
-      // in service and at least one routine station is owned by staff).
-      await page.screenshot({ path: path.join('test-results', 'desktop-1920--v2-ramen-bar.png') });
+        .not.toBeNull();
+      // The gold-rim seat is an occupied seat in the live day (the marker is
+      // drawn over a real cat's bubble, not a stray glyph).
+      expect(Number.isInteger(Number(seat))).toBe(true);
+      // Adaptive counter while the gold-rim bowl is the focused order: the
+      // player's own verb stays lit (AUTO gives way) or a routine step shows AUTO.
+      const labels = await snap(page);
+      const dockText = (id: string): string | undefined =>
+        labels.texts.find((t) => t.id === `${id}.label`)?.text;
+      const dock = ['counter.pot', 'counter.basket', 'counter.top.0', 'counter.serve'].map(
+        dockText,
+      );
+      expect(
+        dock.some((t) => t !== undefined),
+        'dock labels are on screen',
+      ).toBe(true);
+      expect(dock.includes('AUTO') || dock.includes('GO') || dock.includes('POT')).toBe(true);
     } finally {
       await context.close();
     }

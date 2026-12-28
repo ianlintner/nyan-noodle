@@ -12,6 +12,7 @@ import {
   bubbleLabelFits,
   tailAt,
 } from './kit/bubble';
+import { goldRimDepth } from './OrderBubble';
 
 const SIZES: Array<[string, number, number, number]> = [
   ['phone-portrait', 390, 844, 3],
@@ -70,5 +71,17 @@ describe('order bubble placement', () => {
   it('is narrower than the tap box of a cat, so boxes that fit have bubbles that fit', () => {
     expect(BUBBLE_W).toBeLessThan(30);
     expect(BUBBLE_H + BUBBLE_TAIL_H).toBeLessThan(30);
+  });
+
+  it('draws the gold rim and its * marker strictly above the live bubble', () => {
+    for (const liveDepth of [0, 5, -3]) {
+      const { rim, marker } = goldRimDepth(liveDepth);
+      expect(rim).toBeGreaterThan(liveDepth);
+      expect(marker).toBeGreaterThan(rim);
+    }
+    // A rebuilt bubble at a higher depth must still be under the raised rim.
+    const rebuilt = 12;
+    expect(goldRimDepth(rebuilt).rim).toBeGreaterThan(rebuilt);
+    expect(goldRimDepth(rebuilt).marker).toBeGreaterThan(goldRimDepth(rebuilt).rim);
   });
 });

@@ -134,7 +134,11 @@ const synced = (frames: Set<string>, staff: Station, tick = 0) => {
   const s = scene(frames);
   const pool = createStaffPool(s as never, () => CART_ANCHORS);
   pool.sync([staff], tick, true);
-  const out = { coat: snapOf(s.objects[0]), accent: snapOf(s.objects[1]), glow: snapOf(s.objects[2]) };
+  const out = {
+    coat: snapOf(s.objects[0]),
+    accent: snapOf(s.objects[1]),
+    glow: snapOf(s.objects[2]),
+  };
   pool.destroy();
   return out;
 };
@@ -185,9 +189,9 @@ describe('StaffPool visual contracts', () => {
     expect(staffVisual(station({ pepUntilTick: 40 }), 0, 120).anim).toBe('idle');
     expect(staffVisual(station({ busyUntilTick: 12 }), 0, 11).anim).toBe('cook');
     expect(staffVisual(station({ busyUntilTick: 12 }), 0, 12).anim).toBe('idle');
-    expect(
-      synced(SHIPPED, station({ staffId: 1, pepUntilTick: 40 }), 60).coat.frame,
-    ).toBe('cat/grey/idle_0');
+    expect(synced(SHIPPED, station({ staffId: 1, pepUntilTick: 40 }), 60).coat.frame).toBe(
+      'cat/grey/idle_0',
+    );
     expect(synced(SHIPPED, station({ staffId: 1, pepUntilTick: 40 }), 10).coat.frame).toMatch(
       /^cat\/grey\/cook_\d$/,
     );

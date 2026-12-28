@@ -32,6 +32,12 @@ export type OrderBubbleHandle = {
   destroy(): void;
 };
 
+/** Depth of the rim and `*` marker above the live bubble container. */
+export function goldRimDepth(liveDepth: number): { rim: number; marker: number } {
+  const d = (liveDepth ?? 0) + 1;
+  return { rim: d, marker: d + 1 };
+}
+
 export function createOrderBubble(scene: Phaser.Scene, id: string): OrderBubbleHandle {
   let current = 'SHO';
   let bubble = createBubble(scene, { id, x: 0, y: 0, text: current });
@@ -58,9 +64,9 @@ export function createOrderBubble(scene: Phaser.Scene, id: string): OrderBubbleH
    * the `*` marker one and two levels above the *live* container, every sync.
    */
   const raiseRim = (): void => {
-    const depth = (bubble.container.depth ?? 0) + 1;
-    rim.setDepth(depth);
-    if (marker) marker.setDepth(depth + 1);
+    const at = goldRimDepth(bubble.container.depth);
+    rim.setDepth(at.rim);
+    if (marker) marker.setDepth(at.marker);
   };
   const drawRim = (at: { x: number; y: number }): void => {
     clearRim();
