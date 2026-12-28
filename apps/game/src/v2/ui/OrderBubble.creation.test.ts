@@ -2,15 +2,15 @@
  *  text change: an order that stays 'SHO' for a whole visit is the common case. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Rect } from '../boot/viewport';
+import { BUBBLE_H, BUBBLE_W } from './kit/bubble';
 
 const { createBubble, bubbleAt } = vi.hoisted(() => ({
   createBubble: vi.fn(),
   bubbleAt: vi.fn(),
 }));
 
-vi.mock('./kit/bubble', () => ({
-  BUBBLE_W: 36,
-  BUBBLE_H: 36,
+vi.mock('./kit/bubble', async (importOriginal) => ({
+  ...((await importOriginal()) as Record<string, unknown>),
   createBubble,
   bubbleAt,
 }));
@@ -52,6 +52,9 @@ describe('createOrderBubble pointer', () => {
       text: 'SHO',
       tail: true,
     });
+    // The mocked placement uses the production bubble dimensions, so the
+    // handle's reported rect matches what the real kit draws.
+    expect(bubble.rect()).toEqual({ x: 20, y: 20, w: BUBBLE_W, h: BUBBLE_H });
   });
 
   it('keeps the pointer after an order-code rebuild', () => {

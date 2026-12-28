@@ -1,11 +1,13 @@
-/** Order bubble placement: the 36 px bubble stays inside the stage and its
+/** Order bubble placement: the 27x19 bubble stays inside the stage and its
  *  label never touches the bubble edge or the 30 px cat zone beneath it. */
 import { describe, expect, it } from 'vitest';
 import { computeViewport, NO_INSETS } from '../boot/viewport';
 import {
   BUBBLE_H,
+  BUBBLE_TAIL_H,
   BUBBLE_W,
   BUBBLE_ZONE_GAP,
+  TAIL_INSET,
   bubbleAt,
   bubbleLabelAt,
   bubbleLabelFits,
@@ -32,7 +34,8 @@ const stageUi = (w: number, h: number, dpr: number) => {
   };
 };
 
-const LIFT = 15 + BUBBLE_H + BUBBLE_ZONE_GAP;
+// The body bottom sits BUBBLE_ZONE_GAP + BUBBLE_TAIL_H above the tip.
+const LIFT = BUBBLE_H + BUBBLE_ZONE_GAP + BUBBLE_TAIL_H;
 
 describe('order bubble placement', () => {
   it('keeps the label inside the bubble with a clear margin', () => {
@@ -59,9 +62,9 @@ describe('order bubble placement', () => {
           expect(at.y + BUBBLE_H).toBeLessThanOrEqual(stage.y + stage.h + 0.001);
           expect(bubbleLabelFits(at.x, at.y), `${label} label fits`).toBe(true);
           // Only bubbles placed in the normal (unclamped) lift are guaranteed
-          // to clear the zone's top edge; clamped ones stay inside the frame.
+          // to clear the target centre; clamped ones stay inside the frame.
           if (at.y === anchor.y - LIFT)
-            expect(at.y + BUBBLE_H).toBeLessThanOrEqual(anchor.y - 15 - BUBBLE_ZONE_GAP);
+            expect(at.y + BUBBLE_H).toBeLessThanOrEqual(anchor.y - BUBBLE_ZONE_GAP - BUBBLE_TAIL_H);
         }
       }
     },
@@ -86,10 +89,10 @@ describe('order bubble placement', () => {
     const anchor = { x: stage.x + 10, y: stage.y + 60 };
     const at = bubbleAt(anchor, stage);
     expect(at.x).toBe(stage.x);
-    const tip = at.x + tailAnchorX(at.x, anchor.x);
-    expect(tip).toBe(anchor.x);
-    expect(tailAnchorX(at.x, anchor.x)).toBeGreaterThanOrEqual(6);
-    expect(tailAnchorX(at.x, anchor.x)).toBeLessThanOrEqual(BUBBLE_W - 6);
+    const tipOffset = tailAnchorX(at.x, anchor.x);
+    expect(tipOffset).toBeCloseTo(anchor.x - at.x, 0);
+    expect(tipOffset).toBeGreaterThanOrEqual(TAIL_INSET);
+    expect(tipOffset).toBeLessThanOrEqual(BUBBLE_W - 1 - TAIL_INSET);
   });
 
   it('gives four crowded cats four distinct pointer tips', () => {

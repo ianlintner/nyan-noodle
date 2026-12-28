@@ -63,10 +63,10 @@ export function createOrderBubble(scene: Phaser.Scene, id: string): OrderBubbleH
         w: vp.stage.w / vp.uiZoom,
         h: vp.stage.h / vp.uiZoom,
       };
-      // The bubble is 36x36 and must not touch the order text: the label sits
-      // at (8, 12) inside it (3 chars end at 8+17=25 of 36, 8px clear on the
-      // right, 12px top and 17px bottom) and the whole bubble is lifted above
-      // the zone so it clears the waiting cat's label.
+      // The bubble is narrow (27x19) with a precise pointer: its label sits
+      // at (5, 6) inside the body, and the whole bubble is lifted above the
+      // cat so it clears the waiting cat's face. The pointer still aims at
+      // the cat's own centre, not the box centre.
       const at = bubbleAt(anchor, stageUi);
       shown = { x: at.x, y: at.y, w: BUBBLE_W, h: BUBBLE_H };
       if (text !== current) {

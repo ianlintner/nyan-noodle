@@ -13,7 +13,7 @@ export const BUBBLE_H = 19;
 /** The pointer hangs below the body and ends in a single pixel. */
 export const BUBBLE_TAIL_H = 3;
 /** How close to the left or right edge of the body the tip of the pointer may be. */
-const TAIL_INSET = 4;
+export const TAIL_INSET = 4;
 /** Top-left of the bubble label inside its body (UI px). */
 export const BUBBLE_LABEL_INSET = { x: 5, y: 6 } as const;
 

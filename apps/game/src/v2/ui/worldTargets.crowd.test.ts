@@ -4,7 +4,7 @@ import { defaultItems, type live, type ShopTierId } from '@nyan-noodle/sim';
 import { DEFAULT_CHOICE, LiveBridge } from '../meta/liveBridge';
 import { NO_INSETS, ROOM_SIZES, computeViewport, roomZoom, type Rect } from '../boot/viewport';
 import { cameraScroll, crowdFocusTarget, crowdSeatWindow, crowdZoom } from '../world/camera';
-import { CAT_MIDDLE, roomAnchorsFor } from '../world/roomAnchors';
+import { CAT_MIDDLE, CAT_TOP, roomAnchorsFor } from '../world/roomAnchors';
 import { BUBBLE_H, BUBBLE_W, bubbleAt } from './kit/bubble';
 import {
   catTarget,
@@ -154,6 +154,20 @@ describe('four waiting cats with the production camera', () => {
               Math.abs(cat.x - z.pointerAt.x) + Math.abs(cat.y - z.pointerAt.y),
               `${phone.label} ${tier} pointer on its cat`,
             ).toBeLessThan(0.001);
+            // A tap on the cat must land on that cat's own registered box,
+            // even when the box had to slide aside for crowding.
+            expect(
+              z.pointerAt.x >= z.rect.x &&
+                z.pointerAt.x <= z.rect.x + z.rect.w &&
+                z.pointerAt.y >= z.rect.y &&
+                z.pointerAt.y <= z.rect.y + z.rect.h,
+              `${phone.label} ${tier} pointer inside its own target`,
+            ).toBe(true);
+            expect(
+              Math.abs(z.pointerAt.x - (z.rect.x + z.rect.w / 2)) +
+                Math.abs(z.pointerAt.y - (z.rect.y + z.rect.h / 2)),
+              `${phone.label} ${tier} pointer within half a box of its centre`,
+            ).toBeLessThanOrEqual(size / 2 + 0.001);
             const bubble = bubbleOf(z, stage);
             expect(bubble.x, `${phone.label} ${tier} bubble contained`).toBeGreaterThanOrEqual(
               stage.x,
@@ -178,6 +192,35 @@ describe('four waiting cats with the production camera', () => {
       }
     },
   );
+
+  it('keeps the pointer tip above the cat head on fractional DPR', () => {
+    // The raise is computed in whole UI px; on a phone where effDpr/uiZoom is
+    // fractional, a rounding error must not put the bubble body on the face.
+    for (const phone of [...PHONES, { label: 'fractional dpr', w: 390, h: 844, dpr: 2.5 }]) {
+      const view = viewFor(phone as (typeof PHONES)[number]);
+      const stage: Rect = {
+        x: view.stage.x / view.uiZoom,
+        y: view.stage.y / view.uiZoom,
+        w: view.stage.w / view.uiZoom,
+        h: view.stage.h / view.uiZoom,
+      };
+      for (const tier of ['stall', 'grand-hall'] as const) {
+        const cam = phoneCamera(tier, view, [0, 1, 2, 3], 3);
+        const state = fullHouse(tier, (seat) =>
+          seat < 4 ? { waitTicks: 10 } : { state: 'eating', served: true },
+        );
+        for (const z of plan(tier, state, view, 103, cam)) {
+          const bubble = bubbleOf(z, stage);
+          if (bubble.y <= stage.y) continue; // clamped to the stage top
+          const head =
+            catAt(tier, z.seat, cam, view).y - ((CAT_TOP - CAT_MIDDLE) * cam.zoom) / view.uiZoom;
+          expect(bubble.y + bubble.h, `${phone.label} ${tier} seat ${z.seat}`).toBeLessThanOrEqual(
+            head + 1,
+          );
+        }
+      }
+    }
+  });
 
   it('keeps a focused waiting cat when a row-break shop fills up around it', () => {
     // Grand Hall seat 8 starts the next row: averaging crowd positions (or a
