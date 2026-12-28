@@ -5,7 +5,7 @@ import type { V2Flags } from '../boot/flag';
 import { preloadV2Atlases } from '../boot/atlasFrame';
 import { preloadV2Assets } from '../boot/preload';
 import { ROOM_SIZES, roomZoom, type RoomId, type ViewportModel } from '../boot/viewport';
-import { applyWorldCamera, crowdTarget, crowdZoom, type FollowTarget } from './camera';
+import { applyWorldCamera, coverZoom, crowdZoom, fitCrowd, type FollowTarget } from './camera';
 import { CAT_MIDDLE, CAT_TOP, type Point, type RoomAnchors } from './roomAnchors';
 import { createRoomStage, type RoomStageHandle } from './roomStage';
 import type { LiveBridge, BridgeNotice } from '../meta/liveBridge';
@@ -235,19 +235,24 @@ export class WorldScene extends Phaser.Scene {
     const { w, h } = ROOM_SIZES[this.room];
     const base = roomZoom(this.vp, this.room);
     // Four waiting cats on a phone need a wider view, or not all of them fit a row of
-    // 44 px tap boxes: widen the zoom and centre on the group.
+    // 44 px tap boxes: widen the zoom (never past the cover zoom) and frame the group.
     const waiting = day?.cats.filter((c) => c.state === 'waiting') ?? [];
     const crowd = this.vp.size === 'phone' && waiting.length >= 4 && !!this.cats;
-    const zoom = crowd ? crowdZoom(catTarget(this.vp), this.vp.effDpr, this.vp.uiZoom, base) : base;
+    const zoom = crowd
+      ? crowdZoom(catTarget(this.vp), this.vp.effDpr, this.vp.uiZoom, base, stage, { w, h })
+      : base;
     const focus = day?.counter.focusCatId ?? null;
     const feet = focus === null ? null : this.cats?.feetOf(focus);
     // The camera centres the middle of a cat, not its feet (see `cameraScroll`).
     const middle = (p: Point): FollowTarget => ({ x: p.x, y: p.y - CAT_MIDDLE });
+    const fits = w * zoom <= stage.w && h * zoom <= stage.h;
     const group = crowd
-      ? crowdTarget(
+      ? fitCrowd(
           stage,
           { w, h },
           zoom,
+          // The focused cat is framed as a waiting cat too, so a cat still walking to its
+          // stool (no bubble yet) is not a reason to drop the one being served.
           waiting
             .map((c) => this.cats?.feetOf(c.id))
             .filter((p): p is Point => !!p)
@@ -255,8 +260,8 @@ export class WorldScene extends Phaser.Scene {
           feet ? middle(feet) : null,
         )
       : null;
-    const fits = w * zoom <= stage.w && h * zoom <= stage.h;
-    if (!day || (fits && !group)) {
+    const framed = group !== null || (zoom > base && zoom >= coverZoom(stage, { w, h }));
+    if (!day || (fits && !framed)) {
       // Clear the zoom override before republishing the camera: updateCamera reads
       // crowdZoomLevel, so clearing it afterwards would leave the old zoom on screen
       // for another frame (and forever if nothing else changes).

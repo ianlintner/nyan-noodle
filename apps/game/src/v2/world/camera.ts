@@ -28,53 +28,81 @@ export function cameraZoom(stage: Rect, room: RoomBounds, effDpr: number): numbe
 
 /** Free space between two cat targets, in CSS px (see `worldTargets`). */
 export const TAP_GAP_CSS = 8;
-/** Two stools are 64 world texels apart. */
+/** Two neighbouring stools are 64 world texels apart. */
 const SEAT_PITCH_TEXELS = 64;
 
 /**
- * The zoom a phone needs for a row of four waiting cats to keep a tap box each. Boxes
- * must sit `boxUi + gap` apart, in UI px: the box side the tap layer uses (`boxUi`,
- * 30 UI px on desktop, more on a low-quality phone) and 8 CSS px of clear space. The
- * four boxes collide at the fit zoom of most phones, so one cat of the four goes
- * without a target. A phone with room keeps its fit zoom; never a fractional zoom.
+ * The zoom that puts the picture back over the whole room: from here on a larger zoom
+ * no longer shows more of the row, it only shows less of it.
  */
-export function crowdZoom(boxUi: number, effDpr: number, uiZoom: number, base: number): number {
-  const step = boxUi * uiZoom + Math.ceil(TAP_GAP_CSS * effDpr);
-  return Math.max(base, Math.ceil(step / SEAT_PITCH_TEXELS));
+export function coverZoom(stage: Rect, room: RoomBounds): number {
+  return Math.max(1, Math.ceil(stage.w / room.w), Math.ceil(stage.h / room.h));
 }
 
 /**
- * The scroll the camera rests at for a crowd: the middle of the waiting cats that
- * the stage can show at `zoom` (in bounds of `room`), so the group is centred and no
- * cat of it is left out. Returns null when there is nothing to frame.
+ * The zoom a phone needs for four waiting cats side by side to keep a tap box each. The
+ * boxes are `step` device px apart at most: the side of one box (`boxUi` UI px, more on a
+ * low-quality phone) plus 8 CSS px of clear space between boxes. Neighbouring stools are
+ * one seat pitch apart, so the zoom must be at least `step` pitches per seat. The fit
+ * zoom is kept whenever it already separates the boxes, and the zoom never passes the
+ * cover zoom: a box grid only needs as many columns as the stage can ever show, and a
+ * phone that shows all four cats at a zoom that works today never loses one.
  */
-export function crowdTarget(
+export function crowdZoom(
+  boxUi: number,
+  effDpr: number,
+  uiZoom: number,
+  base: number,
+  stage: Rect,
+  room: RoomBounds,
+): number {
+  const step = boxUi * uiZoom + Math.ceil(TAP_GAP_CSS * effDpr);
+  // `step` is the least distance between two box middles. Neighbouring stools are one
+  // pitch apart, and the planner lines its boxes up one pitch apart, so the zoom it needs
+  // is the one whose picture is at least `step` wide: the box side, the gap and a pitch
+  // wide (any more only shows less of the row, not more boxes).
+  const wanted = Math.max(base, Math.ceil(step / SEAT_PITCH_TEXELS));
+  return Math.min(wanted, Math.max(base, coverZoom(stage, room)));
+}
+
+/**
+ * Scroll that frames a crowd in the picture the stage shows at `zoom` (in bounds of
+ * `room`). Two things are settled apart: the focused cat, which must be in the picture
+ * whenever the picture can hold it, and then the longest run of waiting cats that fits
+ * beside it. The picture is centred on that run, or on the focused cat when it sits
+ * outside the longest run (then the run next to it goes). Returns null when there is
+ * nothing to frame.
+ */
+export function fitCrowd(
   stage: Rect,
   room: RoomBounds,
   zoom: number,
   waiting: readonly FollowTarget[],
   focus: FollowTarget | null,
 ): FollowTarget | null {
-  if (waiting.length === 0) return null;
+  if (waiting.length === 0 && !focus) return null;
+  if (waiting.length === 0) return { x: (focus as FollowTarget).x, y: (focus as FollowTarget).y };
   const spanX = stage.w / zoom;
   const spanY = stage.h / zoom;
   const centre = (axis: 'x' | 'y'): number => {
     const total = axis === 'x' ? room.w : room.h;
     const span = axis === 'x' ? spanX : spanY;
     const sorted = [...waiting].sort((a, b) => a[axis] - b[axis]);
-    // The longest run of waiting cats that fits the picture at once; ties go to the run
-    // that holds the focused cat, then to the first (leftmost/topmost) one.
+    // The longest run of waiting cats that fits the picture at once; ties go to the
+    // first (leftmost/topmost) one.
     let best = sorted.slice(0, 1);
     for (let i = 0; i < sorted.length; i++) {
       let j = i;
       while (j + 1 < sorted.length && sorted[j + 1]![axis] - sorted[i]![axis] <= span) j++;
       const run = sorted.slice(i, j + 1);
-      const hasFocus = !!focus && run.some((p) => p[axis] === focus[axis]);
-      const bestHasFocus = !!focus && best.some((p) => p[axis] === focus[axis]);
-      if (run.length > best.length || (run.length === best.length && hasFocus && !bestHasFocus))
-        best = run;
+      if (run.length > best.length) best = run;
     }
-    const mid = (best[0]![axis] + best[best.length - 1]![axis]) / 2;
+    const focusSits = !!focus && sorted.some((p) => p[axis] === focus[axis]);
+    const inRun = !!focus && best.some((p) => p[axis] === focus[axis]);
+    // The focused cat is a hard constraint: a longer run elsewhere never pushes it out
+    // of the picture when the picture can hold it at all.
+    let mid = (best[0]![axis] + best[best.length - 1]![axis]) / 2;
+    if (focusSits && !inRun) mid = focus[axis];
     const half = span / 2;
     return Math.min(Math.max(mid, half), Math.max(half, total - half));
   };

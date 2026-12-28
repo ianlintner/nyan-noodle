@@ -196,7 +196,14 @@ export function planWorldTargets(opts: {
   let chosen: readonly Seated[] = [];
   let targets: readonly Spot[] = [];
   let bubbles: readonly Spot[] = [];
-  for (const c of order) {
+  // The focused cat is offered first; then waiting cats in `order`, and one that has no
+  // room is passed over for the next (a cat one seat away must not lose its order
+  // because a cat across the room took a slot).
+  const offers = [
+    ...order.filter((c) => rank(c.cat, focusedCatId) === 0),
+    ...order.filter((c) => rank(c.cat, focusedCatId) !== 0),
+  ];
+  for (const c of offers) {
     if (chosen.length >= MAX_WORLD_CAT_TARGETS) break;
     const next = [...chosen, c];
     const boxes = firstOf([edge, 0], (past) => placeTargets(next, past));
