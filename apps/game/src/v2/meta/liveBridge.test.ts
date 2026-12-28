@@ -14,23 +14,20 @@ import {
   type SaveV2Store,
 } from './liveBridge';
 import type { V2Flags } from '../boot/flag';
-
 type LiveDay = ReturnType<typeof live.startDay>;
+type DayMut = { cats: unknown[]; stations: unknown[]; counter: { focusCatId: number | null } };
 type MorningChoice = Parameters<typeof live.startDay>[1];
-
 const flags = (extra: Pick<V2Flags, 'seed' | 'pace'> | Record<string, never> = {}): V2Flags =>
   ({
     v2: true,
     ...extra,
   }) as V2Flags;
 const choice: MorningChoice = DEFAULT_CHOICE;
-
 function inService(extra: Pick<V2Flags, 'seed' | 'pace'> | Record<string, never> = {}): LiveBridge {
   const b = new LiveBridge(flags(extra));
   b.startDay(choice);
   return b;
 }
-
 function store(): SaveV2Store & { writes: SaveV2File[] } {
   const writes: SaveV2File[] = [];
   return {
@@ -43,27 +40,21 @@ function store(): SaveV2Store & { writes: SaveV2File[] } {
     },
   };
 }
-
 describe('LiveBridge accumulator', () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
-
   it('exposes pinned step/delta/budget constants', () => {
     expect([STEP_MS, MAX_DELTA_MS, DEFAULT_TICK_BUDGET]).toEqual([100, 500, 5]);
   });
-
   it('preserves the fractional remainder across 60 fps without stall or drift', () => {
     const b = inService();
-    // 16.67 ms frames: one tick per ~6 frames, and no tick is lost to rounding.
     let ticks = 0;
     const before = b.getState().day!.tick;
     for (let i = 0; i < 600; i++) {
       b.advance(1000 / 60);
       if (b.getState().day!.tick > before + ticks) ticks = b.getState().day!.tick - before;
     }
-    // 600 frames * 16.6667 ms = 10000 ms => 100 ticks (clamped 0-tick no-ops
-    // never discard the fractional part).
     expect(ticks).toBe(100);
     expect(b.getAccumulatedMs()).toBeLessThan(STEP_MS);
   });
@@ -109,22 +100,17 @@ describe('LiveBridge accumulator', () => {
     expect(b.getTickBudget()).toBe(2);
   });
 });
-
 describe('LiveBridge commands, focus and settle', () => {
   beforeEach(() => vi.useFakeTimers());
-
   it('auto-focuses a waiting cat once per advancing frame', () => {
     const b = inService();
-    // The sim spawns its first cat at tick 5; by tick 35 it is waiting.
     for (let i = 0; i < 35; i++) b.advance(100);
     const focuses = b.getRunSnapshot().commandLog.filter((s) => s.cmd.t === 'focus');
     expect(focuses.length).toBeGreaterThan(0);
     expect(typeof (focuses[0]!.cmd as { cat: number }).cat).toBe('number');
-    // Regression: autoFocus queues a command; tick() alone stamps it once.
     const stamped = focuses.map((s) => `${s.tick}:${JSON.stringify(s.cmd)}`);
     expect(new Set(stamped).size).toBe(stamped.length);
   });
-
   it('does not prepend a focus when one is already queued', () => {
     const b = inService();
     b.enqueue({ t: 'focus', cat: 1 });
@@ -132,7 +118,6 @@ describe('LiveBridge commands, focus and settle', () => {
     const focuses = b.getRunSnapshot().commandLog.filter((s) => s.cmd.t === 'focus');
     expect(focuses).toHaveLength(1);
   });
-
   it('marks only accepted UI-gesture pets for the FTUE latch', () => {
     const b = inService();
     const notices: BridgeNotice[] = [];
@@ -142,11 +127,9 @@ describe('LiveBridge commands, focus and settle', () => {
     const cat = day.cats.find((c) => c.state === 'waiting' && c.petCooldownTicks === 0);
     expect(cat, 'a waiting pettable cat exists').toBeDefined();
     const catId = cat!.id;
-    // A policy/non-UI pet emits a bare heart but no user-pet marker.
     b.enqueue({ t: 'pet', cat: catId });
     b.advance(100);
     expect(notices.filter((n) => n.kind === 'events').at(-1)).toMatchObject({ userPets: [] });
-    // The same gesture from the UI does mark the accepted pet (after cooldown).
     for (let i = 0; i < 130; i++) b.advance(100);
     const next = b
       .getState()
@@ -156,7 +139,66 @@ describe('LiveBridge commands, focus and settle', () => {
     b.advance(100);
     expect(notices.filter((n) => n.kind === 'events').at(-1)).toMatchObject({ userPets: [nextId] });
   });
-
+  it('switches routine -> gold-rim -> routine focus and cancels station timers', () => {
+    const b = inService();
+    const day = () => b.getState().day!;
+    const d = (): DayMut => day() as unknown as DayMut;
+    const c0 = day().cats[0]!;
+    const w = { ...c0, seat: 0, state: 'waiting' as const, served: false };
+    const plain = { ...w, regularIndex: null, requiredToppings: [] };
+    const routine = { ...plain, id: 101, stateSinceTick: 10 };
+    const gold = { ...plain, id: 102, seat: 1, stateSinceTick: 11, regularIndex: 3 };
+    const st0 = { staffId: 1, role: 'broth' as const, level: 1, pepUntilTick: -1 };
+    const station = { ...st0, pepCooldownUntilTick: 0, busyUntilTick: -1 };
+    const arm = (tick: number) => (d().stations = [{ ...station, busyUntilTick: tick + 50 }]);
+    const focusPick = () =>
+      b
+        .getRunSnapshot()
+        .commandLog.filter((s) => s.cmd.t === 'focus')
+        .map((s) => (s.cmd as { cat: number }).cat);
+    const run = () => (b.advance(100), focusPick());
+    d().stations = [station];
+    d().cats = [routine];
+    d().counter.focusCatId = null;
+    expect(run()).toEqual([101]);
+    expect(day().counter.focusCatId).toBe(101);
+    expect(day().stations[0]!.busyUntilTick).toBeGreaterThan(day().tick);
+    // A gold-rim bowl takes focus, cancelling the armed station timer.
+    arm(day().tick);
+    d().cats = [{ ...routine, stateSinceTick: 20 }, gold];
+    expect(run()).toEqual([101, 102]);
+    expect(day().counter.focusCatId).toBe(102);
+    expect(day().counter.broth).toBeNull();
+    expect(day().stations[0]!.busyUntilTick).toBe(-1);
+    // Gold-rim served: focus returns to routine and the timer re-arms.
+    arm(day().tick);
+    d().cats = [routine, { ...gold, state: 'eating', served: true }];
+    expect(run()).toEqual([101, 102, 101]);
+    expect(day().counter.focusCatId).toBe(101);
+    expect(day().counter.broth).toBeNull();
+    expect(day().stations[0]!.busyUntilTick).toBeGreaterThan(day().tick);
+    // A manual focus tap is never stolen while its cat waits.
+    d().cats = [{ ...routine, id: 104, stateSinceTick: 1 }, gold];
+    b.enqueueUser({ t: 'focus', cat: 104 });
+    expect(run()).toEqual([101, 102, 101, 104]);
+    expect(day().counter.focusCatId).toBe(104);
+    expect(run()).toEqual([101, 102, 101, 104]);
+    expect(day().counter.focusCatId).toBe(104);
+  });
+  it('projects station timers on the debug surface instead of live Day objects', () => {
+    const b = inService();
+    const d = b.getState().day! as unknown as DayMut;
+    const st = {
+      staffId: 7,
+      role: 'floor' as const,
+      level: 3,
+      pepUntilTick: 5,
+      pepCooldownUntilTick: 9,
+    };
+    d.stations = [{ ...st, busyUntilTick: 9 }];
+    const [station] = b.getDebugState().stations;
+    expect(station).toEqual({ staffId: 7, pepUntilTick: 5, pepCooldownUntilTick: 9 });
+  });
   it('coalesces events into one notice per advance', () => {
     const b = inService();
     const notices: BridgeNotice[] = [];
@@ -165,13 +207,11 @@ describe('LiveBridge commands, focus and settle', () => {
     const eventNotices = notices.filter((n) => n.kind === 'events');
     expect(eventNotices.length).toBeLessThanOrEqual(1);
   });
-
   it('latches firstRewardAtMs on the first reward event', () => {
     const b = inService();
     let t = 0;
     vi.spyOn(performance, 'now').mockImplementation(() => t);
     const policy = live.makePolicy('master');
-    // Drive a complete day with the sim's reference policy so rewards happen.
     for (let i = 0; i < 1250 && b.getDebugState().firstRewardAtMs === null; i++) {
       const snapshot = b.getState();
       if (snapshot.day && snapshot.preDayState)
@@ -183,7 +223,6 @@ describe('LiveBridge commands, focus and settle', () => {
     expect(b.getDebugState().firstRewardAtMs!).toBeGreaterThanOrEqual(0);
     vi.restoreAllMocks();
   });
-
   it('settles into closing and writes save.state.lastReport', async () => {
     const b = inService();
     const st = store();
@@ -201,7 +240,6 @@ describe('LiveBridge commands, focus and settle', () => {
     expect(st.writes).toHaveLength(1);
     expect(st.writes[0]!.savedAt).toBeTruthy();
   });
-
   it('nextDay reads save.state.lastReport and resets the run', async () => {
     const b = inService();
     let day: LiveDay | null = b.getState().day;
@@ -218,7 +256,6 @@ describe('LiveBridge commands, focus and settle', () => {
     expect(b.getRunSnapshot().commandLog).toEqual([]);
   });
 });
-
 describe('LiveBridge phases and settings', () => {
   it('starts in title and ignores start/nextDay from a wrong phase', () => {
     const b = new LiveBridge(flags());
@@ -233,13 +270,11 @@ describe('LiveBridge phases and settings', () => {
     b.startDay(choice); // no-op
     expect(b.getDebugState().tick).toBe(0);
   });
-
   it('derives seed from flags, defaulting to a nonnegative integer', () => {
     expect(new LiveBridge(flags({ seed: 42 })).getDebugState().sceneFlags.seed).toBe(42);
     expect(new LiveBridge(flags()).getDebugState().sceneFlags.seed).toBeGreaterThanOrEqual(0);
     expect(new LiveBridge(flags({ pace: '1.5x' })).getDebugState().pace).toBe('1.5x');
   });
-
   it('emits coalesced settings notices on updateSettings', () => {
     const b = new LiveBridge(flags());
     const notices: BridgeNotice[] = [];
@@ -247,12 +282,10 @@ describe('LiveBridge phases and settings', () => {
     b.updateSettings({ manualServe: true });
     expect(notices).toEqual([{ kind: 'settings', pace: '1x', manualServe: true }]);
   });
-
   it('uses the real sim step and settle implementations', () => {
     expect(typeof live.step).toBe('function');
     expect(typeof live.settle).toBe('function');
   });
-
   it('lets a settings pace change override an active URL pace flag', () => {
     const b = new LiveBridge(flags({ pace: '1.5x' }));
     expect(b.getDebugState().pace).toBe('1.5x');
@@ -261,7 +294,6 @@ describe('LiveBridge phases and settings', () => {
     expect(b.getState().save.pace).toBe('1x');
   });
 });
-
 describe('v2 save validation and persistence', () => {
   it('accepts a well-formed v2 save and rejects bad envelopes/versions/states', () => {
     const good = new LiveBridge(flags({ seed: 42 })).getState().save;
@@ -277,7 +309,6 @@ describe('v2 save validation and persistence', () => {
       expect(() => validateSaveV2(bad)).toThrow(/invalid v2 save/);
     }
   });
-
   it('never applies an invalid save from attachStore or replaceSave', async () => {
     const b = new LiveBridge(flags({ seed: 42 }));
     const before = b.getState().save;
@@ -289,7 +320,6 @@ describe('v2 save validation and persistence', () => {
     expect(() => b.replaceSave(bad)).toThrow(/invalid v2 save/);
     expect(b.getState().save).toBe(before);
   });
-
   it('localStorage store round-trips a settled day end-to-end', async () => {
     const cells = new Map<string, string>();
     const storage = {
@@ -314,7 +344,6 @@ describe('v2 save validation and persistence', () => {
     await restored.attachStore(createLocalSaveV2Store(storage));
     expect(restored.getState().save.state.lastReport).toEqual(b.getState().lastReport);
   });
-
   it('localStorage store ignores malformed JSON and records a warning', async () => {
     const cells = new Map<string, string>([[V2_SAVE_KEY, '{broken']]);
     const st = createLocalSaveV2Store({
@@ -324,14 +353,12 @@ describe('v2 save validation and persistence', () => {
     expect(await st.read()).toBeNull();
     expect(st.lastWarning).toMatch(/invalid v2 save/);
   });
-
   it('rejects parseable but non-canonical savedAt strings', () => {
     const good = new LiveBridge(flags({ seed: 42 })).getState().save;
     expect(() => validateSaveV2({ ...good, savedAt: 'yesterday' })).toThrow(/savedAt/);
     expect(() => validateSaveV2({ ...good, savedAt: '2026-12-31' })).toThrow(/savedAt/);
     expect(() => validateSaveV2({ ...good, savedAt: good.savedAt })).not.toThrow();
   });
-
   it('creates a no-op store when localStorage is absent or throws', async () => {
     vi.stubGlobal('localStorage', undefined);
     try {
@@ -356,7 +383,6 @@ describe('v2 save validation and persistence', () => {
     }
   });
 });
-
 describe('preview room & save import', () => {
   it('seeds an ephemeral tier preview with full stock', () => {
     const b = new LiveBridge(flags(), { previewRoom: 'grand-hall' });
@@ -364,7 +390,6 @@ describe('preview room & save import', () => {
     expect(st.tierId).toBe('grand-hall');
     expect(st.stock).toBe(stockCap('grand-hall'));
   });
-
   it('no-ops attachStore in preview mode', async () => {
     const b = new LiveBridge(flags(), { previewRoom: 'grand-hall' });
     const stub = store();

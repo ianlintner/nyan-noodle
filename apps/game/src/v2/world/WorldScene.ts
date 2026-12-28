@@ -10,6 +10,7 @@ import { CAT_MIDDLE, CAT_TOP, type Point, type RoomAnchors } from './roomAnchors
 import { createRoomStage, type RoomStageHandle } from './roomStage';
 import type { LiveBridge, BridgeNotice } from '../meta/liveBridge';
 import { createCatPool, type CatPoolHandle } from './actors/CatPool';
+import { createStaffPool, type StaffPoolHandle } from './actors/StaffPool';
 import { yDepth } from './depth';
 import { WorldLighting, type ShadowHandle, type TimeOfDayPhase } from './lighting';
 import { isReducedMotion } from '../ui/kit/motion';
@@ -35,6 +36,7 @@ export class WorldScene extends Phaser.Scene {
   private crowdZoomLevel?: number;
   private bridge?: LiveBridge;
   private cats?: CatPoolHandle;
+  private staff?: StaffPoolHandle;
   private lighting?: WorldLighting;
   private layoutKey = '';
   private drawnItems?: readonly BuildItem[];
@@ -89,6 +91,7 @@ export class WorldScene extends Phaser.Scene {
         () => this.bridge!.getState().save.state.regulars,
         () => this.getRoomAnchors(),
       );
+      this.staff = createStaffPool(this, () => this.getRoomAnchors());
     }
     // World first; UiScene starts cleanly above it on launch.
     this.scene.launch('ui');
@@ -220,6 +223,16 @@ export class WorldScene extends Phaser.Scene {
     // Cats first: the camera, shadows and UiScene all read where they stand now.
     const { day, phase } = bridge.getState();
     this.cats?.sync(day);
+    // A closed day's tick is frozen: tell the pool so a station timer that
+    // was armed at last call cannot pin the cook pose for the rest of the day.
+    const closed = day?.phase === 'closed';
+    this.staff?.sync(day?.stations ?? [], day?.tick ?? 0, phase === 'service', closed);
+    this.registry.set(
+      'v2ReadyStaff',
+      phase === 'service' && day
+        ? day.stations.flatMap((s) => (day.tick >= s.pepCooldownUntilTick ? [s.staffId] : []))
+        : [],
+    );
     this.follow(phase === 'service' ? day : null, deltaMs);
     this.syncShadows(day);
     this.updateBudget(deltaMs);
@@ -326,6 +339,8 @@ export class WorldScene extends Phaser.Scene {
     this.stage = undefined;
     this.cats?.destroy();
     this.cats = undefined;
+    this.staff?.destroy();
+    this.staff = undefined;
   }
 
   private updateCamera(): void {

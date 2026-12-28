@@ -21,7 +21,7 @@ type Command = Parameters<LiveBridge['enqueue']>[0];
 import { createOrderBubble, orderText, type OrderBubbleHandle } from './OrderBubble';
 import { createHudOverlay, type HudOverlayHandle } from './HudOverlay';
 import { createCounterDock, type CounterDockHandle } from './CounterDock';
-import type { CounterLayoutOpts } from './counterLayout';
+import { counterOptsFor, type CounterLayoutOpts } from './counterLayout';
 import { createTitleOverlay, type TitleOverlayHandle } from './TitleOverlay';
 import { createMorningTray, morningSlots, type MorningTrayHandle } from './MorningTray';
 import { createCoasterModal, type CoasterModalHandle } from './CoasterModal';
@@ -34,6 +34,7 @@ export class UiScene extends Phaser.Scene {
   private bridge?: LiveBridge;
   private vp?: ViewportModel;
   private catZones: Phaser.GameObjects.Zone[] = [];
+  private staffZones: Phaser.GameObjects.Zone[] = [];
   private bubbles: OrderBubbleHandle[] = [];
   private hud?: HudOverlayHandle;
   private counter?: CounterDockHandle;
@@ -205,6 +206,31 @@ export class UiScene extends Phaser.Scene {
     }
   }
 
+  /** NN-G4.3: up to two ready-to-pep staff zones, addressed by persistent staff id. */
+  private createStaffTargets(count: number): void {
+    while (this.staffZones.length < count) {
+      const id = `world.staff.${this.staffZones.length}`;
+      const zone = this.add.zone(0, 0, CAT_TARGET, CAT_TARGET).setOrigin(0, 0);
+      registerTarget(this, zone, {
+        id,
+        group: 'world',
+        zone: 'world',
+        uiW: CAT_TARGET,
+        uiH: CAT_TARGET,
+        words: 1,
+      });
+      zone.on('pointerdown', () => {
+        const staffId = (zone.getData('staffId') as number | undefined) ?? -1;
+        const day = this.bridge?.getState().day;
+        const station = day?.stations.find((s) => s.staffId === staffId);
+        if (!day || !station || day.tick < station.pepCooldownUntilTick) return;
+        this.bridge?.enqueueUser({ t: 'pep', staff: staffId });
+      });
+      setTargetVisible(id, false);
+      this.staffZones.push(zone);
+    }
+  }
+
   private onCatTap(seat: number): void {
     const bridge = this.bridge;
     const day = bridge?.getState().day;
@@ -267,17 +293,10 @@ export class UiScene extends Phaser.Scene {
         this.coaster?.sync(vp, state.lastReport, day?.tally.perfects ?? 0);
       }
     }
-    const opts: CounterLayoutOpts = {
-      manualServe: state.save.manualServe,
-      phase: day?.phase ?? 'lull',
-      hasBroth: day?.counter.broth !== null && day?.counter.broth !== undefined,
-      hasNoodles: day?.counter.noodleScore !== null && day?.counter.noodleScore !== undefined,
-      toppingCount:
-        day?.counter.focusCatId !== null && day?.counter.focusCatId !== undefined
-          ? (day.cats.find((c) => c.id === day.counter.focusCatId)?.requiredToppings.length ?? 0)
-          : 0,
-      hasActiveEvent: day?.events.some((e) => !e.resolved) ?? false,
-    };
+    const opts: CounterLayoutOpts = counterOptsFor(
+      { manualServe: state.save.manualServe, day, tick: day?.tick ?? 0 },
+      live.isGoldRimOrder,
+    );
     this.counter?.sync(opts, day);
     this.counter?.setVisible(service);
     this.ftue?.sync(service);
@@ -331,10 +350,13 @@ export class UiScene extends Phaser.Scene {
             vp,
             anchors,
             focusedCatId: day?.counter.focusCatId ?? undefined,
+            readyStaffIds:
+              (this.registry.get('v2ReadyStaff') as readonly number[] | undefined) ?? [],
           }).zones
         : [];
     // The plan is complete: a seat that is not in it has no hit box and no bubble.
-    const zoneAt = new Map(plan.map((z) => [z.seat, z]));
+    const staffPlan = plan.filter((z) => z.staffId !== undefined);
+    const zoneAt = new Map(plan.filter((z) => z.staffId === undefined).map((z) => [z.seat, z]));
     for (let seat = 0; seat < count; seat++) {
       const id = `world.cat.${seat}`;
       const target = zoneAt.get(seat);
@@ -351,7 +373,24 @@ export class UiScene extends Phaser.Scene {
         zone.setSize(target.rect.w, target.rect.h);
       zone.setPosition(target.rect.x, target.rect.y);
       setTargetBounds(id, target.rect);
-      this.bubbles[seat]!.sync(target, orderText(cat, live.YAWN_WAIT_TICKS));
+      const gold = (day?.stations.length ?? 0) > 0 && live.isGoldRimOrder(cat, true);
+      this.bubbles[seat]!.sync(target, orderText(cat, live.YAWN_WAIT_TICKS), gold);
     }
+    // Zones are bound by *station index* (not compacted plan order) so a cooldown or a
+    // clipped neighbour never changes which hire a tap addresses.
+    const staffCount = Math.min(5, day?.stations.length ?? 0);
+    this.createStaffTargets(staffCount);
+    this.staffZones.forEach((zone, idx) => {
+      const target = staffPlan.find((z) => z.staffIndex === idx);
+      const on = !!target && service;
+      zone
+        .setActive(on)
+        .setVisible(on)
+        .setData('staffId', target?.staffId ?? -1);
+      setTargetVisible(`world.staff.${idx}`, on);
+      if (!target) return;
+      zone.setPosition(target.rect.x, target.rect.y);
+      setTargetBounds(`world.staff.${idx}`, target.rect);
+    });
   }
 }

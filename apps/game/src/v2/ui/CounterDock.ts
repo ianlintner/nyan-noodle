@@ -10,7 +10,9 @@ import { setTextVisible } from './audit';
 import { setTargetVisible } from './hit';
 import {
   allCounterSlots,
+  isAutoSlot,
   layoutCounter,
+  slotLabel,
   type CounterLayoutOpts,
   type CounterSlot,
   type CounterSlotId,
@@ -31,6 +33,7 @@ const LABELS: Partial<Record<CounterSlotId, string>> = {
   'counter.basket': 'NDL',
   'counter.sweep': 'CLN',
   'counter.event': 'EVT',
+  'counter.pep': 'PEP!',
 };
 const TOP_LABELS: Readonly<Record<string, string>> = {
   chashu: 'PORK',
@@ -41,19 +44,15 @@ const TOP_LABELS: Readonly<Record<string, string>> = {
   corn: 'CORN',
 };
 
-/** Pure gesture thresholds: hold >= 220 ms, basket sweep over 2400 ms. */
+/** Pure gesture thresholds and release/cancel decisions shared with unit tests. */
 export const BASKET_SWEEP_MS = 2400;
 export const isLadleHold = (elapsedMs: number): boolean => elapsedMs >= HOLD_TRIGGER_MS;
-/** pointerout cancels a live drag-out; the release out that follows pointerup
- * is not a cancellation (touch release emits pointerout after pointerup). */
+/** Drag-out cancels; touch release emits pointerout after pointerup, so ignore. */
 export const ladleCommitEvent = (
   event: 'up' | 'out',
   pointer?: { readonly isDown?: boolean; readonly wasTouch?: boolean },
 ): 'commit' | 'cancel' | 'ignore' => {
   if (event === 'up') return 'commit';
-  // A genuine drag-out happens while the pointer is still down. On touch/mouse
-  // release Phaser emits pointerout with isDown=false after pointerup; the
-  // gesture has already been handled by then, so it must be ignored.
   return pointer && pointer.isDown === false ? 'ignore' : 'cancel';
 };
 export const verbSfx = (id: CounterSlotId): 'boil' | 'sizzle' | 'topping' | 'serveOk' | 'click' =>
@@ -63,7 +62,7 @@ export const verbSfx = (id: CounterSlotId): 'boil' | 'sizzle' | 'topping' | 'ser
       ? 'serveOk'
       : id === 'counter.basket'
         ? 'sizzle'
-        : id === 'counter.sweep' || id === 'counter.event'
+        : id === 'counter.sweep' || id === 'counter.event' || id === 'counter.pep'
           ? 'click'
           : 'topping';
 export const basketCursor = (elapsedMs: number): number => {
@@ -76,6 +75,7 @@ type Widget = {
   handle: BaseButtonHandle;
   label: Phaser.GameObjects.BitmapText;
   slot: CounterSlot;
+  base: string;
   detach: (() => void) | null;
 };
 
@@ -98,12 +98,9 @@ export function createCounterDock(
   let slots: CounterSlots = { row1: [], row2: [] };
   let visible = true;
   let activeIds = new Set<CounterSlotId>();
+  let currentOpts: CounterLayoutOpts | null = null;
   let basketDownAt = 0;
 
-  // The stacked-phone dock is 40% of the screen. A code-drawn bowl fills the
-  // lower half with existing palette colours (no new generated art). It is
-  // scenery, kept painted on title/closing in portrait so the strip above Play
-  // is never a blank gap.
   const art = scene.add.graphics().setPosition(dock.x, dock.y);
   const isStacked = (): boolean =>
     (scene.registry.get('v2Viewport') as { family?: string } | undefined)?.family === 'stacked';
@@ -119,8 +116,6 @@ export function createCounterDock(
     art.fillRect(0, 0, r.w, r.h);
     art.lineStyle(1, hexToNumber(PALETTE_V2.woodUmber), 0.35);
     for (let y = 8; y < r.h; y += 16) art.lineBetween(0, y, r.w, y);
-    // The upper dock is visible on title/closing in portrait. A low-contrast
-    // tile frieze keeps that strip painted instead of an empty plank field.
     for (let y = 4; y < Math.min(r.h, 84); y += 12) {
       for (let x = (y / 12) % 2 ? 0 : 12; x < r.w; x += 24) {
         art.fillStyle(hexToNumber(PALETTE_V2.woodUmber), 0.22);
@@ -269,6 +264,9 @@ export function createCounterDock(
       else if (id === 'counter.event') {
         const event = day?.events.find((e) => !e.resolved);
         if (event) cmd = { t: 'event', id: event.id, action: 'clear' };
+      } else if (id === 'counter.pep') {
+        const staffId = currentOpts?.readyPepStaffId;
+        if (staffId !== null && staffId !== undefined) cmd = { t: 'pep', staff: staffId };
       } else if (id.startsWith('counter.top.')) {
         const index = Number(id.slice('counter.top.'.length));
         const topping = focused(day)?.requiredToppings[index];
@@ -300,17 +298,18 @@ export function createCounterDock(
       group: 'counter',
     });
     const index = Number(slot.id.slice('counter.top.'.length));
+    const base =
+      LABELS[slot.id] ?? toppingLabel(focused(bridge.getState().day)?.requiredToppings[index]);
     const label = createPixelText(scene, {
       id: `${slot.id}.label`,
       x: slot.rect.x + 2,
       y: slot.rect.y + 12,
-      text:
-        LABELS[slot.id] ?? toppingLabel(focused(bridge.getState().day)?.requiredToppings[index]),
+      text: base,
       role: 'body',
       color: 'ink',
       parentRect: slot.rect,
     });
-    const widget: Widget = { handle, label, slot, detach: null };
+    const widget: Widget = { handle, label, slot, base, detach: null };
     bind(widget);
     widgets.set(slot.id, widget);
     return widget;
@@ -331,23 +330,24 @@ export function createCounterDock(
     }
   };
 
-  /** Single source of truth: container, label and audit registry flip together. */
   const showWidget = (id: CounterSlotId, widget: Widget, on = activeIds.has(id) && visible) => {
     widget.handle.setVisible(on);
     setTargetVisible(id, on);
     widget.label.setVisible(on);
     setTextVisible(`${id}.label`, on);
+    const dim = on && currentOpts !== null && isAutoSlot(id, currentOpts) ? 0.55 : 1;
+    widget.handle.container.setAlpha(dim);
+    widget.label.setAlpha(dim);
+    widget.label.setText(on ? slotLabel(id, widget.base, currentOpts) : widget.label.text);
   };
   const applyVisibility = (): void => {
     for (const [id, widget] of widgets) showWidget(id, widget);
   };
-  /** Retitle a topping widget then re-show it (requiredToppings is by slot). */
   const refreshToppingLabel = (id: string, widget: Widget, day: LiveDay | null): void => {
     const topping = focused(day)?.requiredToppings[Number(id.slice('counter.top.'.length))];
-    if (topping) widget.label.setText(toppingLabel(topping));
+    if (topping) widget.base = toppingLabel(topping);
     showWidget(id as CounterSlotId, widget);
   };
-  /** Mirrors applyVisibility() against the drawn objects, not just flags. */
   const widgetShown = (id: CounterSlotId): boolean => {
     const widget = widgets.get(id);
     if (!widget) return false;
@@ -359,6 +359,7 @@ export function createCounterDock(
 
   return {
     sync(opts, day) {
+      currentOpts = opts;
       slots = layoutCounter(dock, opts);
       activeIds = new Set<CounterSlotId>(allCounterSlots(slots).map((s) => s.id));
       // place() re-registers audit text (resetting its visibility), so apply
@@ -371,9 +372,6 @@ export function createCounterDock(
     },
     setVisible(v) {
       visible = v;
-      // The dock's code-drawn bowl is scenery, not a service control. Keep it
-      // painted outside service too, otherwise portrait title/closing leave a
-      // blank strip immediately above Play.
       artShown = v || isStacked();
       art.setVisible(artShown);
       applyVisibility();

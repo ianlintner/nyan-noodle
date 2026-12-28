@@ -8,8 +8,10 @@ import { BUBBLE_H, BUBBLE_TAIL_H, BUBBLE_W } from './kit/bubble';
 import {
   catTarget,
   MAX_WORLD_CAT_TARGETS,
+  MAX_WORLD_STAFF_TARGETS,
   planWorldTargets,
   worldToStageUi,
+  type LiveState,
   type WorldZone,
 } from './worldTargets';
 import {
@@ -271,5 +273,127 @@ describe('worldTargets', () => {
   it('clips scrolled-off seats out of the target list', () => {
     const away = { zoom: 2, scrollX: 900, scrollY: 900 };
     expect(plan('grand-hall', fullHouse('grand-hall'), vp, undefined, away)).toEqual([]);
+  });
+});
+
+/** The day with `n` hired stations (persistent staff ids 1..n). */
+const withStaff = (state: LiveState, n = 2): LiveState => ({
+  ...state,
+  day: {
+    ...state.day!,
+    stations: Array.from({ length: n }, (_, i) => ({
+      staffId: i + 1,
+      role: (['broth', 'noodles', 'toppings', 'floor', 'all-round'] as const)[i]!,
+      level: 1,
+      pepUntilTick: -1,
+      pepCooldownUntilTick: 0,
+      busyUntilTick: -1,
+    })),
+  },
+});
+const planStaff =
+  (
+    tier: ShopTierId,
+    state: LiveState,
+    view: Viewport,
+    extra: Partial<Parameters<typeof planWorldTargets>[0]> = {},
+  ) =>
+  (cam = cameraOn(tier, view)): readonly WorldZone[] =>
+    planWorldTargets({
+      state,
+      cam,
+      vp: view,
+      anchors: anchorsOf(tier),
+      readyStaffIds: [1, 2],
+      ...extra,
+    }).zones;
+const staffAt = (
+  tier: ShopTierId,
+  idx: number,
+  cam: ReturnType<typeof cameraOn>,
+  view: Viewport,
+) => {
+  const feet = anchorsOf(tier).staffAnchor(idx);
+  return worldToStageUi({ x: feet.x, y: feet.y - CAT_MIDDLE }, cam, view);
+};
+
+describe('ready staff world targets (NN-G4.3)', () => {
+  it.each(SCREENS)(
+    '%s keeps U5 <= 12, U3 >= 8 CSS px with staff and cats together',
+    (label, view) => {
+      for (const tier of TIERS) {
+        const state = withStaff(fullHouse(tier));
+        const cam = cameraOn(tier, view, 0);
+        const zones = planStaff(tier, state, view)(cam);
+        const cats = zones.filter((z) => z.staffId === undefined);
+        const staff = zones.filter((z) => z.staffId !== undefined);
+        expect(cats.length, label).toBeLessThanOrEqual(MAX_WORLD_CAT_TARGETS);
+        expect(staff.length, label).toBeLessThanOrEqual(MAX_WORLD_STAFF_TARGETS);
+        expect(zones.length, `${label} ${tier}: U5 <= 12`).toBeLessThanOrEqual(12);
+        for (let i = 0; i < zones.length; i++)
+          for (let j = i + 1; j < zones.length; j++) {
+            const css = (edgeGap(zones[i]!.rect, zones[j]!.rect) * view.uiZoom) / view.effDpr;
+            expect(css, `${label} ${tier}: U3`).toBeGreaterThanOrEqual(8 - HAIR);
+          }
+        for (const z of staff)
+          expect(
+            isIn(staffAt(tier, z.staffIndex ?? 0, cam, view), z.rect),
+            `${label} ${tier}`,
+          ).toBe(true);
+      }
+    },
+  );
+
+  it('never puts a box over another cat or staff centre, either actor type', () => {
+    for (const tier of ['ramen-bar', 'grand-hall'] as const) {
+      for (const view of [
+        vp,
+        ...SCREENS.filter(([l]) => l.startsWith('phone')).map(([, v]) => v),
+      ]) {
+        const state = withStaff(fullHouse(tier));
+        const cam = cameraOn(tier, view, 0);
+        for (const z of planStaff(tier, state, view)(cam)) {
+          for (const [i] of state.day!.seats.entries()) {
+            const own = z.staffId === undefined && z.seat === i;
+            if (!own)
+              expect(isIn(catAt(tier, i, cam, view), z.rect), `${tier}: over cat ${i}`).toBe(false);
+          }
+          for (const i of [0, 1]) {
+            if (z.staffIndex !== i)
+              expect(isIn(staffAt(tier, i, cam, view), z.rect), `${tier}: over staff ${i}`).toBe(
+                false,
+              );
+          }
+        }
+      }
+    }
+  });
+
+  it('offers ready staff in a partially occupied room and on a scrolled view', () => {
+    const tier = 'ramen-bar' as const;
+    const cam = cameraOn(tier, vp, 0);
+    const partial = planStaff(tier, withStaff(only(fullHouse(tier), [0, 1])), vp)(cam);
+    const staff = partial.filter((z) => z.staffId !== undefined);
+    expect(staff.length).toBeGreaterThan(0);
+    for (const z of staff)
+      expect(isIn(staffAt(tier, z.staffIndex ?? 0, cam, vp), z.rect)).toBe(true);
+    // Far-scrolled: nothing on the stage, so no phantom targets.
+    const away = { zoom: 2, scrollX: 900, scrollY: 900 };
+    expect(planStaff(tier, withStaff(fullHouse(tier)), vp)(away)).toEqual([]);
+  });
+
+  it('caps on placed staff: a clipped first hire never hides a second', () => {
+    const tier = 'ramen-bar' as const;
+    const base = anchorsOf(tier);
+    const onStage = base.staffAnchor(1);
+    const anchors: RoomAnchors = {
+      ...base,
+      staffAnchor: (idx) =>
+        idx === 0 ? { x: -10_000, y: -10_000 } : { x: onStage.x, y: onStage.y },
+    };
+    const cam = cameraOn(tier, vp, 0);
+    const state = withStaff(only(fullHouse(tier), [0]), 2);
+    const zones = planWorldTargets({ state, cam, vp, anchors, readyStaffIds: [1, 2] }).zones;
+    expect(zones.filter((z) => z.staffId !== undefined).map((z) => z.staffId)).toEqual([2]);
   });
 });
