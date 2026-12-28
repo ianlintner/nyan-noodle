@@ -26,6 +26,18 @@ export type WorldCamera = {
 export const MAX_WORLD_CAT_TARGETS = 4;
 /** Every cat target is one 30x30 UI px square. */
 export const CAT_TARGET = 30;
+/** On a phone a tap target must be at least this many CSS px on each side. */
+export const PHONE_TARGET_CSS = 44;
+
+/**
+ * The side of a cat target in UI px: 30 on desktop, and on a phone the smallest whole
+ * number of UI px that is at least 44 CSS px, so a low-quality phone (fewer device
+ * pixels per UI px) gets a larger box instead of a box under the finger's reach.
+ */
+export function catTarget(vp: Pick<ViewportModel, 'size' | 'effDpr' | 'uiZoom'>): number {
+  if (vp.size !== 'phone') return CAT_TARGET;
+  return Math.max(CAT_TARGET, Math.ceil((PHONE_TARGET_CSS * vp.effDpr) / vp.uiZoom));
+}
 /** Free space between two targets, in CSS px. */
 const GAP_CSS = 8;
 /**
@@ -108,7 +120,8 @@ export function planWorldTargets(opts: {
   if (!day) return { zones: [] };
   // All distances below are whole device px, and so is every place: the camera moves in them.
   const { stage, uiZoom } = vp;
-  const half = (CAT_TARGET / 2) * uiZoom;
+  const target = catTarget(vp);
+  const half = (target / 2) * uiZoom;
   const step = 2 * half + Math.ceil(GAP_CSS * vp.effDpr);
   // Edges of a hit box count as inside, and a tap can miss the middle of a cat by half a
   // CSS px. This much room keeps that tap on the right side of every edge.
@@ -197,10 +210,10 @@ export function planWorldTargets(opts: {
         seat,
         catId: cat.id,
         rect: {
-          x: box.x / uiZoom - CAT_TARGET / 2,
-          y: box.y / uiZoom - CAT_TARGET / 2,
-          w: CAT_TARGET,
-          h: CAT_TARGET,
+          x: box.x / uiZoom - target / 2,
+          y: box.y / uiZoom - target / 2,
+          w: target,
+          h: target,
         },
         bubble: { ...bubble, w: BUBBLE_W, h: BUBBLE_H },
         tail: tailAt(at.x / uiZoom, bubble.x),

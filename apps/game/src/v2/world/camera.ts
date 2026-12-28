@@ -26,6 +26,62 @@ export function cameraZoom(stage: Rect, room: RoomBounds, effDpr: number): numbe
   return Math.max(1, fit, minZ);
 }
 
+/** Free space between two cat targets, in CSS px (see `worldTargets`). */
+export const TAP_GAP_CSS = 8;
+/** Two stools are 64 world texels apart. */
+const SEAT_PITCH_TEXELS = 64;
+
+/**
+ * The zoom a phone needs for a row of four waiting cats to keep a tap box each. Boxes
+ * must sit `boxUi + gap` apart, in UI px: the box side the tap layer uses (`boxUi`,
+ * 30 UI px on desktop, more on a low-quality phone) and 8 CSS px of clear space. The
+ * four boxes collide at the fit zoom of most phones, so one cat of the four goes
+ * without a target. A phone with room keeps its fit zoom; never a fractional zoom.
+ */
+export function crowdZoom(boxUi: number, effDpr: number, uiZoom: number, base: number): number {
+  const step = boxUi * uiZoom + Math.ceil(TAP_GAP_CSS * effDpr);
+  void uiZoom;
+  return Math.max(base, Math.ceil(step / SEAT_PITCH_TEXELS));
+}
+
+/**
+ * The scroll the camera rests at for a crowd: the middle of the waiting cats that
+ * the stage can show at `zoom` (in bounds of `room`), so the group is centred and no
+ * cat of it is left out. Returns null when there is nothing to frame.
+ */
+export function crowdTarget(
+  stage: Rect,
+  room: RoomBounds,
+  zoom: number,
+  waiting: readonly FollowTarget[],
+  focus: FollowTarget | null,
+): FollowTarget | null {
+  if (waiting.length === 0) return null;
+  const spanX = stage.w / zoom;
+  const spanY = stage.h / zoom;
+  const centre = (axis: 'x' | 'y'): number => {
+    const total = axis === 'x' ? room.w : room.h;
+    const span = axis === 'x' ? spanX : spanY;
+    const sorted = [...waiting].sort((a, b) => a[axis] - b[axis]);
+    // The longest run of waiting cats that fits the picture at once; ties go to the run
+    // that holds the focused cat, then to the first (leftmost/topmost) one.
+    let best = sorted.slice(0, 1);
+    for (let i = 0; i < sorted.length; i++) {
+      let j = i;
+      while (j + 1 < sorted.length && sorted[j + 1]![axis] - sorted[i]![axis] <= span) j++;
+      const run = sorted.slice(i, j + 1);
+      const hasFocus = !!focus && run.some((p) => p[axis] === focus[axis]);
+      const bestHasFocus = !!focus && best.some((p) => p[axis] === focus[axis]);
+      if (run.length > best.length || (run.length === best.length && hasFocus && !bestHasFocus))
+        best = run;
+    }
+    const mid = (best[0]![axis] + best[best.length - 1]![axis]) / 2;
+    const half = span / 2;
+    return Math.min(Math.max(mid, half), Math.max(half, total - half));
+  };
+  return { x: centre('x'), y: centre('y') };
+}
+
 /**
  * Scroll in texels. At fit zoom the room is centred in the stage; at larger
  * zoom the follow target is centred and clamped to the room. Scroll is snapped
@@ -40,8 +96,9 @@ export function cameraScroll(
   effDpr: number,
   followTarget?: FollowTarget,
   anchorBottom = false,
+  zoomOverride?: number,
 ): WorldCamera {
-  const Z = cameraZoom(stage, room, effDpr);
+  const Z = zoomOverride && zoomOverride > 0 ? zoomOverride : cameraZoom(stage, room, effDpr);
   const fit = Math.min(Math.floor(stage.w / room.w), Math.floor(stage.h / room.h));
   const snap = (value: number): number => Math.round(value * Z) / Z;
   const maxScroll = (span: number, view: number): number =>
@@ -76,8 +133,9 @@ export function applyWorldCamera(
   effDpr: number,
   followTarget?: FollowTarget,
   anchorBottom = false,
+  zoomOverride?: number,
 ): WorldCamera {
-  const model = cameraScroll(stage, room, effDpr, followTarget, anchorBottom);
+  const model = cameraScroll(stage, room, effDpr, followTarget, anchorBottom, zoomOverride);
   cam
     .setViewport(stage.x, stage.y, stage.w, stage.h)
     .setOrigin(0, 0)

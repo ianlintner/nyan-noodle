@@ -6,7 +6,7 @@ import { CAT_MIDDLE, CAT_TOP } from '../world/roomAnchors';
 import type { Box, Pair } from './arrange';
 import { canArrange } from './arrangeOracle';
 import { BUBBLE_H, BUBBLE_TAIL_H, BUBBLE_W } from './kit/bubble';
-import { CAT_TARGET, MAX_WORLD_CAT_TARGETS } from './worldTargets';
+import { catTarget, MAX_WORLD_CAT_TARGETS } from './worldTargets';
 import {
   cameraOn,
   catAt,
@@ -24,7 +24,7 @@ describe('room for world targets', () => {
     // The rules once more, for a check that does not use the planner's own maths. Hit boxes
     // are in device px, bubbles in UI px.
     const { stage, uiZoom, effDpr } = view;
-    const half = (CAT_TARGET / 2) * uiZoom;
+    const half = (catTarget(view) / 2) * uiZoom;
     const miss = Math.ceil(effDpr / 2);
     const step = 2 * half + Math.ceil(8 * effDpr);
     const ui = stageOf(view);

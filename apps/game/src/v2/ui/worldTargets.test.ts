@@ -6,7 +6,7 @@ import { cameraScroll } from '../world/camera';
 import { CAT_MIDDLE, CAT_TOP, type RoomAnchors } from '../world/roomAnchors';
 import { BUBBLE_H, BUBBLE_TAIL_H, BUBBLE_W } from './kit/bubble';
 import {
-  CAT_TARGET,
+  catTarget,
   MAX_WORLD_CAT_TARGETS,
   planWorldTargets,
   worldToStageUi,
@@ -54,6 +54,7 @@ describe('worldTargets', () => {
     at: string,
   ): void => {
     const stage = stageOf(view);
+    const target = catTarget(view);
     // A tap can miss the middle of a cat by half a CSS px, and an edge counts as inside.
     const miss = view.effDpr / 2 / view.uiZoom;
     expect(zones.length, at).toBeLessThanOrEqual(MAX_WORLD_CAT_TARGETS);
@@ -69,11 +70,11 @@ describe('worldTargets', () => {
         if (seat === own) expect(isIn(cat, rect), `${at}: ${own} on its cat`).toBe(true);
         else if (isIn(cat, stage)) {
           const off = Math.max(
-            Math.abs(cat.x - rect.x - CAT_TARGET / 2),
-            Math.abs(cat.y - rect.y - CAT_TARGET / 2),
+            Math.abs(cat.x - rect.x - target / 2),
+            Math.abs(cat.y - rect.y - target / 2),
           );
           expect(off, `${at}: ${own} not on seat ${seat}`).toBeGreaterThanOrEqual(
-            CAT_TARGET / 2 + miss - HAIR,
+            target / 2 + miss - HAIR,
           );
         }
       }
@@ -95,6 +96,12 @@ describe('worldTargets', () => {
         const [a, b] = [zones[i]!, zones[j]!];
         const css = (edgeGap(a.rect, b.rect) * view.uiZoom) / view.effDpr;
         expect(css, `${at}: 8 CSS px between hit boxes`).toBeGreaterThanOrEqual(8 - HAIR);
+        // On a phone every tap box is at least 44 CSS px on each side, too.
+        if (view.size === 'phone') {
+          const side = (a.rect.w * view.uiZoom) / view.effDpr;
+          const tall = (b.rect.w * view.uiZoom) / view.effDpr;
+          expect(Math.min(side, tall), `${at}: 44 CSS px box`).toBeGreaterThanOrEqual(44 - HAIR);
+        }
         const [p, q] = [a, b].map(({ bubble }) => ({ ...bubble, h: BUBBLE_H + BUBBLE_TAIL_H }));
         expect(edgeGap(p!, q!), `${at}: bubbles stay readable`).toBeGreaterThanOrEqual(0);
       }

@@ -5,7 +5,7 @@ import type { V2Flags } from '../boot/flag';
 import { preloadV2Atlases } from '../boot/atlasFrame';
 import { preloadV2Assets } from '../boot/preload';
 import { ROOM_SIZES, roomZoom, type RoomId, type ViewportModel } from '../boot/viewport';
-import { applyWorldCamera, type FollowTarget } from './camera';
+import { applyWorldCamera, crowdTarget, crowdZoom, type FollowTarget } from './camera';
 import { CAT_MIDDLE, CAT_TOP, type RoomAnchors } from './roomAnchors';
 import { createRoomStage, type RoomStageHandle } from './roomStage';
 import type { LiveBridge, BridgeNotice } from '../meta/liveBridge';
@@ -14,6 +14,7 @@ import { yDepth } from './depth';
 import { WorldLighting, type ShadowHandle, type TimeOfDayPhase } from './lighting';
 import { isReducedMotion } from '../ui/kit/motion';
 import { triggerTierParticles } from './tierCelebration';
+import { catTarget } from '../ui/worldTargets';
 
 type LiveDay = NonNullable<ReturnType<LiveBridge['getState']>['day']>;
 
@@ -29,6 +30,8 @@ export class WorldScene extends Phaser.Scene {
   private backdrop?: Phaser.GameObjects.Rectangle;
   private stage?: RoomStageHandle;
   private followTarget?: FollowTarget;
+  /** Zoom for a crowd of four waiting cats on a phone; undefined at the fit zoom. */
+  private crowdZoomLevel?: number;
   private bridge?: LiveBridge;
   private cats?: CatPoolHandle;
   private lighting?: WorldLighting;
@@ -230,15 +233,41 @@ export class WorldScene extends Phaser.Scene {
   private follow(day: LiveDay | null, deltaMs: number): void {
     const { stage } = this.vp;
     const { w, h } = ROOM_SIZES[this.room];
-    const zoom = roomZoom(this.vp, this.room);
+    const base = roomZoom(this.vp, this.room);
+    // Four waiting cats on a phone need a wider view, or not all of them fit a row of
+    // 44 px tap boxes: widen the zoom and centre on the group.
+    const waiting = day?.cats.filter((c) => c.state === 'waiting') ?? [];
+    const crowd = this.vp.size === 'phone' && waiting.length >= 4 && !!this.cats;
+    const zoom = crowd ? crowdZoom(catTarget(this.vp), this.vp.effDpr, this.vp.uiZoom, base) : base;
+    const focus = day?.counter.focusCatId ?? null;
+    const feet = focus === null ? null : this.cats?.feetOf(focus);
+    const group = crowd
+      ? crowdTarget(
+          stage,
+          { w, h },
+          zoom,
+          waiting.map((c) => this.cats?.feetOf(c.id)).filter((p): p is FollowTarget => !!p),
+          feet ?? null,
+        )
+      : null;
     const fits = w * zoom <= stage.w && h * zoom <= stage.h;
-    if (!day || fits) {
+    if (!day || (fits && !group)) {
+      // Clear the zoom override before republishing the camera: updateCamera reads
+      // crowdZoomLevel, so clearing it afterwards would leave the old zoom on screen
+      // for another frame (and forever if nothing else changes).
+      const hadZoom = this.crowdZoomLevel !== undefined;
+      this.crowdZoomLevel = undefined;
       if (this.followTarget) this.setFollowTarget(undefined);
+      else if (hadZoom) this.updateCamera();
       return;
     }
-    const focus = day.counter.focusCatId;
-    const feet = focus === null ? null : this.cats?.feetOf(focus);
-    const goal = feet ? { x: feet.x, y: feet.y - CAT_MIDDLE } : this.getRoomAnchors().stoveCentre();
+    const goal =
+      group ?? (feet ? { x: feet.x, y: feet.y - CAT_MIDDLE } : this.getRoomAnchors().stoveCentre());
+    const override = zoom > base ? zoom : undefined;
+    if (this.crowdZoomLevel !== override) {
+      this.crowdZoomLevel = override;
+      this.updateCamera();
+    }
     const from = this.followTarget;
     // 14% of the way per 60 Hz frame, whatever the real frame rate is.
     const t = this.reducedMotion || !from ? 1 : 1 - 0.86 ** (deltaMs / (1000 / 60));
@@ -284,6 +313,7 @@ export class WorldScene extends Phaser.Scene {
       // the space above a bottom-anchored room. Upgraded rooms draw to a fixed
       // room bound, so anchoring them would leave a bare night-sky void.
       this.room === 'cart' && this.vp.family === 'side' && this.vp.size === 'desktop',
+      this.crowdZoomLevel,
     );
     this.registry.set('v2WorldCamera', camera);
     this.stage?.updateLayout(this.cameras.main);

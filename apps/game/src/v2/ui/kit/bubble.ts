@@ -71,17 +71,13 @@ export function bubbleOver(x: number, past: number, stageUi: Rect): readonly [nu
 export const tailAt = (x: number, bubbleX: number): number =>
   Math.max(TAIL_INSET, Math.min(BUBBLE_W - 1 - TAIL_INSET, Math.floor(x - bubbleX)));
 
-/** The pointer, open to the body above it. Its tip is the pixel at (0, 2), where (0, 0) is
- * the origin of the graphics object. Without the explicit origin a container gives it the
- * middle of its box, and the drawn tip would end up 2.5 px left of and 0.5 px above its
- * place. */
+/** The pointer, open to the body above it. Its tip is the pixel at (0, 2). */
 function makePointer(scene: Phaser.Scene): Phaser.GameObjects.Graphics {
   const gfx = scene.add.graphics();
   gfx.fillStyle(sliceColor(SLICE_SKINS.bubble_cream.edge));
   for (let row = 0; row < BUBBLE_TAIL_H; row++) gfx.fillRect(row - 2, row, 5 - 2 * row, 1);
   gfx.fillStyle(sliceColor(SLICE_SKINS.bubble_cream.fill));
   gfx.fillRect(-2, -2, 5, 2).fillRect(-1, 0, 3, 1).fillRect(0, 1, 1, 1);
-  gfx.setOrigin(0, 0);
   return gfx;
 }
 

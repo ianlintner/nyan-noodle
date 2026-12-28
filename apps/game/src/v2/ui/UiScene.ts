@@ -346,6 +346,9 @@ export class UiScene extends Phaser.Scene {
         this.bubbles[seat]!.sync(null, 'SHO');
         continue;
       }
+      // A phone target may be larger than the 30 UI px it is made at (44 CSS px floor).
+      if (zone.width !== target.rect.w || zone.height !== target.rect.h)
+        zone.setSize(target.rect.w, target.rect.h);
       zone.setPosition(target.rect.x, target.rect.y);
       setTargetBounds(id, target.rect);
       this.bubbles[seat]!.sync(target, orderText(cat, live.YAWN_WAIT_TICKS));
