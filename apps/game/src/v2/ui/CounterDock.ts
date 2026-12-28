@@ -12,6 +12,7 @@ import {
   allCounterSlots,
   isAutoSlot,
   layoutCounter,
+  slotLabel,
   type CounterLayoutOpts,
   type CounterSlot,
   type CounterSlotId,
@@ -43,19 +44,15 @@ const TOP_LABELS: Readonly<Record<string, string>> = {
   corn: 'CORN',
 };
 
-/** Pure gesture thresholds: hold >= 220 ms, basket sweep over 2400 ms. */
+/** Pure gesture thresholds and release/cancel decisions shared with unit tests. */
 export const BASKET_SWEEP_MS = 2400;
 export const isLadleHold = (elapsedMs: number): boolean => elapsedMs >= HOLD_TRIGGER_MS;
-/** pointerout cancels a live drag-out; the release out that follows pointerup
- * is not a cancellation (touch release emits pointerout after pointerup). */
+/** Drag-out cancels; touch release emits pointerout after pointerup, so ignore. */
 export const ladleCommitEvent = (
   event: 'up' | 'out',
   pointer?: { readonly isDown?: boolean; readonly wasTouch?: boolean },
 ): 'commit' | 'cancel' | 'ignore' => {
   if (event === 'up') return 'commit';
-  // A genuine drag-out happens while the pointer is still down. On touch/mouse
-  // release Phaser emits pointerout with isDown=false after pointerup; the
-  // gesture has already been handled by then, so it must be ignored.
   return pointer && pointer.isDown === false ? 'ignore' : 'cancel';
 };
 export const verbSfx = (id: CounterSlotId): 'boil' | 'sizzle' | 'topping' | 'serveOk' | 'click' =>
@@ -78,6 +75,7 @@ type Widget = {
   handle: BaseButtonHandle;
   label: Phaser.GameObjects.BitmapText;
   slot: CounterSlot;
+  base: string;
   detach: (() => void) | null;
 };
 
@@ -300,17 +298,18 @@ export function createCounterDock(
       group: 'counter',
     });
     const index = Number(slot.id.slice('counter.top.'.length));
+    const base =
+      LABELS[slot.id] ?? toppingLabel(focused(bridge.getState().day)?.requiredToppings[index]);
     const label = createPixelText(scene, {
       id: `${slot.id}.label`,
       x: slot.rect.x + 2,
       y: slot.rect.y + 12,
-      text:
-        LABELS[slot.id] ?? toppingLabel(focused(bridge.getState().day)?.requiredToppings[index]),
+      text: base,
       role: 'body',
       color: 'ink',
       parentRect: slot.rect,
     });
-    const widget: Widget = { handle, label, slot, detach: null };
+    const widget: Widget = { handle, label, slot, base, detach: null };
     bind(widget);
     widgets.set(slot.id, widget);
     return widget;
@@ -339,14 +338,14 @@ export function createCounterDock(
     const dim = on && currentOpts !== null && isAutoSlot(id, currentOpts) ? 0.55 : 1;
     widget.handle.container.setAlpha(dim);
     widget.label.setAlpha(dim);
-    if (on && id === 'counter.pep') widget.label.setText('Pep!');
+    widget.label.setText(on ? slotLabel(id, widget.base, currentOpts) : widget.label.text);
   };
   const applyVisibility = (): void => {
     for (const [id, widget] of widgets) showWidget(id, widget);
   };
   const refreshToppingLabel = (id: string, widget: Widget, day: LiveDay | null): void => {
     const topping = focused(day)?.requiredToppings[Number(id.slice('counter.top.'.length))];
-    if (topping) widget.label.setText(toppingLabel(topping));
+    if (topping) widget.base = toppingLabel(topping);
     showWidget(id as CounterSlotId, widget);
   };
   const widgetShown = (id: CounterSlotId): boolean => {

@@ -205,9 +205,11 @@ export class UiScene extends Phaser.Scene {
         words: 1,
       });
       zone.on('pointerdown', () => {
+        const staffId = (zone.getData('staffId') as number | undefined) ?? -1;
         const day = this.bridge?.getState().day;
-        if (!day || day.tick < (day.stations[idx]?.pepCooldownUntilTick ?? 0)) return;
-        this.bridge?.enqueueUser({ t: 'pep', staff: idx });
+        const station = day?.stations.find((s) => s.staffId === staffId);
+        if (!day || !station || day.tick < station.pepCooldownUntilTick) return;
+        this.bridge?.enqueueUser({ t: 'pep', staff: staffId });
       });
       setTargetVisible(id, false);
       this.staffZones.push(zone);
@@ -296,7 +298,7 @@ export class UiScene extends Phaser.Scene {
           day.stations.length > 0,
         ),
       readyPepStaffId:
-        day?.stations.flatMap((s, i) => (day.tick >= s.pepCooldownUntilTick ? [i] : []))[0] ?? null,
+        day?.stations.find((s) => day.tick >= s.pepCooldownUntilTick)?.staffId ?? null,
     };
     this.counter?.sync(opts, day);
     this.counter?.setVisible(service);
@@ -355,10 +357,8 @@ export class UiScene extends Phaser.Scene {
               (this.registry.get('v2ReadyStaff') as readonly number[] | undefined) ?? [],
           }).zones
         : [];
-    // The plan is complete: a seat that is not in it has no hit box and no bubble.
     const staffPlan = plan.filter((z) => z.staffId !== undefined);
     const zoneAt = new Map(plan.filter((z) => z.staffId === undefined).map((z) => [z.seat, z]));
-    const hasStaff = (day?.stations.length ?? 0) > 0;
     for (let seat = 0; seat < count; seat++) {
       const id = `world.cat.${seat}`;
       const target = zoneAt.get(seat);
@@ -377,15 +377,19 @@ export class UiScene extends Phaser.Scene {
         target.bubbleFrom,
         orderText(cat, live.YAWN_WAIT_TICKS),
         true,
-        hasStaff && live.isGoldRimOrder(cat, true),
+        (day?.stations.length ?? 0) > 0 && live.isGoldRimOrder(cat, true),
       );
     }
     this.createStaffTargets(2);
+    const staffOrder = [...staffPlan].sort((a, b) => (a.staffIndex ?? 0) - (b.staffIndex ?? 0));
     this.staffZones.forEach((zone, i) => {
       const id = `world.staff.${i}`;
-      const target = staffPlan[i];
+      const target = staffOrder[i];
       const on = !!target && service && !!vp;
-      zone.setActive(on).setVisible(on);
+      zone
+        .setActive(on)
+        .setVisible(on)
+        .setData('staffId', target?.staffId ?? -1);
       setTargetVisible(id, on);
       if (target) {
         zone.setPosition(target.rect.x, target.rect.y);

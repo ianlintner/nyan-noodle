@@ -133,16 +133,31 @@ test.describe('NN-G4.3 staff service', () => {
       expect(staff.length).toBeGreaterThan(0);
       const pep = (await snap(page)).targets.find((t) => t.id === 'counter.pep')!;
       expect(pep.visible).not.toBe(false);
-      const before = await page.evaluate(
-        () => (window as unknown as Hooks).__nyanV2!.bridgeCommands!().length,
-      );
       await tap(page, 'counter.pep');
       await page.evaluate(() => (window as unknown as Hooks).__nyanV2!.bridgeAdvance!(100));
       const cmds = await page.evaluate(() =>
         (window as unknown as Hooks).__nyanV2!.bridgeCommands!(),
       );
-      expect(cmds.length).toBeGreaterThan(before);
-      expect(cmds.some((c) => c.cmd.t === 'pep')).toBe(true);
+      const pepCmd = cmds.at(-1)?.cmd as { t: string; staff?: number } | undefined;
+      expect(pepCmd?.t).toBe('pep');
+      expect(pepCmd?.staff, 'dock Pep addresses the persistent staff id').toBe(1);
+      // The world zone carries the same persistent id, not its compacted slot.
+      const worldStaff = (await snap(page)).targets.find((t) => t.id === 'world.staff.1');
+      if (worldStaff) {
+        const n = await page.evaluate(
+          () => (window as unknown as Hooks).__nyanV2!.bridgeCommands!().length,
+        );
+        await tap(page, 'world.staff.1');
+        await page.evaluate(() => (window as unknown as Hooks).__nyanV2!.bridgeAdvance!(100));
+        const worldCmds = await page.evaluate(() =>
+          (window as unknown as Hooks).__nyanV2!.bridgeCommands!(),
+        );
+        const cmd = worldCmds
+          .slice(n)
+          .map((c) => c.cmd)
+          .find((c) => c.t === 'pep') as { staff?: number } | undefined;
+        expect(cmd?.staff, 'world Pep addresses the second hire by id').toBe(2);
+      }
       // Gold-rim orders carry the '*' marker; routine bowls never do. Advance
       // the simulated clock while polling because arrival cadence is seeded.
       await expect

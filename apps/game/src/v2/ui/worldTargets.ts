@@ -37,6 +37,8 @@ export type WorldZone = {
   readonly catId: number;
   /** NN-G4.3: set for a ready staff target, in place of a customer cat. */
   readonly staffId?: number;
+  /** Station position (0-based), used only to find the world anchor. */
+  readonly staffIndex?: number;
   /** The hit box, over the middle of the cat. */
   readonly rect: Rect;
   /** What `OrderBubble.sync` hangs the bubble from, so that it clears the head. */
@@ -46,6 +48,7 @@ type Candidate = {
   readonly seat: number;
   readonly cat: CatVisit | null;
   readonly staffId?: number;
+  readonly staffIndex?: number;
   readonly at: Point;
 };
 
@@ -107,11 +110,13 @@ export function planWorldTargets(opts: {
     if (onStage(at)) seated.push({ seat, cat, at });
   });
   const staff: Candidate[] = [];
-  (opts.readyStaffIds ?? []).slice(0, MAX_WORLD_STAFF_TARGETS).forEach((staffId, idx) => {
-    const feet = anchors.staffAnchor(staffId);
+  for (const staffId of opts.readyStaffIds ?? []) {
+    const idx = (day.stations ?? []).findIndex((s) => s.staffId === staffId);
+    if (idx < 0) continue;
+    const feet = anchors.staffAnchor(idx);
     const at = worldToStageUi({ x: feet.x, y: feet.y - CAT_MIDDLE }, cam, vp);
-    if (onStage(at)) staff.push({ seat: idx, cat: null, staffId, at });
-  });
+    if (onStage(at)) staff.push({ seat: idx, cat: null, staffId, staffIndex: idx, at });
+  }
   const order = [...seated].sort((a, b) => {
     const byRank = rank(a.cat!, focusedCatId) - rank(b.cat!, focusedCatId);
     if (byRank !== 0) return byRank;
@@ -137,8 +142,9 @@ export function planWorldTargets(opts: {
     if (!onStage(p)) return false;
     const { rect, bubble } = boxes(p);
     if (!zones.every((z) => apart(z.rect, rect, gap) && apart(z.bubble, bubble, 0))) return false;
-    // Never hover a tap box over the middle of another occupied stool.
-    const others = own.cat ? seated : staff;
+    // Never hover a tap box over the middle of another occupied stool or a
+    // ready staff cat, regardless of which actor type owns the box.
+    const others = [...seated, ...staff];
     return others.every(
       (o) => o === own || Math.abs(o.at.x - p.x) >= HALF || Math.abs(o.at.y - p.y) >= HALF,
     );
@@ -166,7 +172,7 @@ export function planWorldTargets(opts: {
       zones.push({
         seat: c.seat,
         catId: c.cat?.id ?? -1,
-        ...(c.staffId !== undefined ? { staffId: c.staffId } : {}),
+        ...(c.staffId !== undefined ? { staffId: c.staffId, staffIndex: c.staffIndex } : {}),
         ...boxes(at),
       });
   };

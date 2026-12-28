@@ -7,7 +7,9 @@ import {
   COUNTER_GAP,
   COUNTER_PAD,
   COUNTER_SLOT,
+  isAutoSlot,
   layoutCounter,
+  slotLabel,
   type CounterLayoutOpts,
 } from './counterLayout';
 import { ladleCommitEvent, verbSfx } from './CounterDock';
@@ -164,5 +166,27 @@ describe('counterLayout', () => {
     for (let i = 0; i < busy.length; i++)
       for (let j = i + 1; j < busy.length; j++)
         expect(overlap(busy[i]!.rect, busy[j]!.rect)).toBe(false);
+  });
+
+  it('labels automated controls AUTO and keeps gold-rim controls full brightness', () => {
+    const opts: CounterLayoutOpts = {
+      phase: 'rush',
+      manualServe: true,
+      hasBroth: true,
+      hasNoodles: true,
+      toppingCount: 2,
+      hasActiveEvent: false,
+      readyPepStaffId: null,
+      brothAuto: true,
+      noodlesAuto: true,
+      toppingsAuto: true,
+      isGoldRim: false,
+    };
+    expect(slotLabel('counter.pot', 'POT', opts)).toBe('AUTO');
+    expect(isAutoSlot('counter.basket', opts)).toBe(true);
+    expect(isAutoSlot('counter.top.0', opts)).toBe(true);
+    expect(isAutoSlot('counter.serve', opts)).toBe(false);
+    expect(slotLabel('counter.pot', 'POT', { ...opts, isGoldRim: true })).toBe('POT');
+    expect(isAutoSlot('counter.basket', { ...opts, isGoldRim: true })).toBe(false);
   });
 });

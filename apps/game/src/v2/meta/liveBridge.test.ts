@@ -140,62 +140,64 @@ describe('LiveBridge commands, focus and settle', () => {
   });
   it('switches routine -> gold-rim -> routine focus and cancels station timers', () => {
     const b = inService();
-    const stationStub = {
+    const day = () => b.getState().day!;
+    const station = {
       staffId: 1,
-      role: 'broth',
+      role: 'broth' as const,
       level: 1,
       pepUntilTick: -1,
       pepCooldownUntilTick: 0,
-      busyUntilTick: -1,
-    } as const;
-    b.enqueue({ t: 'focus', cat: 1 });
-    b.advance(100);
-    const routine = {
-      ...b.getState().day!.cats[0]!,
-      id: 101,
+      busyUntilTick: 99,
+    };
+    const base = {
+      ...day().cats[0]!,
       seat: 0,
-      state: 'waiting',
+      state: 'waiting' as const,
       served: false,
       stateSinceTick: 10,
       regularIndex: null,
       requiredToppings: [],
     };
-    const gold = { ...routine, id: 102, seat: 1, stateSinceTick: 11, regularIndex: 3 };
+    const routine = { ...base, id: 101 };
+    const gold = { ...base, id: 102, seat: 1, stateSinceTick: 11, regularIndex: 3 };
+    const routine2 = { ...base, id: 103, seat: 2, stateSinceTick: 12 };
+    // autoFocus() runs inside advance(); the command log proves the choice.
+    const focusCommands = () =>
+      b
+        .getRunSnapshot()
+        .commandLog.filter((s) => s.cmd.t === 'focus')
+        .map((s) => (s.cmd as { cat: number }).cat);
+    (day() as unknown as { stations: unknown[] }).stations = [station];
     const setCats = (cats: unknown[]) => {
-      (b.getState() as unknown as { day: { cats: unknown[] } }).day.cats = cats;
+      (day() as unknown as { cats: unknown[] }).cats = cats;
     };
-    const dayMut = b.getState().day as unknown as { counter: { focusCatId: number | null } };
-    const cmds = b as unknown as { queuedCmds: unknown[]; autoFocus(): void };
-    const auto = () => {
-      cmds.queuedCmds = [];
-      cmds.autoFocus();
+    const focus = (id: number | null) => {
+      (day().counter as unknown as { focusCatId: number | null }).focusCatId = id;
     };
-    const queuedFocus = () =>
-      (b as unknown as { queuedCmds: { t: string; cat?: number }[] }).queuedCmds.find(
-        (c) => c.t === 'focus',
-      ) as { cat: number } | undefined;
-    (b.getState().day as unknown as { stations: unknown[] }).stations = [stationStub];
-    dayMut.counter.focusCatId = null;
-    setCats([routine, gold, { ...routine, id: 103, seat: 2, stateSinceTick: 12, regularIndex: 4 }]);
-    auto();
-    expect(queuedFocus()?.cat).toBe(102);
-    setCats([
-      routine,
-      { ...gold, state: 'eating', served: true },
-      { ...routine, id: 103, seat: 2, stateSinceTick: 12, regularIndex: null },
-    ]);
-    auto();
-    expect(queuedFocus()?.cat).toBe(101);
-    setCats([{ ...routine, id: 104, stateSinceTick: 1 }, gold]);
-    dayMut.counter.focusCatId = 104;
-    auto();
-    expect(queuedFocus()).toBeUndefined();
-    b.enqueueUser({ t: 'focus', cat: 102 });
+    setCats([routine, gold, routine2]);
+    focus(null);
+    const before = focusCommands().length;
     b.advance(100);
-    const after = b.getState().day!;
-    expect(after.counter.focusCatId).toBe(102);
-    expect(after.counter.broth).toBeNull();
-    expect(after.stations.every((s) => s.busyUntilTick <= after.tick)).toBe(true);
+    expect(focusCommands().slice(before)).toEqual([102]);
+    expect(day().counter.focusCatId).toBe(102);
+    expect(day().counter.broth).toBeNull();
+    expect(day().stations.every((s) => s.busyUntilTick < 99)).toBe(true);
+
+    setCats([routine, { ...gold, state: 'eating', served: true }, routine2]);
+    const mid = focusCommands().length;
+    b.advance(100);
+    expect(focusCommands().slice(mid)).toEqual([101]);
+    expect(day().counter.focusCatId).toBe(101);
+    expect(day().counter.broth).toBeNull();
+    expect(day().stations.every((s) => s.busyUntilTick < 99)).toBe(true);
+
+    // A manual focus tap is never stolen while its cat remains waiting.
+    setCats([{ ...routine, id: 104, stateSinceTick: 1 }, gold]);
+    focus(104);
+    const manual = focusCommands().length;
+    b.advance(100);
+    expect(focusCommands().slice(manual)).toEqual([]);
+    expect(day().counter.focusCatId).toBe(104);
   });
   it('coalesces events into one notice per advance', () => {
     const b = inService();

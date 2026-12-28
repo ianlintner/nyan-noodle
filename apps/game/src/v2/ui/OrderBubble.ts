@@ -52,6 +52,12 @@ export function createOrderBubble(scene: Phaser.Scene, id: string): OrderBubbleH
   const rim = scene.add.graphics();
   const markerId = `${id}.goldMarker`;
   let marker: Phaser.GameObjects.BitmapText | null = null;
+  /** Keep the rim over the bubble skin even after a recipe-text replacement. */
+  const rimAbove = (): void => {
+    const depth = (bubble.container.depth ?? 0) + 1;
+    rim.setDepth(depth);
+    if (marker) marker.setDepth(depth + 1);
+  };
   const clearRim = (): void => {
     rim.clear();
     if (marker) {
@@ -107,6 +113,7 @@ export function createOrderBubble(scene: Phaser.Scene, id: string): OrderBubbleH
       bubble.setVisible(true);
       if (goldRim) {
         drawRim(at);
+        rimAbove();
         rim.setVisible(true);
       } else {
         clearRim();

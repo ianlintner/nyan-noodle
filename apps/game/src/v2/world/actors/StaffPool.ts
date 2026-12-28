@@ -1,5 +1,5 @@
 /**
- * NN-G4.3 hired staff actors. One stable actor per station index, standing at
+ * NN-G4.3 hired staff actors. One stable actor per station, standing at
  * `getRoomAnchors().staffAnchor(idx)`. Prefers the A2.3 coat/uniform frames when
  * the atlas has them and falls back cleanly to A1 coats + accessory frames.
  * Zero input targets: UiScene registers `world.staff.<idx>` tap zones.
@@ -15,28 +15,46 @@ import { catFrameKey, type V2Coat } from './CatActor';
 
 type StaffState = NonNullable<ReturnType<LiveBridge['getState']>['day']>['stations'][number];
 
-/** Momo/Taro/Mochi/Kiki/Pudding, in hire order. Sakura is not a staff coat. */
 export const STAFF_COATS: readonly V2Coat[] = ['grey', 'tabby', 'tabby', 'black', 'white'];
 export const STAFF_ACCESSORIES: readonly string[] = ['scarf', 'apron', 'bow', 'bell', 'apron'];
+const ANIM_FRAMES = 4;
 
 /** Which atlas accessory/anim set is available for this station's upgrade tier. */
 export function staffVisual(
-  staff: Pick<StaffState, 'level' | 'busyUntilTick'>,
+  staff: Pick<StaffState, 'level' | 'busyUntilTick' | 'pepUntilTick'>,
   idx: number,
 ): {
   readonly coat: V2Coat;
   readonly accessory: string;
   readonly uniform: string | null;
   readonly anim: string;
+  readonly frame: number;
 } {
   const i = Math.min(STAFF_COATS.length - 1, Math.max(0, Math.floor(idx)));
   const coat = STAFF_COATS[i] ?? 'grey';
-  const accessory = STAFF_ACCESSORIES[i] ?? 'scarf';
   const level = Math.max(1, Math.floor(staff.level));
+  // A2.3 uniforms layer OVER the cat coat; before they land, an apron (or the
+  // cat's A1 scarf/bow/bell) distinguishes each hire.
   const uniform = level >= 5 ? 'uniform_master' : level >= 3 ? 'uniform_happi' : null;
-  // Stand still while the bowl cooks; carry it the instant it is ready.
-  const anim = staff.busyUntilTick > 0 ? 'cook' : 'idle';
-  return { coat, accessory, uniform, anim };
+  const accessory = level >= 3 ? 'apron' : (STAFF_ACCESSORIES[i] ?? 'scarf');
+  // Stand still while cooking, carry a ready bowl, otherwise idle/slurp.
+  const anim = staff.pepUntilTick > 0 ? 'cook' : staff.busyUntilTick > 0 ? 'cook' : 'idle';
+  return { coat, accessory, uniform, anim, frame: 0 };
+}
+
+export function staffFrame(
+  visual: Pick<ReturnType<typeof staffVisual>, 'coat' | 'anim' | 'frame'>,
+  available: (key: string) => boolean,
+): string {
+  const f = Math.abs(Math.floor(visual.frame)) % ANIM_FRAMES;
+  for (const anim of [visual.anim, 'idle', 'slurp']) {
+    const key = catFrameKey(visual.coat, anim as 'idle' | 'slurp', f);
+    if (available(key)) return key;
+    if (f !== 0 && available(catFrameKey(visual.coat, anim as 'idle' | 'slurp', 0))) {
+      return catFrameKey(visual.coat, anim as 'idle' | 'slurp', 0);
+    }
+  }
+  return catFrameKey('grey', 'idle', 0);
 }
 
 export type StaffActorHandle = {
@@ -64,6 +82,9 @@ export function createStaffActor(
   const feet0 = getAnchors().staffAnchor(0);
   const sprite = scene.add.sprite(feet0.x, feet0.y - 22, 'cats-0');
   sprite.setOrigin(0.5, 44 / 48);
+  const accent = scene.add.sprite(feet0.x, feet0.y - 22, 'cats-0');
+  accent.setOrigin(0.5, 44 / 48);
+  accent.setVisible(false);
   const fallback = drawFallbackPrimitive(scene, sprite.x, sprite.y, catFrameKey('grey', 'idle', 0));
   fallback.setVisible(false);
   const glow = scene.add.graphics();
@@ -71,15 +92,23 @@ export function createStaffActor(
   let visible = false;
   let staffId = 0;
 
-  const frameFor = (coat: V2Coat, uniform: string | null, anim: string) => {
-    const candidates = uniform
-      ? [`acc/${uniform}`, `cat/${coat}/${anim}_0`]
-      : [`cat/${coat}/${anim}_0`];
-    for (const key of candidates) {
-      const frame = resolveAtlasFrame(scene, key);
-      if (frame) return frame;
+  const frame = (key: string) => resolveAtlasFrame(scene, key);
+  const use = (target: Phaser.GameObjects.Sprite, key: string): boolean => {
+    const found = frame(key);
+    if (!found) return false;
+    target.setTexture(found.texture, found.frame).setVisible(true);
+    return true;
+  };
+  /** Uniform over the coat at L3+; otherwise the hire's A1 accessory. */
+  const showAccent = (visual: ReturnType<typeof staffVisual>, at: Point, depth: number): void => {
+    const key = visual.uniform ? `acc/${visual.uniform}` : `acc/${visual.accessory}`;
+    if (frame(key) && use(accent, key)) {
+      accent.setPosition(at.x, at.y).setDepth(depth + 1);
+    } else if (!visual.uniform && use(accent, `acc/${STAFF_ACCESSORIES[0]}`)) {
+      accent.setPosition(at.x, at.y).setDepth(depth + 1);
+    } else {
+      accent.setVisible(false);
     }
-    return null;
   };
 
   return {
@@ -90,32 +119,34 @@ export function createStaffActor(
       if (!staff) {
         visible = false;
         sprite.setVisible(false);
+        accent.setVisible(false);
         fallback.setVisible(false);
         glow.setVisible(false);
         return;
       }
-      staffId = idx;
-      const feet = getAnchors().staffAnchor(idx);
+      staffId = staff.staffId;
+      const feet = getAnchors().staffAnchor(Math.min(idx, 4));
       lastFeet = feet;
       const visual = staffVisual(staff, idx);
       const at = { x: Math.round(feet.x), y: Math.round(feet.y - 22) };
       sprite.setPosition(at.x, at.y);
       sprite.setDepth(yDepth(feet.y));
-      const found = frameFor(visual.coat, visual.uniform, visual.anim);
-      if (found) {
-        sprite.setTexture(found.texture, found.frame);
-        sprite.setVisible(true);
-        fallback.setVisible(false);
-      } else {
+      // 4-frame A2.3 cycle; A1 falls back to frame zero of idle.
+      const key = staffFrame(
+        { ...visual, frame: Math.floor(tick / 15) % ANIM_FRAMES },
+        (k) => frame(k) !== null,
+      );
+      if (use(sprite, key)) fallback.setVisible(false);
+      else {
         sprite.setVisible(false);
         fallback.setPosition(at.x, at.y).setDepth(sprite.depth).setVisible(true);
       }
-      // A2 fallback: the coat primitive stands in for a missing atlas frame;
-      // its scarf/apron/bow/bell accent comes from STAFF_ACCESSORIES so each
-      // hired cat reads differently even before the A2.3 uniforms land.
+      // A1 fallback: the coat primitive plus an accent keeps each hire distinct
+      // even when neither the cook frames nor its accessory are in the atlas.
+      showAccent(visual, at, sprite.depth);
       visible = true;
       glow.clear();
-      glow.setDepth(sprite.depth + 1);
+      glow.setDepth(sprite.depth + 2);
       if (staffPepped(staff, tick)) {
         glow.lineStyle(2, hexToNumber(PALETTE_V2.lanternYellow), 0.8);
         glow.strokeCircle(at.x, at.y, 20);
@@ -129,12 +160,14 @@ export function createStaffActor(
     setVisible(v) {
       visible = v;
       sprite.setVisible(v);
+      accent.setVisible(v);
       fallback.setVisible(v);
       glow.setVisible(v);
     },
     worldAnchor: () => (visible ? lastFeet : null),
     destroy() {
       sprite.destroy();
+      accent.destroy();
       fallback.destroy();
       glow.destroy();
     },
@@ -159,24 +192,23 @@ export function createStaffPool(
       return actors.size;
     },
     sync(staff, tick, service) {
-      const live = new Set(staff.map((_, i) => i));
+      const liveIds = new Set(staff.map((s) => s.staffId));
       for (const [idx, actor] of actors)
-        if (!live.has(idx)) {
+        if (!liveIds.has(idx)) {
           actor.destroy();
           actors.delete(idx);
         }
       staff.forEach((s, idx) => {
-        let actor = actors.get(idx);
+        let actor = actors.get(s.staffId);
         if (!actor) {
           actor = createStaffActor(scene, getAnchors);
-          actors.set(idx, actor);
+          actors.set(s.staffId, actor);
         }
         if (!service) {
           actor.setVisible(false);
           return;
         }
-        const ready = tick >= s.pepCooldownUntilTick;
-        actor.update(s, tick, idx, ready);
+        actor.update(s, tick, idx, tick >= s.pepCooldownUntilTick);
       });
     },
     feetOf: (idx) => actors.get(idx)?.worldAnchor() ?? null,

@@ -81,6 +81,15 @@ export function isAutoSlot(id: CounterSlotId, opts: CounterLayoutOpts): boolean 
   return false;
 }
 
+/** Automated controls show AUTO instead of their verb, at reduced brightness. */
+export function slotLabel(
+  id: CounterSlotId,
+  fallback: string,
+  opts: CounterLayoutOpts | null,
+): string {
+  return opts && isAutoSlot(id, opts) ? 'AUTO' : fallback;
+}
+
 /** Place every visible control inside counterRect with 8 UI px padding/gaps. */
 export function layoutCounter(counterRect: Rect, opts: CounterLayoutOpts): CounterSlots {
   const x0 = counterRect.x + COUNTER_PAD;

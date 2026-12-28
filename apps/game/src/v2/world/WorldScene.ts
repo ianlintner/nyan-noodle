@@ -223,7 +223,7 @@ export class WorldScene extends Phaser.Scene {
     this.registry.set(
       'v2ReadyStaff',
       phase === 'service' && day
-        ? day.stations.flatMap((s, i) => (day.tick >= s.pepCooldownUntilTick ? [i] : []))
+        ? day.stations.flatMap((s) => (day.tick >= s.pepCooldownUntilTick ? [s.staffId] : []))
         : [],
     );
     this.follow(phase === 'service' ? day : null, deltaMs);
