@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createSimState, getFurniture, nextFurnishing } from '@nyan-noodle/sim';
+import { createSimState, getFurniture, masteryCost, nextFurnishing } from '@nyan-noodle/sim';
 import { LiveBridge } from './liveBridge';
 import { applyShopAction, seatPurchase } from './shopActions';
 import type { V2Flags } from '../boot/flag';
@@ -20,7 +20,9 @@ describe('shop actions (NN-G4.4)', () => {
     const result = applyShopAction(b, { kind: 'train-mastery', recipe: 'shoyu' });
     expect(result.ok).toBe(true);
     expect(b.getState().save.state.mastery.shoyu).toBe(before.mastery.shoyu + 1);
-    expect(b.getState().save.state.economy.fishCoins).toBeLessThan(coins);
+    expect(b.getState().save.state.economy.fishCoins).toBe(
+      coins - masteryCost(before.mastery.shoyu),
+    );
   });
 
   it('rejects a purchase during service', () => {

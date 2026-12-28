@@ -323,6 +323,7 @@ export class UiScene extends Phaser.Scene {
     this.tierToast?.setPosition(toast.x, toast.y);
     this.coaster?.sync(vp, this.bridge?.getState().lastReport ?? null, 0);
     this.settings?.sync(vp);
+    this.catalog?.sync(vp, layout(vp).hudTop);
     this.catalog?.refresh();
     this.counter?.onViewportChange({ ...r.counterDock });
     this.hud?.sync(vp, this.bridge!);

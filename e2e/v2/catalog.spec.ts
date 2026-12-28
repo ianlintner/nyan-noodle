@@ -8,6 +8,7 @@ import {
   type Page,
   type TestInfo,
 } from '@playwright/test';
+import { createSimState, masteryCost } from '@nyan-noodle/sim';
 import { REFERENCE_VIEWPORTS } from './viewports';
 
 const BASE = process.env.E2E_BASE_PATH ?? '/';
@@ -19,7 +20,8 @@ type Hooks = {
   __nyanV2?: {
     sceneStarts?: number;
     bridgeState?: () => { phase: string };
-    bridgeAdvance?: (n: number) => void;
+    bridgeWallet?: () => { coins: number };
+    drawnText?: (id: string) => string | undefined;
   };
   __nyanUi?: { snapshot: () => Snapshot };
   __nyanScene?: { openCatalog?: () => void };
@@ -30,6 +32,22 @@ const phase = (p: Page): Promise<string> =>
   p.evaluate(() => (window as unknown as Hooks).__nyanV2!.bridgeState!().phase);
 const openCatalog = (p: Page): Promise<void> =>
   p.evaluate(() => (window as unknown as Hooks).__nyanScene!.openCatalog!());
+const coins = (p: Page): Promise<number> =>
+  p.evaluate(() => (window as unknown as Hooks).__nyanV2!.bridgeWallet!().coins);
+const drawn = (p: Page, id: string): Promise<string | undefined> =>
+  p.evaluate((key) => (window as unknown as Hooks).__nyanV2!.drawnText!(key), id);
+const RICH_SAVE = (() => {
+  const state = createSimState(42, 'cart');
+  return {
+    format: 'nyan-noodle-save-v2',
+    v2Version: 1,
+    savedAt: '2024-01-01T00:00:00.000Z',
+    ftueDone: true,
+    pace: '1.5x',
+    manualServe: true,
+    state: { ...state, economy: { ...state.economy, fishCoins: 5000 } },
+  };
+})();
 
 async function open(
   browser: Browser,
@@ -42,6 +60,10 @@ async function open(
     deviceScaleFactor: ref.deviceScaleFactor,
     hasTouch: ref.hasTouch,
   });
+  await context.addInitScript((save) => {
+    if (location.protocol.startsWith('http'))
+      localStorage.setItem('nyan-noodle/save-v2', JSON.stringify(save));
+  }, RICH_SAVE);
   const page = await context.newPage();
   page.on('dialog', (d) => void d.dismiss());
   await page.goto(`${BASE}?v2=1&seed=42`);
@@ -109,10 +131,41 @@ test.describe('v2 catalogue (NN-G4.4)', () => {
       await page.screenshot({
         path: path.resolve('test-results', 'phone-portrait--v2-catalog.png'),
       });
-      for (let i = 0; i < 4; i++) {
-        await tap(page, `catalog.tab.${i}`);
-        expect((await snap(page)).targets.some((t) => t.id === `catalog.tab.${i}`)).toBe(true);
-      }
+      const recipeTitle = await drawn(page, 'catalog.card.0.title');
+      expect(recipeTitle).toBeTruthy();
+      await tap(page, 'catalog.tab.1');
+      await expect.poll(() => drawn(page, 'catalog.card.0.title')).not.toBe(recipeTitle);
+      await tap(page, 'catalog.tab.0');
+      await expect.poll(() => drawn(page, 'catalog.card.0.title')).toBe(recipeTitle);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('phone-portrait: morning entry, exact coin deduction and single charge', async ({
+    browser,
+  }, info) => {
+    const ref = REFERENCE_VIEWPORTS.find((r) => r.label === 'phone-portrait')!;
+    const { page, context } = await open(browser, info, ref);
+    try {
+      await tap(page, 'title.play');
+      await expect.poll(() => phase(page)).toBe('morning');
+      await tap(page, 'morning.catalog');
+      await expect
+        .poll(async () => (await snap(page)).targets.map((t) => t.id))
+        .toContain('sheet.close');
+      const before = await coins(page);
+      const cost = masteryCost(0);
+      await tap(page, 'catalog.card.0.cta');
+      await expect.poll(() => coins(page)).toBe(before - cost);
+      // A single physical tap must not be charged twice even after refreshes.
+      await page.waitForTimeout(150);
+      expect(await coins(page)).toBe(before - cost);
+      await tap(page, 'sheet.close');
+      expect((await snap(page)).targets.some((t) => t.id === 'sheet.close')).toBe(false);
+      await tap(page, 'morning.card.0');
+      await expect.poll(() => phase(page)).toBe('service');
+      expect((await snap(page)).targets.some((t) => t.id === 'sheet.close')).toBe(false);
     } finally {
       await context.close();
     }

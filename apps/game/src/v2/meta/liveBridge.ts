@@ -81,6 +81,7 @@ type State = {
   commandLog: Stamped[];
   lastReport: DayReport | null;
 };
+const tierRank = (id: ShopTierId): number => SHOP_TIERS.findIndex((t) => t.id === id);
 export const STEP_MS = 100;
 export const MAX_DELTA_MS = 500;
 export const DEFAULT_TICK_BUDGET = 5;
@@ -269,8 +270,8 @@ export class LiveBridge {
     if (this.state.phase !== 'closing') return;
     this.state.phase = 'morning';
     this.state.day = null;
-    this.state.preDayState = this.state.save.state;
     this.state.choice = null;
+    this.state.preDayState = this.state.save.state;
     this.state.commandLog = [];
     this.state.lastReport = this.state.save.state.lastReport;
     this.emit({ kind: 'phase', phase: 'morning', day: null });
@@ -289,16 +290,14 @@ export class LiveBridge {
     const { phase, save } = this.state;
     if (phase !== 'morning' && phase !== 'closing') return false;
     const from = save.state.tierId;
-    this.state.save = { ...save, savedAt: new Date().toISOString(), state: nextState };
+    const up = Boolean(meta?.tierUpgraded) || tierRank(nextState.tierId) > tierRank(from);
+    if (tierRank(nextState.tierId) < tierRank(from)) return false;
+    const candidate = { ...save, savedAt: new Date().toISOString(), state: nextState };
+    if (!candidate.state || !Number.isFinite(candidate.state.economy.fishCoins)) return false;
+    this.state.save = candidate;
     this.state.preDayState = nextState;
     this.writeSave();
-    const rank = (id: ShopTierId): number => SHOP_TIERS.findIndex((t) => t.id === id);
-    const upgraded = Boolean(meta?.tierUpgraded) || rank(nextState.tierId) > rank(from);
-    this.emit({
-      kind: 'shop',
-      tierId: nextState.tierId,
-      tierUpgraded: upgraded,
-    });
+    this.emit({ kind: 'shop', tierId: nextState.tierId, tierUpgraded: up });
     return true;
   }
   private writeSave(): void {
