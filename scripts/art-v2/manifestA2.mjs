@@ -245,3 +245,24 @@ export function buildA2Frames3() {
     });
   return out;
 }
+/**
+ * NN-A2.5: 12 new weather/seasonal FX frames. Static table (no pixel imports)
+ * so jsdom tests can import the manifest without touching node:fs.
+ * Kept in sync with WEATHER_A2_SPECS in pieces/weather.mjs.
+ */
+// prettier-ignore
+export const A2_WEATHER_SPECS = [
+  ['rain_ripple_0', 16, 8], ['rain_ripple_1', 16, 8], ['rain_ripple_2', 16, 8],
+  ['petal_1', 8, 8], ['leaf_0', 10, 10], ['leaf_1', 10, 10],
+  ['snow_0', 8, 8], ['snow_1', 8, 8],
+  ['firefly_0', 8, 8], ['firefly_1', 8, 8],
+  ['sparkle_0', 12, 12], ['sparkle_1', 12, 12],
+];
+
+/** NN-A2.5 rows, appended strictly after all A2.4 rows. */
+export function buildA2Frames5() {
+  return A2_WEATHER_SPECS.map(([id, w, h]) => ({
+    ...flat(`fx/${id}`, w, h),
+    category: 'fx',
+  }));
+}

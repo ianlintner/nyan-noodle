@@ -162,8 +162,8 @@ describe('resolveAtlasFrame', () => {
     const s = loaded();
     // NN-A2.3: 308 merged base + 445 new cat/expression/accessory frames.
     // NN-A2.4 appends 90 frames (44 portraits + 12 keepsakes + 15 food + 19 UI)
-    // to the merged 753 base. The card's 842 assumes a 752 base; merged wins.
-    expect(FRAMES).toHaveLength(843);
+    // to the merged 753 base. NN-A2.5 appends 12 weather FX frames to the merged 843 base (855 total, not card 854: NN-FIX added one extra frozen icon on origin/main).
+    expect(FRAMES).toHaveLength(855);
     for (const frame of FRAMES as readonly { category: string; key: string }[]) {
       expect(resolveAtlasFrame(s as never, frame.key), frame.key).toEqual({
         texture: pageForCategory(frame.category),

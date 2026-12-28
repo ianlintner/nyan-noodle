@@ -1,6 +1,6 @@
 // Shared frame table for the v2 atlas pipeline. The single source of truth for
 // frame keys, sizes, pivots and page membership; the rig/pieces own the pixels.
-import { buildA2Frames, buildA2Frames3, buildA2Frames4 } from './manifestA2.mjs';
+import { buildA2Frames, buildA2Frames3, buildA2Frames4, buildA2Frames5 } from './manifestA2.mjs';
 const cat = { page: 'cats-0', outlined: true, extruded: false, trimmed: true };
 const catOverlay = { page: 'cats-0', outlined: false, extruded: false, trimmed: false };
 const catAccessory = { page: 'cats-0', outlined: true, extruded: false, trimmed: true };
@@ -226,6 +226,8 @@ for (let i = 0; i < 2; i++)
 frames.push(...buildA2Frames(ANIMATIONS));
 frames.push(...buildA2Frames3());
 frames.push(...buildA2Frames4());
+// NN-A2.5 appends 12 weather/seasonal FX rows strictly after A2.4.
+frames.push(...buildA2Frames5());
 
 /** @type {{ key: string, category: string, w: number, h: number, pivot: {x:number,y:number}|null }[]} */
 export const FRAMES = frames;

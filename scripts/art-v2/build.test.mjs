@@ -42,8 +42,8 @@ describe('v2 atlas manifest', () => {
     // NN-A2.3 adds 432 cats + 2 expressions + 11 accessories (445) to the
     // merged base of 308 (which is 307 in the card + NN-FIX's extra icon).
     // The card's literal 752 is therefore 753 on this base; merged wins.
-    expect(FRAMES).toHaveLength(308 + 445 + 90);
-    expect(FRAMES).toHaveLength(843);
+    expect(FRAMES).toHaveLength(308 + 445 + 90 + 12);
+    expect(FRAMES).toHaveLength(855);
     expect(new Set(FRAMES.map((f) => f.key)).size).toBe(FRAMES.length);
     // Frozen NN-A0/NN-A1 prefix: exact metadata and restored source pixels
     // recorded from the merged 5e32622 baseline before A2 frames were added.
@@ -163,7 +163,7 @@ describe('v2 atlas build', () => {
   it('packs three pages no larger than 1024x1024', () => {
     expect(pages.map((p) => p.name)).toEqual(['cats-0', 'world-0', 'ui-food-0']);
     const world = pages.find((p) => p.name === 'world-0');
-    expect(Object.keys(world.json.frames)).toHaveLength(126); // NN-A2.2 contract
+    expect(Object.keys(world.json.frames)).toHaveLength(138); // NN-A2.5 contract
     const cats = pages.find((p) => p.name === 'cats-0');
     expect(Object.keys(cats.json.frames)).toHaveLength(561); // NN-A2.3 contract
     for (const page of pages) {

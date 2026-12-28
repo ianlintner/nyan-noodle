@@ -146,7 +146,7 @@
     },
     "fx/shadow_small": {
       "frame": {
-        "x": 651,
+        "x": 787,
         "y": 387,
         "w": 24,
         "h": 8
@@ -610,7 +610,7 @@
     },
     "fx/petal_0": {
       "frame": {
-        "x": 641,
+        "x": 713,
         "y": 387,
         "w": 8,
         "h": 8
@@ -690,7 +690,7 @@
     },
     "fx/shadow_cat": {
       "frame": {
-        "x": 611,
+        "x": 663,
         "y": 387,
         "w": 28,
         "h": 10
@@ -2710,6 +2710,246 @@
       "pivot": {
         "x": 0.5,
         "y": 1
+      }
+    },
+    "fx/rain_ripple_0": {
+      "frame": {
+        "x": 733,
+        "y": 387,
+        "w": 16,
+        "h": 8
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 8
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 8
+      }
+    },
+    "fx/rain_ripple_1": {
+      "frame": {
+        "x": 751,
+        "y": 387,
+        "w": 16,
+        "h": 8
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 8
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 8
+      }
+    },
+    "fx/rain_ripple_2": {
+      "frame": {
+        "x": 769,
+        "y": 387,
+        "w": 16,
+        "h": 8
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 8
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 8
+      }
+    },
+    "fx/petal_1": {
+      "frame": {
+        "x": 723,
+        "y": 387,
+        "w": 8,
+        "h": 8
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 8
+      },
+      "sourceSize": {
+        "w": 8,
+        "h": 8
+      }
+    },
+    "fx/leaf_0": {
+      "frame": {
+        "x": 639,
+        "y": 387,
+        "w": 10,
+        "h": 10
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 10,
+        "h": 10
+      },
+      "sourceSize": {
+        "w": 10,
+        "h": 10
+      }
+    },
+    "fx/leaf_1": {
+      "frame": {
+        "x": 651,
+        "y": 387,
+        "w": 10,
+        "h": 10
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 10,
+        "h": 10
+      },
+      "sourceSize": {
+        "w": 10,
+        "h": 10
+      }
+    },
+    "fx/snow_0": {
+      "frame": {
+        "x": 813,
+        "y": 387,
+        "w": 8,
+        "h": 8
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 8
+      },
+      "sourceSize": {
+        "w": 8,
+        "h": 8
+      }
+    },
+    "fx/snow_1": {
+      "frame": {
+        "x": 823,
+        "y": 387,
+        "w": 8,
+        "h": 8
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 8
+      },
+      "sourceSize": {
+        "w": 8,
+        "h": 8
+      }
+    },
+    "fx/firefly_0": {
+      "frame": {
+        "x": 693,
+        "y": 387,
+        "w": 8,
+        "h": 8
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 8
+      },
+      "sourceSize": {
+        "w": 8,
+        "h": 8
+      }
+    },
+    "fx/firefly_1": {
+      "frame": {
+        "x": 703,
+        "y": 387,
+        "w": 8,
+        "h": 8
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 8
+      },
+      "sourceSize": {
+        "w": 8,
+        "h": 8
+      }
+    },
+    "fx/sparkle_0": {
+      "frame": {
+        "x": 611,
+        "y": 387,
+        "w": 12,
+        "h": 12
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 12
+      },
+      "sourceSize": {
+        "w": 12,
+        "h": 12
+      }
+    },
+    "fx/sparkle_1": {
+      "frame": {
+        "x": 625,
+        "y": 387,
+        "w": 12,
+        "h": 12
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 12
+      },
+      "sourceSize": {
+        "w": 12,
+        "h": 12
       }
     }
   },
