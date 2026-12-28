@@ -25,8 +25,8 @@ describe('crowd camera for four waiting cats on a phone', () => {
     expect(crowdZoom(30, phone.effDpr, phone.uiZoom, 1)).toBe(2);
     // A phone whose boxes already fit at the fit zoom keeps it.
     expect(crowdZoom(30, PHONE.effDpr, PHONE.uiZoom, 9)).toBe(9);
-    // Whether a zoom is actually used is the planner's call: `crowdPlanZoom` in
-    // worldTargets tries the fit zoom first, and the planner holds all four boxes there on
+    // Whether a zoom is actually used is the planner's call: `crowdFrame` in
+    // ui/crowdFrame tries the fit zoom first, and the planner holds all four boxes there on
     // the low-quality phone even though the pitch zoom is 2 (see worldTargets.crowd.test).
     expect(crowdZoom(30, 1, 1, 1)).toBe(1);
   });

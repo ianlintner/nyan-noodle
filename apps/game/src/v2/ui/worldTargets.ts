@@ -4,7 +4,8 @@ import type { Rect, ViewportModel } from '../boot/viewport';
 import type { LiveBridge } from '../meta/liveBridge';
 import { CAT_MIDDLE, CAT_TOP, type RoomAnchors } from '../world/roomAnchors';
 import { arrange, type Box, type Pair, type Spot, type Way } from './arrange';
-import { cameraScroll, coverZoom, crowdZoom, crowdZoomFit } from '../world/camera';
+import { cameraScroll, type FollowTarget } from '../world/camera';
+import { crowdCameraAt, crowdFrame } from './crowdFrame';
 import type { RoomBounds } from '../world/camera';
 import {
   BUBBLE_H,
@@ -232,31 +233,38 @@ export function planWorldTargets(opts: {
 }
 
 /**
- * The zoom for a crowd of four or more waiting cats on a phone. The planner is the judge:
- * arranging boxes is the only way to know whether a zoom keeps a tap box for every cat
- * (a box may sit a little off its cat, so a zoom below the plain pitch arithmetic can
- * still hold the whole row). The candidates, ascending, are the fit zoom, the pitch zoom
- * and the cover zoom, plus one step past the cover zoom so a row that no zoom can show at
- * once (a 320 px phone) lets the camera pan to the focused cat.
+ * The camera for a crowd of four or more waiting cats on a phone, checked against the
+ * planner: the fit zoom is kept when the planner holds every waiting cat there (a room
+ * that already fits the stage shows the most cats at once; zooming in narrows the
+ * picture), otherwise the first wider zoom (pitch, cover) that holds them all, otherwise
+ * the fit zoom again with the camera panning to the focused cat (a 320 px phone whose
+ * row no zoom can show at once).
  */
-export function crowdPlanZoom(opts: {
+export function crowdPlanCamera(opts: {
   readonly state: LiveState;
   readonly vp: ViewportModel;
   readonly anchors: RoomAnchors;
   readonly room: RoomBounds;
   readonly base: number;
   readonly focusedCatId?: number;
+  readonly waiting: readonly FollowTarget[];
+  readonly focus: FollowTarget | null;
   readonly seats: readonly number[];
-}): number {
+}): { readonly zoom: number; readonly follow: FollowTarget | undefined } {
   const { state, vp, anchors, room, base, focusedCatId } = opts;
-  const wanted = crowdZoom(catTarget(vp), vp.effDpr, vp.uiZoom, base);
-  const cover = Math.max(base, coverZoom(vp.stage, room));
-  const candidates = [...new Set([base, wanted, cover, Math.max(wanted, cover + 1)])].sort(
-    (a, b) => a - b,
-  );
-  return crowdZoomFit(candidates, (zoom) => {
-    const cam = cameraScroll(vp.stage, room, vp.effDpr, undefined, false, zoom);
+  const held = (zoom: number): boolean => {
+    const at = crowdCameraAt({ ...opts, zoom });
+    const cam = cameraScroll(
+      vp.stage,
+      room,
+      vp.effDpr,
+      at.follow,
+      false,
+      zoom > base ? zoom : undefined,
+    );
     const zones = planWorldTargets({ state, cam, vp, anchors, focusedCatId }).zones;
     return opts.seats.every((seat) => zones.some((z) => z.seat === seat));
-  });
+  };
+  const { frame } = crowdFrame({ ...opts, holds: held });
+  return { zoom: frame.zoom, follow: frame.follow };
 }

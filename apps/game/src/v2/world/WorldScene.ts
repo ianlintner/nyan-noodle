@@ -5,13 +5,7 @@ import type { V2Flags } from '../boot/flag';
 import { preloadV2Atlases } from '../boot/atlasFrame';
 import { preloadV2Assets } from '../boot/preload';
 import { ROOM_SIZES, roomZoom, type RoomId, type ViewportModel } from '../boot/viewport';
-import {
-  applyWorldCamera,
-  crowdNeedsPan,
-  fitCrowd,
-  framesCrowd,
-  type FollowTarget,
-} from './camera';
+import { applyWorldCamera, type FollowTarget } from './camera';
 import { CAT_MIDDLE, CAT_TOP, type Point, type RoomAnchors } from './roomAnchors';
 import { createRoomStage, type RoomStageHandle } from './roomStage';
 import type { LiveBridge, BridgeNotice } from '../meta/liveBridge';
@@ -20,7 +14,8 @@ import { yDepth } from './depth';
 import { WorldLighting, type ShadowHandle, type TimeOfDayPhase } from './lighting';
 import { isReducedMotion } from '../ui/kit/motion';
 import { triggerTierParticles } from './tierCelebration';
-import { crowdPlanZoom } from '../ui/worldTargets';
+import { crowdPlanCamera } from '../ui/worldTargets';
+import { catMiddle } from '../ui/crowdFrame';
 
 type LiveDay = NonNullable<ReturnType<LiveBridge['getState']>['day']>;
 
@@ -240,53 +235,52 @@ export class WorldScene extends Phaser.Scene {
     const { stage } = this.vp;
     const { w, h } = ROOM_SIZES[this.room];
     const base = roomZoom(this.vp, this.room);
-    // Four waiting cats on a phone need a wider view, or not all of them fit a row of
-    // 44 px tap boxes: `crowdPlanZoom` picks the zoom the planner can hold every waiting
-    // cat at, and the camera then frames the group (or, where the whole row cannot fit
-    // the stage at any zoom, pans to the cat being served).
     const waiting = day?.cats.filter((c) => c.state === 'waiting') ?? [];
-    const crowd = this.vp.size === 'phone' && waiting.length >= 4 && !!this.cats;
-    const zoom = crowd
-      ? crowdPlanZoom({
-          state: this.bridge!.getState(),
-          vp: this.vp,
-          anchors: this.getRoomAnchors(),
-          room: { w, h },
-          base,
-          focusedCatId: day?.counter.focusCatId ?? undefined,
-          seats: waiting.map((c) => c.seat!).filter((s) => s >= 0),
-        })
-      : base;
     const focus = day?.counter.focusCatId ?? null;
     const feet = focus === null ? null : this.cats?.feetOf(focus);
     // The camera centres the middle of a cat, not its feet (see `cameraScroll`).
-    const middle = (p: Point): FollowTarget => ({ x: p.x, y: p.y - CAT_MIDDLE });
-    const fits = w * zoom <= stage.w && h * zoom <= stage.h;
-    // A 320 px stage is narrower than one row of four box stools: the zoom goes past the
-    // cover zoom and the picture scrolls to the cat being served, one screen of three
-    // boxes at a time. The picture cannot hold the whole group then, so it frames the
-    // focused cat (the first waiting cat when none is in focus) instead.
-    const pans = crowd && crowdNeedsPan(stage, zoom, { w, h });
-    const anchor = feet ?? (pans ? this.cats?.feetOf(waiting[0]?.id ?? -1) : null);
-    const focusPoint = anchor ? middle(anchor) : null;
-    const group = crowd
-      ? fitCrowd(
-          stage,
-          { w, h },
-          zoom,
-          // The focused cat is framed as a waiting cat too, so a cat still walking to its
-          // stool (no bubble yet) is not a reason to drop the one being served.
-          waiting
-            .map((c) => this.cats?.feetOf(c.id))
-            .filter((p): p is Point => !!p)
-            .map(middle),
-          focusPoint,
-        )
-      : null;
-    // On a fit room the follow target does nothing: only a widened zoom or a panning
-    // row is worth leaving the fit framing for.
-    const framed = group !== null || framesCrowd(zoom, base, stage, { w, h }) || pans;
-    if (!day || (fits && !framed)) {
+    const middle = (p: Point): FollowTarget => catMiddle(p);
+    const offset = (deltaMs: number): number =>
+      this.reducedMotion ? 1 : 1 - 0.86 ** (deltaMs / (1000 / 60));
+    if (!day) {
+      this.crowdZoomLevel = undefined;
+      if (this.followTarget) this.setFollowTarget(undefined);
+      else this.updateCamera();
+      return;
+    }
+    // Four waiting cats on a phone need a wider view, or not all of them fit a row of
+    // 44 px tap boxes: `crowdPlanCamera` picks the zoom and framing that hold every one
+    // of them (or pans to the cat being served where the row cannot fit at once).
+    const crowd = this.vp.size === 'phone' && waiting.length >= 4 && !!this.cats;
+    let zoom = base;
+    let goal: FollowTarget | undefined;
+    if (crowd) {
+      const planned = crowdPlanCamera({
+        state: this.bridge!.getState(),
+        vp: this.vp,
+        anchors: this.getRoomAnchors(),
+        room: { w, h },
+        base,
+        focusedCatId: day.counter.focusCatId ?? undefined,
+        waiting: waiting
+          .map((c) => this.cats?.feetOf(c.id))
+          .filter((p): p is Point => !!p)
+          .map(middle),
+        focus: feet ? middle(feet) : null,
+        seats: waiting.map((c) => c.seat!).filter((s) => s >= 0),
+      });
+      zoom = planned.zoom;
+      goal = planned.follow;
+    }
+    // A room that fits the stage shows the whole room at once: the camera only leaves
+    // the fit framing for a wider zoom, or glides to the cat being served when the room
+    // is bigger than the stage.
+    if (!goal) {
+      const roomFits = w * base <= stage.w && h * base <= stage.h;
+      if (feet) goal = middle(feet);
+      else if (!roomFits) goal = this.getRoomAnchors().stoveCentre();
+    }
+    if (!goal) {
       // Clear the zoom override before republishing the camera: updateCamera reads
       // crowdZoomLevel, so clearing it afterwards would leave the old zoom on screen
       // for another frame (and forever if nothing else changes).
@@ -296,15 +290,13 @@ export class WorldScene extends Phaser.Scene {
       else if (hadZoom) this.updateCamera();
       return;
     }
-    const goal = group ?? (feet ? middle(feet) : this.getRoomAnchors().stoveCentre());
     const override = zoom > base ? zoom : undefined;
     if (this.crowdZoomLevel !== override) {
       this.crowdZoomLevel = override;
       this.updateCamera();
     }
     const from = this.followTarget;
-    // 14% of the way per 60 Hz frame, whatever the real frame rate is.
-    const t = this.reducedMotion || !from ? 1 : 1 - 0.86 ** (deltaMs / (1000 / 60));
+    const t = this.reducedMotion || !from ? 1 : offset(deltaMs);
     this.setFollowTarget({
       x: from ? from.x + (goal.x - from.x) * t : goal.x,
       y: from ? from.y + (goal.y - from.y) * t : goal.y,

@@ -1,10 +1,10 @@
 /** Four waiting cats side by side on a phone: every one of them tappable and readable. */
 import { describe, expect, it } from 'vitest';
 import { computeViewport, NO_INSETS, ROOM_SIZES, roomZoom } from '../boot/viewport';
-import { cameraScroll, crowdNeedsPan, framesCrowd, fitCrowd } from '../world/camera';
-import { CAT_MIDDLE } from '../world/roomAnchors';
+import { cameraScroll, fitCrowd } from '../world/camera';
+import { catMiddle } from './crowdFrame';
 import { BUBBLE_H, BUBBLE_TAIL_H } from '../ui/kit/bubble';
-import { crowdPlanZoom, planWorldTargets } from './worldTargets';
+import { crowdPlanCamera, planWorldTargets } from './worldTargets';
 import {
   anchorsOf,
   catAt,
@@ -20,14 +20,37 @@ import {
 
 /** The phone sizes in the screen list. */
 const PHONES = SCREENS.filter(([label]) => label.startsWith('phone'));
+/** The low-quality 2x phones, at both interface sizes (a different uiZoom and effDpr). */
+const LOW_PHONES: readonly (readonly [string, (typeof SCREENS)[number][1]])[] = (
+  [
+    ['390x844@3 low', 390, 844, 3],
+    ['390x844@2 low', 390, 844, 2],
+    ['375x667@2 low', 375, 667, 2],
+    ['360x640@3 low', 360, 640, 3],
+    ['412x915@2.6 low', 412, 915, 2.6],
+  ] as const
+).flatMap(([label, w, h, dpr]) =>
+  [false, true].map((largeUi): readonly [string, (typeof SCREENS)[number][1]] => [
+    `${label}${largeUi ? ' large' : ''}`,
+    computeViewport(w, h, dpr, NO_INSETS, { quality: 'low', largeUi }),
+  ]),
+);
+/** The phones that can show the four stools of a row at once. */
+const FOUR_ON_SCREEN = [
+  ...PHONES,
+  ...LOW_PHONES.filter(([label]) => label !== '375x667@2 low large'),
+];
+/** The one phone that cannot: 375 device px wide at uiZoom 3. Three 30 UI px boxes with
+ * 8 CSS px gaps need 98 device px per stool, 64 texels pitch needs zoom 2, and zoom 2
+ * shows 187 texels = three stools. No zoom holds four there; the focused cat keeps its box. */
+const NARROW_LOW = LOW_PHONES.find(([label]) => label === '375x667@2 low large')!;
 /** The shops that can seat four cats side by side (the cart has three stools). */
 const FOUR_STOOLS = TIERS.filter((t) => fullHouse(t).day!.seats.length >= 4);
 
 /**
- * The camera the world uses for a crowd of waiting cats on a phone (see WorldScene.follow):
- * widen the zoom for four waiting cats, never past the cover zoom; frame the focused cat
- * together with as many of its waiting neighbours as the picture holds, and where the
- * stage is narrower than one row of four box stools, pan to the cat being served.
+ * The camera the world uses for a crowd of waiting cats on a phone: `crowdPlanCamera`
+ * keeps the fit zoom when the planner holds every waiting cat there, else the first
+ * wider zoom that does, else the fit zoom with the camera panning to the focused cat.
  */
 const crowdCam = (
   tier: keyof typeof ROOM_SIZES,
@@ -38,39 +61,61 @@ const crowdCam = (
   const room = ROOM_SIZES[tier];
   const base = roomZoom(view, tier);
   const anchors = anchorsOf(tier);
-  const mid = (seat: number) => {
-    const f = anchors.seatFeet(seat);
-    return { x: f.x, y: f.y - CAT_MIDDLE };
-  };
-  const state = only(fullHouse(tier), seats);
-  const zoom = crowdPlanZoom({
-    state,
+  const planned = crowdPlanCamera({
+    state: only(fullHouse(tier), seats),
     vp: view,
     anchors,
     room,
     base,
     focusedCatId: focus === null ? undefined : 100 + focus,
+    waiting: seats.map((seat) => catMiddle(anchors.seatFeet(seat))),
+    focus: focus === null ? null : catMiddle(anchors.seatFeet(focus)),
     seats,
   });
-  const pans = crowdNeedsPan(view.stage, zoom, room);
-  const anchor = focus ?? (pans ? (seats[0] ?? null) : null);
-  const group = fitCrowd(
+  return cameraScroll(
     view.stage,
     room,
-    zoom,
-    seats.map(mid),
-    anchor === null ? null : mid(anchor),
+    view.effDpr,
+    planned.follow,
+    false,
+    planned.zoom > base ? planned.zoom : undefined,
   );
-  const fits = room.w * zoom <= view.stage.w && room.h * zoom <= view.stage.h;
-  const framed = group !== null || framesCrowd(zoom, base, view.stage, room) || pans;
-  const follow = !(fits && !framed)
-    ? (group ?? (focus === null ? undefined : mid(focus)))
-    : undefined;
-  return cameraScroll(view.stage, room, view.effDpr, follow, false, zoom > base ? zoom : undefined);
 };
 
 describe('four waiting cats side by side on a phone', () => {
-  it.each(PHONES)('%s: all four show their order and can be tapped', (label, view) => {
+  it.each([NARROW_LOW])(
+    '%s: keeps the focused cat and as many neighbours as the stage holds',
+    (label, view) => {
+      for (const tier of FOUR_STOOLS) {
+        for (const focus of [null, 0, 1, 2, 3]) {
+          const cam = crowdCam(tier, view, [0, 1, 2, 3], focus);
+          const zones = planWorldTargets({
+            state: only(fullHouse(tier), [0, 1, 2, 3]),
+            cam,
+            vp: view,
+            anchors: anchorsOf(tier),
+            focusedCatId: focus === null ? undefined : 100 + focus,
+          }).zones;
+          const at = `${label} ${tier} focus ${focus}`;
+          // No zoom holds all four here: the focused cat always keeps its box (the
+          // camera pans to it), and at least one neighbour keeps theirs.
+          expect(zones.length, at).toBeGreaterThanOrEqual(2);
+          if (focus !== null)
+            expect(
+              zones.map((z) => z.seat),
+              at,
+            ).toContain(focus);
+          for (const { seat, rect } of zones) {
+            expect(isIn(catAt(tier, seat, cam, view), rect), `${at}: ${seat} on its cat`).toBe(
+              true,
+            );
+          }
+        }
+      }
+    },
+  );
+
+  it.each(FOUR_ON_SCREEN)('%s: all four show their order and can be tapped', (label, view) => {
     for (const tier of FOUR_STOOLS) {
       const four = only(fullHouse(tier), [0, 1, 2, 3]);
       for (const focus of [null, 0, 1, 2, 3]) {
@@ -119,39 +164,36 @@ describe('four waiting cats side by side on a phone', () => {
     }
   });
 
-  it('widens the view only when the four boxes do not fit the fit zoom', () => {
-    // 390x844@3: four 30 UI px boxes plus 8 CSS px gaps do not fit over four stools at zoom 2.
-    const view = computeViewport(390, 844, 3, NO_INSETS);
-    const hall = ROOM_SIZES['grand-hall'];
-    const base = roomZoom(view, 'grand-hall');
-    expect(base).toBe(2);
-    const four = only(fullHouse('grand-hall'), [0, 1, 2, 3]);
-    const zoom = crowdPlanZoom({
-      state: four,
-      vp: view,
-      anchors: anchorsOf('grand-hall'),
-      room: hall,
-      base,
-      seats: [0, 1, 2, 3],
-    });
-    expect(zoom).toBeGreaterThan(base);
-    // A phone that shows the whole room at a zoom that already separates the boxes keeps
-    // that zoom: the planner places all four and no camera move is needed.
-    const low = computeViewport(375, 667, 2, NO_INSETS, { quality: 'low' });
-    expect(low.stage.w / 64).toBeGreaterThan(4);
-    for (const tier of ['stall', 'small-shop'] as const) {
-      expect(
-        crowdPlanZoom({
-          state: only(fullHouse(tier), [0, 1, 2, 3]),
-          vp: low,
-          anchors: anchorsOf(tier),
-          room: ROOM_SIZES[tier],
-          base: roomZoom(low, tier),
-          seats: [0, 1, 2, 3],
-        }),
-        `375x667 low ${tier} keeps its fit zoom`,
-      ).toBe(roomZoom(low, tier));
+  it('keeps the fit zoom whenever the planner already holds all four there', () => {
+    // 390x844@2 low quality: the fit zoom shows the whole room and the planner holds four
+    // boxes there (0/1/2/3). Zooming in to the cover zoom narrows the picture to seats
+    // 2/3 only, so the camera must stay at the fit zoom (a 390x844@2 low phone that zoomed
+    // to 2 dropped three waiting cats' tap boxes).
+    const low = computeViewport(390, 844, 2, NO_INSETS, { quality: 'low' });
+    for (const tier of ['stall', 'small-shop', 'ramen-bar', 'grand-hall'] as const) {
+      const cam = crowdCam(tier, low, [0, 1, 2, 3], null);
+      expect(cam.zoom, `${tier} 390x844@2 low keeps the fit zoom`).toBe(roomZoom(low, tier));
+      const zones = planWorldTargets({
+        state: only(fullHouse(tier), [0, 1, 2, 3]),
+        cam,
+        vp: low,
+        anchors: anchorsOf(tier),
+      }).zones;
+      expect(zones.map((z) => z.seat).sort(), `${tier} 390x844@2 low`).toEqual([0, 1, 2, 3]);
     }
+    // 375x667@2 low quality: same - the fit zoom (1) holds all four.
+    const small = computeViewport(375, 667, 2, NO_INSETS, { quality: 'low' });
+    for (const tier of ['stall', 'small-shop', 'ramen-bar', 'grand-hall'] as const) {
+      expect(crowdCam(tier, small, [0, 1, 2, 3], null).zoom, `${tier} 375x667@2 low`).toBe(
+        roomZoom(small, tier),
+      );
+    }
+    // 390x844@3: the fit zoom 2 does not hold four 30 UI px boxes over four stools, so the
+    // camera widens and frames the row.
+    const view = computeViewport(390, 844, 3, NO_INSETS);
+    expect(crowdCam('grand-hall', view, [0, 1, 2, 3], null).zoom).toBeGreaterThan(
+      roomZoom(view, 'grand-hall'),
+    );
   });
 
   it('frames the focused cat even when a longer run of waiting cats sits elsewhere', () => {

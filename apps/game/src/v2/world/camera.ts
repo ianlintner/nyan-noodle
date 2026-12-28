@@ -49,7 +49,7 @@ export function framesCrowd(zoom: number, base: number, stage: Rect, room: RoomB
  * The pitch zoom: the zoom at which four boxes side by side are at least `step` device px
  * apart (`boxUi` UI px per box, more on a low-quality phone, plus 8 CSS px of clear space).
  * Neighbouring stools are one seat pitch apart, so the zoom must be at least `step`
- * pitches per seat. This is a candidate for `crowdPlanZoom` (worldTargets), which asks the
+ * pitches per seat. This is a candidate for `crowdFrame` (ui/crowdFrame), which asks the
  * planner whether a zoom really holds every waiting cat.
  */
 export function crowdZoom(boxUi: number, effDpr: number, uiZoom: number, base: number): number {
@@ -57,27 +57,6 @@ export function crowdZoom(boxUi: number, effDpr: number, uiZoom: number, base: n
   // pitch apart, so the zoom must be at least `step` device px per pitch.
   const step = boxUi * uiZoom + Math.ceil(TAP_GAP_CSS * effDpr);
   return Math.max(base, Math.ceil(step / SEAT_PITCH_TEXELS));
-}
-
-/**
- * The zoom to use for a crowd of waiting cats, out of `candidates` (ascending, all >=
- * base): the first one whose planned targets hold every waiting cat. `fits` asks the
- * planner (arranging boxes is the only way to know: a box may sit a little off its cat,
- * so a zoom a little under the plain pitch arithmetic can still place all of them).
- * Falls back to the last candidate when none does (a 320 px phone cannot show the row at
- * once; the camera then pans to the focused cat).
- */
-export function crowdZoomFit(
-  candidates: readonly number[],
-  fits: (zoom: number) => boolean,
-): number {
-  for (const zoom of candidates) if (fits(zoom)) return zoom;
-  return candidates[candidates.length - 1] ?? 1;
-}
-
-/** Whether the picture at `zoom` is narrower than the room, so the camera pans. */
-export function crowdNeedsPan(stage: Rect, zoom: number, room: RoomBounds): boolean {
-  return room.w * zoom > stage.w || room.h * zoom > stage.h;
 }
 
 /**
