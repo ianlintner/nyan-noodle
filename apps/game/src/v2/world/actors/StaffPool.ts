@@ -1,7 +1,8 @@
 /**
  * NN-G4.3 hired staff actors. One stable actor per station, standing at
- * `getRoomAnchors().staffAnchor(idx)`. Prefers the A2.3 coat/uniform frames when
- * the atlas has them and falls back cleanly to A1 coats + accessory frames.
+ * `getRoomAnchors().staffAnchor(idx)`. Prefers the A2.3 uniform frames when
+ * the atlas has them (apron at L1-2, happi at L3-4, master at L5) layered over
+ * the cat coat, and falls back cleanly to A1 coats + accessory frames.
  * Zero input targets: UiScene registers `world.staff.<idx>` tap zones.
  */
 import type Phaser from 'phaser';
@@ -14,36 +15,56 @@ import { CART_ANCHORS, type Point, type RoomAnchors } from '../roomAnchors';
 import { catFrameKey, type V2Coat } from './CatActor';
 
 type StaffState = NonNullable<ReturnType<LiveBridge['getState']>['day']>['stations'][number];
-
+/** Roles that walk a ready bowl out to a cat instead of idling. */
+const CARRIERS: readonly StaffState['role'][] = ['floor', 'all-round'];
 export const STAFF_COATS: readonly V2Coat[] = ['grey', 'tabby', 'tabby', 'black', 'white'];
+/** A1 fallback accessory per hire, used only when the A2.3 uniform is absent. */
 export const STAFF_ACCESSORIES: readonly string[] = ['scarf', 'apron', 'bow', 'bell', 'apron'];
 const ANIM_FRAMES = 4;
-
-/** Which atlas accessory/anim set is available for this station's upgrade tier. */
-export function staffVisual(
-  staff: Pick<StaffState, 'level' | 'busyUntilTick' | 'pepUntilTick'>,
-  idx: number,
-): {
+export type StaffAnim = 'cook' | 'carry' | 'idle';
+/** Deterministic frame phase per anim (sim ticks run at 10/s, like CatActor). */
+export const STAFF_ANIM_FPS: Readonly<Record<StaffAnim, number>> = {
+  idle: 4,
+  cook: 8,
+  carry: 6,
+};
+export type StaffVisual = {
   readonly coat: V2Coat;
+  /** A2.3 uniform overlay: apron (L1-2), happi (L3-4), master (L5). */
+  readonly uniform: string;
+  /** A1 fallback accessory when the uniform frame is missing from the atlas. */
   readonly accessory: string;
-  readonly uniform: string | null;
-  readonly anim: string;
+  readonly anim: StaffAnim;
   readonly frame: number;
-} {
+};
+
+/**
+ * Pure visual choice for one station. Pep and an armed station timer are read
+ * against the current `tick` (never against 0), so a finished Pep stops the
+ * cook pose. A floor/all-round hire carrying a bowl plays `carry`, the rest
+ * idle unless they are cooking.
+ */
+export function staffVisual(
+  staff: Pick<StaffState, 'level' | 'busyUntilTick' | 'pepUntilTick'> & {
+    readonly role?: StaffState['role'];
+  },
+  idx: number,
+  tick = 0,
+): StaffVisual {
   const i = Math.min(STAFF_COATS.length - 1, Math.max(0, Math.floor(idx)));
   const coat = STAFF_COATS[i] ?? 'grey';
   const level = Math.max(1, Math.floor(staff.level));
-  // A2.3 uniforms layer OVER the cat coat; before they land, an apron (or the
-  // cat's A1 scarf/bow/bell) distinguishes each hire.
-  const uniform = level >= 5 ? 'uniform_master' : level >= 3 ? 'uniform_happi' : null;
-  const accessory = level >= 3 ? 'apron' : (STAFF_ACCESSORIES[i] ?? 'scarf');
-  // Stand still while cooking, carry a ready bowl, otherwise idle/slurp.
-  const anim = staff.pepUntilTick > 0 ? 'cook' : staff.busyUntilTick > 0 ? 'cook' : 'idle';
-  return { coat, accessory, uniform, anim, frame: 0 };
+  const uniform = level >= 5 ? 'uniform_master' : level >= 3 ? 'uniform_happi' : 'apron';
+  const accessory = STAFF_ACCESSORIES[i] ?? 'scarf';
+  const cooking = staff.pepUntilTick > tick || staff.busyUntilTick > tick;
+  const carrier = !!staff.role && CARRIERS.includes(staff.role);
+  const anim: StaffAnim = cooking ? 'cook' : carrier ? 'carry' : 'idle';
+  return { coat, uniform, accessory, anim, frame: 0 };
 }
 
+/** First atlas frame that exists for the chosen anim, else idle, else slurp. */
 export function staffFrame(
-  visual: Pick<ReturnType<typeof staffVisual>, 'coat' | 'anim' | 'frame'>,
+  visual: Pick<StaffVisual, 'coat' | 'anim' | 'frame'>,
   available: (key: string) => boolean,
 ): string {
   const f = Math.abs(Math.floor(visual.frame)) % ANIM_FRAMES;
@@ -55,6 +76,30 @@ export function staffFrame(
     }
   }
   return catFrameKey('grey', 'idle', 0);
+}
+
+/** Ordered overlay candidates: the A2.3 uniform first, then the A1 accessory. */
+export function staffAccentKeys(
+  visual: Pick<StaffVisual, 'uniform' | 'accessory'>,
+): readonly string[] {
+  return [`acc/${visual.uniform}`, `acc/${visual.accessory}`];
+}
+
+/**
+ * Which accent frame to draw over the coat: the A2.3 uniform when the atlas
+ * has it, else the hire's A1 accessory, else nothing. An L3+ hire whose
+ * uniform frame is missing still gets its accessory rather than going bare.
+ */
+export function staffAccentFrame(
+  visual: Pick<StaffVisual, 'uniform' | 'accessory'>,
+  available: (key: string) => boolean,
+): string | null {
+  return staffAccentKeys(visual).find((key) => available(key)) ?? null;
+}
+
+/** Frame phase for one anim at a sim tick. */
+export function staffAnimFrame(anim: StaffAnim, tick: number): number {
+  return Math.floor((Math.max(0, tick) * STAFF_ANIM_FPS[anim]) / 10) % ANIM_FRAMES;
 }
 
 export type StaffActorHandle = {
@@ -99,16 +144,11 @@ export function createStaffActor(
     target.setTexture(found.texture, found.frame).setVisible(true);
     return true;
   };
-  /** Uniform over the coat at L3+; otherwise the hire's A1 accessory. */
-  const showAccent = (visual: ReturnType<typeof staffVisual>, at: Point, depth: number): void => {
-    const key = visual.uniform ? `acc/${visual.uniform}` : `acc/${visual.accessory}`;
-    if (frame(key) && use(accent, key)) {
-      accent.setPosition(at.x, at.y).setDepth(depth + 1);
-    } else if (!visual.uniform && use(accent, `acc/${STAFF_ACCESSORIES[0]}`)) {
-      accent.setPosition(at.x, at.y).setDepth(depth + 1);
-    } else {
-      accent.setVisible(false);
-    }
+  /** Uniform over the coat when the atlas has it; otherwise the A1 accessory. */
+  const showAccent = (visual: StaffVisual, at: Point, depth: number): void => {
+    const key = staffAccentFrame(visual, (k) => frame(k) !== null);
+    if (key && use(accent, key)) accent.setPosition(at.x, at.y).setDepth(depth + 1);
+    else accent.setVisible(false);
   };
 
   return {
@@ -127,22 +167,17 @@ export function createStaffActor(
       staffId = staff.staffId;
       const feet = getAnchors().staffAnchor(Math.min(idx, 4));
       lastFeet = feet;
-      const visual = staffVisual(staff, idx);
+      const visual = staffVisual(staff, idx, tick);
       const at = { x: Math.round(feet.x), y: Math.round(feet.y - 22) };
       sprite.setPosition(at.x, at.y);
       sprite.setDepth(yDepth(feet.y));
-      // 4-frame A2.3 cycle; A1 falls back to frame zero of idle.
-      const key = staffFrame(
-        { ...visual, frame: Math.floor(tick / 15) % ANIM_FRAMES },
-        (k) => frame(k) !== null,
-      );
+      const frameAt = staffAnimFrame(visual.anim, tick);
+      const key = staffFrame({ ...visual, frame: frameAt }, (k) => frame(k) !== null);
       if (use(sprite, key)) fallback.setVisible(false);
       else {
         sprite.setVisible(false);
         fallback.setPosition(at.x, at.y).setDepth(sprite.depth).setVisible(true);
       }
-      // A1 fallback: the coat primitive plus an accent keeps each hire distinct
-      // even when neither the cook frames nor its accessory are in the atlas.
       showAccent(visual, at, sprite.depth);
       visible = true;
       glow.clear();

@@ -15,6 +15,7 @@ import {
 } from './liveBridge';
 import type { V2Flags } from '../boot/flag';
 type LiveDay = ReturnType<typeof live.startDay>;
+type DayMut = { cats: unknown[]; stations: unknown[]; counter: { focusCatId: number | null } };
 type MorningChoice = Parameters<typeof live.startDay>[1];
 const flags = (extra: Pick<V2Flags, 'seed' | 'pace'> | Record<string, never> = {}): V2Flags =>
   ({
@@ -141,14 +142,7 @@ describe('LiveBridge commands, focus and settle', () => {
   it('switches routine -> gold-rim -> routine focus and cancels station timers', () => {
     const b = inService();
     const day = () => b.getState().day!;
-    const station = {
-      staffId: 1,
-      role: 'broth' as const,
-      level: 1,
-      pepUntilTick: -1,
-      pepCooldownUntilTick: 0,
-      busyUntilTick: 99,
-    };
+    const d = (): DayMut => day() as unknown as DayMut;
     const base = {
       ...day().cats[0]!,
       seat: 0,
@@ -160,43 +154,45 @@ describe('LiveBridge commands, focus and settle', () => {
     };
     const routine = { ...base, id: 101 };
     const gold = { ...base, id: 102, seat: 1, stateSinceTick: 11, regularIndex: 3 };
-    const routine2 = { ...base, id: 103, seat: 2, stateSinceTick: 12 };
+    // One broth station; `arm` simulates an in-flight timer, `run` one frame.
+    const station = { ...day().stations[0]!, staffId: 1, role: 'broth' as const, level: 1 };
+    station.busyUntilTick = -1;
+    const arm = (tick: number) => (d().stations = [{ ...station, busyUntilTick: tick + 50 }]);
     // autoFocus() runs inside advance(); the command log proves the choice.
-    const focusCommands = () =>
+    const focusPick = () =>
       b
         .getRunSnapshot()
         .commandLog.filter((s) => s.cmd.t === 'focus')
         .map((s) => (s.cmd as { cat: number }).cat);
-    (day() as unknown as { stations: unknown[] }).stations = [station];
-    const setCats = (cats: unknown[]) => {
-      (day() as unknown as { cats: unknown[] }).cats = cats;
-    };
-    const focus = (id: number | null) => {
-      (day().counter as unknown as { focusCatId: number | null }).focusCatId = id;
-    };
-    setCats([routine, gold, routine2]);
-    focus(null);
-    const before = focusCommands().length;
-    b.advance(100);
-    expect(focusCommands().slice(before)).toEqual([102]);
+    const run = () => (b.advance(100), focusPick());
+    d().stations = [station];
+    d().cats = [routine];
+    d().counter.focusCatId = null;
+    // Routine bowl only: the staff cat owns it, so it is focused and armed.
+    expect(run()).toEqual([101]);
+    expect(day().counter.focusCatId).toBe(101);
+    expect(day().stations[0]!.busyUntilTick).toBeGreaterThan(day().tick);
+    // A gold-rim bowl arrives: it outranks the routine bowl and takes focus,
+    // cancelling the routine station's armed timer instead of letting it fire.
+    arm(day().tick);
+    d().cats = [{ ...routine, stateSinceTick: 20 }, gold];
+    expect(run()).toEqual([101, 102]);
     expect(day().counter.focusCatId).toBe(102);
     expect(day().counter.broth).toBeNull();
-    expect(day().stations.every((s) => s.busyUntilTick < 99)).toBe(true);
-
-    setCats([routine, { ...gold, state: 'eating', served: true }, routine2]);
-    const mid = focusCommands().length;
-    b.advance(100);
-    expect(focusCommands().slice(mid)).toEqual([101]);
+    expect(day().stations[0]!.busyUntilTick).toBe(-1);
+    // Gold-rim served: focus returns to the oldest routine bowl and the broth
+    // station re-arms on the new order (proving it was idle, not stuck).
+    arm(day().tick);
+    d().cats = [routine, { ...gold, state: 'eating', served: true }];
+    expect(run()).toEqual([101, 102, 101]);
     expect(day().counter.focusCatId).toBe(101);
     expect(day().counter.broth).toBeNull();
-    expect(day().stations.every((s) => s.busyUntilTick < 99)).toBe(true);
-
-    // A manual focus tap is never stolen while its cat remains waiting.
-    setCats([{ ...routine, id: 104, stateSinceTick: 1 }, gold]);
-    focus(104);
-    const manual = focusCommands().length;
-    b.advance(100);
-    expect(focusCommands().slice(manual)).toEqual([]);
+    expect(day().stations[0]!.busyUntilTick).toBeGreaterThan(day().tick);
+    // A manual focus tap is never stolen while its cat remains waiting, even
+    // when a gold-rim bowl is waiting beside it.
+    d().cats = [{ ...routine, id: 104, stateSinceTick: 1 }, gold];
+    d().counter.focusCatId = 104;
+    expect(run()).toEqual([101, 102, 101]);
     expect(day().counter.focusCatId).toBe(104);
   });
   it('coalesces events into one notice per advance', () => {

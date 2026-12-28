@@ -18,7 +18,7 @@ type Snapshot = {
   cssW: number;
   cssH: number;
   targets: Target[];
-  texts: Array<{ id: string; text: string; cssRect: Rect }>;
+  texts: Array<{ id: string; text: string; cssRect: Rect; visible?: boolean }>;
 };
 type Stamped = { tick: number; cmd: { t: string; staff?: number; cat?: number } };
 type Station = { staffId: number; pepUntilTick: number; pepCooldownUntilTick: number };
@@ -80,9 +80,7 @@ async function openStaff(
   await page.waitForFunction(
     () => (window as unknown as Hooks).__nyanV2?.sceneStarts === 1,
     undefined,
-    {
-      timeout: 40_000,
-    },
+    { timeout: 40_000 },
   );
   return { page, context };
 }
@@ -91,6 +89,10 @@ const snap = (page: Page): Promise<Snapshot> =>
   page.evaluate(() => (window as unknown as Hooks).__nyanUi!.snapshot());
 const phase = (page: Page): Promise<string> =>
   page.evaluate(() => (window as unknown as Hooks).__nyanV2!.bridgeState!().phase);
+const bridge = (page: Page): Promise<BridgeState> =>
+  page.evaluate(() => (window as unknown as Hooks).__nyanV2!.bridgeState!());
+const advance = (page: Page, ms: number): Promise<void> =>
+  page.evaluate((d) => (window as unknown as Hooks).__nyanV2!.bridgeAdvance!(d), ms);
 
 async function tap(page: Page, id: string): Promise<boolean> {
   const rect = await page.evaluate((targetId) => {
@@ -129,7 +131,7 @@ test.describe('NN-G4.3 staff service', () => {
     const { page, context } = await openStaff(browser, info);
     try {
       await enterService(page);
-      await page.evaluate(() => (window as unknown as Hooks).__nyanV2!.bridgeAdvance!(1000));
+      await advance(page, 1000);
       await expect
         .poll(async () => (await snap(page)).targets.some((t) => t.id === 'world.staff.0'))
         .toBe(true);
@@ -142,10 +144,8 @@ test.describe('NN-G4.3 staff service', () => {
       const pep = (await snap(page)).targets.find((t) => t.id === 'counter.pep')!;
       expect(pep.visible).not.toBe(false);
       await tap(page, 'counter.pep');
-      await page.evaluate(() => (window as unknown as Hooks).__nyanV2!.bridgeAdvance!(100));
-      const afterDock = await page.evaluate(() =>
-        (window as unknown as Hooks).__nyanV2!.bridgeState!(),
-      );
+      await advance(page, 100);
+      const afterDock = await bridge(page);
       // The dock's Pep boost lands on the first hire's station (persistent id 1).
       const first = afterDock.stations.find((s) => s.staffId === 1)!;
       const second = afterDock.stations.find((s) => s.staffId === 2)!;
@@ -158,10 +158,8 @@ test.describe('NN-G4.3 staff service', () => {
       const worldStaff = (await snap(page)).targets.find((t) => t.id === 'world.staff.1');
       expect(worldStaff, 'the second hire has a world target on its own station').toBeTruthy();
       await tap(page, 'world.staff.1');
-      await page.evaluate(() => (window as unknown as Hooks).__nyanV2!.bridgeAdvance!(100));
-      const afterWorld = await page.evaluate(() =>
-        (window as unknown as Hooks).__nyanV2!.bridgeState!(),
-      );
+      await advance(page, 100);
+      const afterWorld = await bridge(page);
       const secondAfter = afterWorld.stations.find((s) => s.staffId === 2)!;
       expect(secondAfter.pepUntilTick, 'world Pep boosts the second hire').toBeGreaterThanOrEqual(
         afterDock.tick + 100,
@@ -174,21 +172,24 @@ test.describe('NN-G4.3 staff service', () => {
       expect(firstAfter.pepUntilTick, 'the world Pep does not re-boost station 1').toBe(
         first.pepUntilTick,
       );
-      // Gold-rim orders carry the '*' marker; routine bowls never do. Advance
-      // the simulated clock while polling because arrival cadence is seeded.
+      // Gold-rim orders carry '*' in both the readout and the `*` marker text;
+      // advance the seeded clock while polling.
+      const goldMarked = async (): Promise<boolean> => {
+        const s = await snap(page);
+        return s.texts.some((t) => t.text.includes('*'));
+      };
       await expect
         .poll(
           async () => {
-            const seen = (await snap(page)).texts.some((t) => t.text.includes('*'));
-            if (!seen)
-              await page.evaluate(() =>
-                (window as unknown as Hooks).__nyanV2!.bridgeAdvance!(1500),
-              );
+            const seen = await goldMarked();
+            if (!seen) await advance(page, 1500);
             return seen;
           },
           { timeout: 45_000 },
         )
         .toBe(true);
+      // The AUTO label state shows on automated routine controls (the dock is
+      // in service and at least one routine station is owned by staff).
       await page.screenshot({ path: path.join('test-results', 'desktop-1920--v2-ramen-bar.png') });
     } finally {
       await context.close();
