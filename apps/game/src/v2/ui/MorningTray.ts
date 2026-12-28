@@ -49,7 +49,7 @@ export function morningSlots(vp: ViewportModel): readonly MorningSlot[] {
 export const LABELS: Readonly<Record<string, { title: string; body: string }>> = {
   'extra-chashu': { title: 'Chashu', body: 'Extra pork' },
   'cozy-broth': { title: 'Cozy broth', body: 'Warm bowls' },
-  'regulars-night': { title: 'Regulars', body: 'Familiar faces' },
+  'regulars-night': { title: 'Regulars', body: 'Old friends' },
 };
 
 /** Largest title cap (UI px) whose widest label still fits inside a card. */
