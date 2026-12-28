@@ -119,10 +119,9 @@ describe('blendRainNight', () => {
 });
 
 describe('WeatherFx lifecycle', () => {
-  it('keeps weather emitters below ambient tint and bubbles, fireflies in the glow band', () => {
-    expect(DEPTH_WEATHER).toBe(8200);
-    expect(DEPTH_WEATHER).toBeLessThan(8500); // ambient multiply pass
-    expect(DEPTH_WEATHER).toBeLessThan(9000); // world bubble band
+  it('places precipitation above the glow band per NN-A2.5', () => {
+    expect(DEPTH_WEATHER).toBe(8700);
+    expect(DEPTH_WEATHER).toBeGreaterThan(8600); // DEPTH_GLOW
   });
 
   it('creates zero emitters until the first non-clear mode', () => {
@@ -182,12 +181,13 @@ describe('WeatherFx lifecycle', () => {
     ]);
   });
 
-  it('never exceeds the mode cap or the room budget on a long run', () => {
+  it('never exceeds caps and starts ripples on their own clock at 16ms steps', () => {
     const m = fx();
     m.w.setMode('rain');
     for (let t = 0; t < 60; t++) {
-      if (t % 5 === 0) for (const e of m.emitters) e.advance!();
+      if (t % 5 === 0 && t > 20) for (const e of m.emitters) e.advance!();
       m.w.update(t * 16, 16);
+      if (t === 19) expect(m.w.getRippleParticleCount()).toBeGreaterThan(0);
       expect(m.w.getMainParticleCount()).toBeLessThanOrEqual(45);
       expect(m.w.getRippleParticleCount()).toBeLessThanOrEqual(10);
       expect(m.w.getActiveParticleCount()).toBeLessThanOrEqual(60);
@@ -231,8 +231,10 @@ describe('quality and reducedMotion caps', () => {
       if (mode === 'rain') expect(m.emitters.length).toBe(3); // 2 original + 1 new
       for (const e of m.emitters) e.advance!();
       m.w.update(0, 5000);
-      expect(m.w.getMainParticleCount()).toBeLessThanOrEqual(22);
-      const lowEmitter = m.emitters[0]!;
+      const lowCap = { rain: 22, petals: 10, leaves: 10, snow: 12, fireflies: 6 }[mode];
+      expect(m.w.getMainParticleCount()).toBeLessThanOrEqual(lowCap);
+      expect(m.w.getMainParticleCount()).toBeGreaterThan(0);
+      const lowEmitter = m.emitters.at(-1)!;
       m.w.onViewportChange(vp('high'));
       expect(lowEmitter.destroy).toHaveBeenCalled();
       expect(m.w.getMode()).toBe(mode);
@@ -240,10 +242,16 @@ describe('quality and reducedMotion caps', () => {
     },
   );
 
-  it('caps at 12, spawns at 0.25x and disables ripples under reducedMotion', () => {
+  it('caps at 12, spawns at 0.25x and uses gentle vertical rain, no ripples', () => {
     const m = fx({ reduced: true });
     m.w.setMode('rain');
     expect(m.emitters).toHaveLength(1);
+    const cfg = (m.emitters[0]!.args as unknown[])[3] as {
+      speedX: { min: number; max: number };
+      speedY: { min: number; max: number };
+    };
+    expect(cfg.speedX).toEqual({ min: 0, max: 0 });
+    expect(cfg.speedY.max).toBeLessThanOrEqual(110);
     step(m.w, m, 16);
     expect(m.w.getMainParticleCount()).toBe(0);
     step(m.w, m, 192); // interval 48ms * 4 = 192ms
@@ -269,14 +277,20 @@ describe('WorldLighting composition', () => {
     l.destroy();
   });
 
-  it('enforces the 60-particle global cap across mixed emitters', () => {
+  it('enforces the 60-particle global cap when lighting bursts FIRST', () => {
     const m = makeScene();
     const l = new WorldLighting(m.scene, WORLD, { quality: 'high', reducedMotion: false });
-    l.setWeather('rain');
-    m.listeners.get('update')!(16, 5000);
+    // Fill lighting first, so weather must spawn only into the remaining room.
     l.emitSteam(0, 0, 100);
     l.burstCoins(0, 0, 100);
     l.burstHearts(0, 0, 100);
+    l.setWeather('rain');
+    for (let t = 0; t < 40; t++) {
+      if (t % 4 === 0) for (const e of m.emitters.slice(3)) e.advance!();
+      m.listeners.get('update')!(t * 16, 16);
+      expect(l.getActiveParticleCount()).toBeLessThanOrEqual(60);
+    }
+    m.listeners.get('update')!(1000, 5000); // large catch-up tick
     expect(l.getActiveParticleCount()).toBeLessThanOrEqual(60);
     l.destroy();
   });

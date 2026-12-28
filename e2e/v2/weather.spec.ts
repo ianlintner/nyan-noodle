@@ -7,11 +7,22 @@ type Phase = 'morning' | 'midday' | 'dusk' | 'evening' | 'night';
 type Mode = 'clear' | 'rain' | 'petals' | 'leaves' | 'snow' | 'fireflies';
 type Counts = { weather: number; ripples: number; lighting: number; total: number };
 type Hooks = {
-  __nyanV2?: { sceneStarts?: number };
+  __nyanV2?: {
+    sceneStarts?: number;
+    bridgeState?: () => { phase: string; tick: number };
+  };
+  __nyanUi?: {
+    snapshot: () => {
+      targets: { id: string; cssRect: { x: number; y: number; w: number; h: number } }[];
+    };
+  };
   __nyanLighting?: {
     ready: () => boolean;
     phase: () => Phase;
     setTimeOfDay: (p: Phase) => void;
+    glows: () => number;
+    shadows: () => number;
+    pixel: (x: number, y: number) => Promise<{ r: number; g: number; b: number } | null>;
     rendererType: () => number;
   };
   __nyanWeather?: {
@@ -79,7 +90,7 @@ test('all five ToD phases and five weather modes share one bounded emitter pool'
       expect((await snapshot(page)).phase).toBe(phase);
       for (const mode of MODES) {
         await page.evaluate((m) => (window as unknown as Hooks).__nyanWeather!.setWeather(m), mode);
-        await page.waitForTimeout(80);
+        await page.waitForTimeout(40);
         const s = await snapshot(page);
         expect(s.mode, `${phase}/${mode}`).toBe(mode);
         expect(s.counts.total, `${phase}/${mode}`).toBeLessThanOrEqual(60);
@@ -89,6 +100,29 @@ test('all five ToD phases and five weather modes share one bounded emitter pool'
     }
     await page.evaluate(() => (window as unknown as Hooks).__nyanWeather!.setWeather('clear'));
     expect((await snapshot(page)).mode).toBe('clear');
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
+/** The 25-combination matrix checks bounds; THIS test proves each mode emits. */
+test('every weather mode actually emits particles', async ({ browser }, testInfo) => {
+  test.setTimeout(90_000);
+  const { context, page, errors } = await open(browser, testInfo, '?v2=1&room=cart');
+  try {
+    for (const mode of MODES) {
+      await page.evaluate((m) => (window as unknown as Hooks).__nyanWeather!.setWeather(m), mode);
+      await expect
+        .poll(
+          () => page.evaluate(() => (window as unknown as Hooks).__nyanWeather!.counts().weather),
+          { timeout: 7000, message: `${mode} must emit at least one particle` },
+        )
+        .toBeGreaterThan(0);
+      const s = await snapshot(page);
+      expect(s.mode).toBe(mode);
+      expect(s.counts.total).toBeLessThanOrEqual(60);
+    }
     expect(errors).toEqual([]);
   } finally {
     await context.close();
@@ -121,6 +155,7 @@ test('burstSample produces mixed emitters under the shared 60-particle cap', asy
 test('reducedMotion + low quality calms to <=12 particles with zero ripples, and writes the rain-night proof', async ({
   browser,
 }, testInfo) => {
+  test.setTimeout(60_000);
   const { context, page, errors } = await open(
     browser,
     testInfo,
@@ -134,7 +169,12 @@ test('reducedMotion + low quality calms to <=12 particles with zero ripples, and
       w.setWeather('rain');
       w.burstSample();
     });
-    await page.waitForTimeout(300);
+    await expect
+      .poll(
+        () => page.evaluate(() => (window as unknown as Hooks).__nyanWeather!.counts().weather),
+        { timeout: 12_000 },
+      )
+      .toBeGreaterThan(0);
     const { counts } = await snapshot(page);
     expect(counts.ripples).toBe(0);
     expect(counts.total).toBeLessThanOrEqual(12);
@@ -148,27 +188,99 @@ test('reducedMotion + low quality calms to <=12 particles with zero ripples, and
 test('writes test-results/v2-weather/desktop-1920--v2-rain-night.png', async ({
   browser,
 }, testInfo) => {
-  const { context, page, errors } = await open(browser, testInfo, '?v2=1&room=cart&seed=42');
+  test.setTimeout(150_000);
+  // Drive into the live service scene so the proof shows cats and lit lanterns,
+  // not the title/menu shell. Same tap flow as the lighting shadow proof.
+  const { context, page, errors } = await open(
+    browser,
+    testInfo,
+    '?v2=1&room=cart&seed=42&pace=1.5x',
+  );
   try {
-    // Visual proof: the same night room must look different once rain and its
-    // 50% cool tint are active, not merely report a different mode string.
+    const tap = async (id: string) => {
+      const rect = await page.evaluate((targetId) => {
+        const t = (window as unknown as Hooks)
+          .__nyanUi!.snapshot()
+          .targets.find((v) => v.id === targetId);
+        return t ? t.cssRect : null;
+      }, id);
+      if (rect) await page.mouse.click(rect.x + rect.w / 2, rect.y + rect.h / 2);
+      return !!rect;
+    };
+    for (const id of ['counter.primary', 'title.play']) if (await tap(id)) break;
+    await page.waitForFunction(
+      () =>
+        ['morning', 'service'].includes(
+          (window as unknown as Hooks).__nyanV2!.bridgeState!().phase,
+        ),
+      undefined,
+      { timeout: 20_000 },
+    );
+    if (
+      (await page.evaluate(() => (window as unknown as Hooks).__nyanV2!.bridgeState!().phase)) ===
+      'morning'
+    )
+      await tap('morning.card.0');
+    await page.waitForFunction(
+      () => (window as unknown as Hooks).__nyanV2!.bridgeState!().phase === 'service',
+      undefined,
+      { timeout: 20_000 },
+    );
+    // Wait for seated cats and lantern glows, so the proof is the live shop.
+    await page.waitForFunction(
+      () =>
+        (window as unknown as Hooks).__nyanLighting!.shadows() > 0 &&
+        (window as unknown as Hooks).__nyanLighting!.glows() > 0,
+      undefined,
+      { timeout: 30_000 },
+    );
+    // Visual proof: the same live night room must look different once rain and
+    // its 50% cool tint are active, not merely report a different mode string.
     await page.evaluate(() => {
       const l = (window as unknown as Hooks).__nyanLighting!;
       const w = (window as unknown as Hooks).__nyanWeather!;
       l.setTimeOfDay('night');
       w.setWeather('clear');
     });
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(400);
+    const sample = async () =>
+      page.evaluate(async () => {
+        const l = (window as unknown as Hooks).__nyanLighting!;
+        return { light: await l.pixel(56, 48), room: await l.pixel(200, 48) };
+      });
+    const clearPixels = await sample();
     const clearNight = await page.screenshot({ scale: 'css' });
+    const clearScenery = await page.screenshot({
+      clip: { x: 0, y: 0, width: 480, height: 320 },
+    });
     await page.evaluate(() => (window as unknown as Hooks).__nyanWeather!.setWeather('rain'));
-    await page.waitForTimeout(600);
+    await expect
+      .poll(
+        () => page.evaluate(() => (window as unknown as Hooks).__nyanWeather!.counts().ripples),
+        {
+          timeout: 12_000,
+        },
+      )
+      .toBeGreaterThan(0);
     const rainNight = await page.screenshot({
       path: 'test-results/v2-weather/desktop-1920--v2-rain-night.png',
       scale: 'css',
     });
+    const rainScenery = await page.screenshot({
+      clip: { x: 0, y: 0, width: 480, height: 320 },
+    });
+    const rainPixels = await sample();
+    // Numeric proof: the room shifts cool, while the lantern pool stays warm.
+    expect(rainPixels.room!.b - rainPixels.room!.r).toBeGreaterThan(
+      clearPixels.room!.b - clearPixels.room!.r,
+    );
+    expect(rainPixels.light!.r).toBeGreaterThanOrEqual(rainPixels.light!.b);
     expect(rainNight.equals(clearNight)).toBe(false);
+    // Crop away from cats and animated props: the scenery itself must change.
+    expect(rainScenery.equals(clearScenery)).toBe(false);
     const counts = await page.evaluate(() => (window as unknown as Hooks).__nyanWeather!.counts());
     expect(counts.weather).toBeGreaterThan(0);
+    expect(counts.ripples).toBeGreaterThan(0); // street ripples are part of the proof
     expect(counts.total).toBeLessThanOrEqual(60);
     expect(errors).toEqual([]);
   } finally {

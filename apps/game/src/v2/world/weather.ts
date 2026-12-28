@@ -9,10 +9,8 @@ const MAX_PARTICLES = 60;
 const MAX_PARTICLES_REDUCED = 12;
 const REDUCED_INTERVAL_FACTOR = 4; // 0.25x spawn rate under reducedMotion
 
-/** Stylebook 7.1/7.2: weather sits at 8200, below the 8500 ambient multiply
- * pass and the 9000 in-world bubbles, so rain reads as part of the rainy night
- * instead of floating un-tinted above it. Fireflies keep the 8600 glow band. */
-export const DEPTH_WEATHER = 8200;
+/** NN-A2.5: falling precipitation above DEPTH_GLOW (8600). */
+export const DEPTH_WEATHER = 8700;
 export const RAIN_NIGHT_TINT = 0x5b6fa6;
 
 export type WeatherMode = 'clear' | 'rain' | 'petals' | 'leaves' | 'snow' | 'fireflies';
@@ -30,6 +28,7 @@ type Config = {
   readonly depth: number;
   readonly interval: number;
   readonly extra?: Readonly<Record<string, unknown>>;
+  readonly reducedExtra?: Readonly<Record<string, unknown>>;
 };
 
 /** 50% channel-wise blend toward the cool rain-night tint, +0.06 alpha to 0.54. */
@@ -51,7 +50,9 @@ export function blendRainNight(
 // prettier-ignore
 const CONFIGS: Record<Exclude<WeatherMode, 'clear'>, Config> = {
   rain: { frames: ['fx/rain_drop'], cap: 45, lowCap: 22, depth: DEPTH_WEATHER, interval: 48,
-    extra: { lifespan: 1100, speedY: { min: 240, max: 300 }, speedX: { min: -70, max: -50 } } },
+    extra: { lifespan: 1100, speedY: { min: 240, max: 300 }, speedX: { min: -70, max: -50 } },
+    // Reduced motion: gentle vertical drizzle, never fast diagonal streaks.
+    reducedExtra: { lifespan: 1600, speedY: { min: 80, max: 110 }, speedX: { min: 0, max: 0 } } },
   petals: { frames: ['fx/petal_0', 'fx/petal_1'], cap: 20, lowCap: 10, depth: DEPTH_WEATHER, interval: 180,
     extra: { lifespan: 2400, speedY: { min: 24, max: 38 }, speedX: { min: -18, max: 18 } } },
   leaves: { frames: ['fx/leaf_0', 'fx/leaf_1'], cap: 20, lowCap: 10, depth: DEPTH_WEATHER, interval: 190,
@@ -109,7 +110,8 @@ export class WeatherFx {
     this.rippleAccumulator = 0;
     if (mode === 'clear' || typeof this.scene.add.particles !== 'function') return;
     const config = CONFIGS[mode];
-    this.main = this.makeEmitter(config.frames, config.depth, config.extra);
+    const extra = this.reducedMotion ? (config.reducedExtra ?? config.extra) : config.extra;
+    this.main = this.makeEmitter(config.frames, config.depth, extra);
     if (mode === 'rain' && !this.reducedMotion && !this.lowQuality)
       this.ripples = this.makeEmitter(RIPPLE_FRAMES, DEPTH_WEATHER, {
         lifespan: 620,
@@ -123,26 +125,18 @@ export class WeatherFx {
     const config = CONFIGS[this.mode as Exclude<WeatherMode, 'clear'>];
     const interval = config.interval * (this.reducedMotion ? REDUCED_INTERVAL_FACTOR : 1);
     this.accumulator += dt;
-    let spawned = 0;
-    // The owner reports total headroom; re-read it on every spawn tick.
-    const budget = Math.max(0, this.roomBudget());
     while (this.accumulator >= interval) {
       this.accumulator -= interval;
-      const cap = this.modeCap(config);
-      const room = Math.min(cap - this.aliveOf(this.main), budget - spawned);
-      const n = Math.min(1, room);
-      if (n > 0) {
-        this.spawn(this.main, n, config.frames.length === 1);
-        spawned += n;
-      }
+      // Re-read headroom on EVERY spawn: roomBudget() includes weather itself,
+      // so this charges each tick against the shared global cap.
+      this.spawnWithin(this.main, this.modeCap(config), config.frames.length === 1, false);
     }
-    if (this.ripples && spawned > 0) {
-      this.rippleAccumulator += dt;
-      while (this.rippleAccumulator >= RIPPLE_INTERVAL) {
-        this.rippleAccumulator -= RIPPLE_INTERVAL;
-        const room = Math.min(RIPPLE_CAP - this.aliveOf(this.ripples), budget - spawned);
-        if (room > 0) this.spawn(this.ripples, 1, false, true);
-      }
+    if (!this.ripples) return;
+    // Independent clock: ripples must not depend on a frame that spawned rain.
+    this.rippleAccumulator += dt;
+    while (this.rippleAccumulator >= RIPPLE_INTERVAL) {
+      this.rippleAccumulator -= RIPPLE_INTERVAL;
+      this.spawnWithin(this.ripples, RIPPLE_CAP, false, true);
     }
   }
 
@@ -197,16 +191,16 @@ export class WeatherFx {
       .setDepth(depth);
   }
 
-  /** Deterministic positions: a fixed LCG keeps rain streaks reproducible. */
-  private spawn(emitter: Emitter, count: number, falling: boolean, ground = false): void {
+  /** Spawn at most one particle, re-reading the shared headroom right before. */
+  private spawnWithin(e: Emitter, cap: number, falling: boolean, ground: boolean): void {
+    const room = Math.min(cap - this.aliveOf(e), Math.max(0, this.roomBudget()));
+    if (room <= 0) return;
     const { w, h } = this.roomSize;
-    for (let i = 0; i < count; i++) {
-      this.tick = (this.tick * 1664525 + 1013904223) >>> 0;
-      const x = 8 + (this.tick % Math.max(1, w - 16));
-      this.tick = (this.tick * 1664525 + 1013904223) >>> 0;
-      const y = ground ? h - 12 : falling ? -8 : 16 + (this.tick % Math.max(1, h - 32));
-      emitter.explode(1, x, y);
-    }
+    this.tick = (this.tick * 1664525 + 1013904223) >>> 0;
+    const x = 8 + (this.tick % Math.max(1, w - 16));
+    this.tick = (this.tick * 1664525 + 1013904223) >>> 0;
+    const y = ground ? h - 12 : falling ? -8 : 16 + (this.tick % Math.max(1, h - 32));
+    e.explode(1, x, y);
   }
 
   private aliveOf(e: Emitter | undefined): number {
