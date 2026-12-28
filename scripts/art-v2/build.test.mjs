@@ -18,6 +18,7 @@ import { FRAMES, CATEGORIES, ANIMATIONS } from './manifest.mjs';
 import { packPage } from './pack-atlas.mjs';
 import { buildAllManifestFrames } from './frames.mjs';
 import { checkProvenance } from './provenance.mjs';
+import { expectPngEqual } from './png-equality.mjs';
 
 const sha = (buf) => createHash('sha256').update(buf).digest('hex');
 const pages = buildPages();
@@ -41,8 +42,8 @@ describe('v2 atlas manifest', () => {
     // NN-A2.3 adds 432 cats + 2 expressions + 11 accessories (445) to the
     // merged base of 308 (which is 307 in the card + NN-FIX's extra icon).
     // The card's literal 752 is therefore 753 on this base; merged wins.
-    expect(FRAMES).toHaveLength(308 + 445);
-    expect(FRAMES).toHaveLength(753);
+    expect(FRAMES).toHaveLength(308 + 445 + 90);
+    expect(FRAMES).toHaveLength(843);
     expect(new Set(FRAMES.map((f) => f.key)).size).toBe(FRAMES.length);
     // Frozen NN-A0/NN-A1 prefix: exact metadata and restored source pixels
     // recorded from the merged 5e32622 baseline before A2 frames were added.
@@ -129,8 +130,9 @@ describe('v2 atlas build', () => {
     expect(globalThis[Symbol.for('nyan.v2.frames.cache')]).toBeUndefined();
   });
 
-  it('declares the six topping overlays without importing sim TypeScript types', () => {
-    const toppings = ['chashu', 'egg', 'nori', 'scallion', 'menma', 'corn'];
+  it('declares all nine topping overlays without importing sim TypeScript types', () => {
+    // prettier-ignore
+    const toppings = ['chashu', 'egg', 'nori', 'scallion', 'menma', 'corn', 'chili', 'yuzu', 'naruto'];
     for (const id of toppings)
       expect(
         FRAMES.some((f) => f.key === `food/top_${id}` && f.w === 48 && f.h === 48),
@@ -142,17 +144,22 @@ describe('v2 atlas build', () => {
     }
   });
 
+  // Rebuilds every atlas twice; on a loaded CI worker it can exceed 5s.
   it('is deterministic', () => {
     expect([...buildAtlases().keys()]).toEqual([...atlases.keys()]);
     for (const [path, buf] of atlases) expect(sha(buildAtlases().get(path))).toBe(sha(buf));
-  });
+  }, 20_000);
 
+  // PNG IDAT compression is zlib-version dependent, so compare the decoded
+  // pixels and the PNG header; the JSON side is still compared byte-for-byte.
   it('matches the committed files exactly', () => {
     for (const [path, buf] of atlases) {
       expect(existsSync(path), path).toBe(true);
-      expect(sha(readFileSync(path)), path).toBe(sha(buf));
+      const committed = readFileSync(path);
+      if (path.endsWith('.png')) expectPngEqual(buf, committed, expect, path);
+      else expect(committed, path).toEqual(buf);
     }
-  });
+  }, 60_000);
 
   it('packs three pages no larger than 1024x1024', () => {
     expect(pages.map((p) => p.name)).toEqual(['cats-0', 'world-0', 'ui-food-0']);

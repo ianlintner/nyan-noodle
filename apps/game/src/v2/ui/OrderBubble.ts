@@ -1,10 +1,10 @@
 /** G3.2 order bubble: 3-char ASCII recipe code or '...' when the cat is sleepy. */
 import type Phaser from 'phaser';
-import type { Rect, ViewportModel } from '../boot/viewport';
+import { createBubble, BUBBLE_H, BUBBLE_W } from './kit/bubble';
+import type { WorldZone } from './worldTargets';
+import type { LiveBridge } from '../meta/liveBridge';
 import { PALETTE_V2 } from '../../theme/paletteV2';
 import { hexToNumber } from '../../theme/palette';
-import { createBubble, BUBBLE_H, BUBBLE_W, bubbleAt } from './kit/bubble';
-import type { LiveBridge } from '../meta/liveBridge';
 import { createPixelText, destroyPixelText } from './text';
 
 type CatVisit = ReturnType<LiveBridge['getState']>['day'] extends infer D
@@ -25,39 +25,26 @@ export function orderText(cat: CatVisit, yawnTicks: number): string {
   return RECIPE_CODE[cat.recipeId] ?? 'SHO';
 }
 
-/**
- * Order bubble handle. Placement lives in kit/bubble.ts (`bubbleAt`) so unit
- * tests exercise it without a Phaser runtime.
- */
+/** Order bubble handle. `planWorldTargets` decides where every bubble goes. */
 export type OrderBubbleHandle = {
-  /** `anchor` is already in UI px (the cat zone centre); no re-projection. */
-  sync(
-    anchor: { x: number; y: number } | null,
-    text: string,
-    visible: boolean,
-    goldRim?: boolean,
-  ): void;
-  /** Top-left of the bubble (UI px); used by tests to assert containment. */
-  rect(): Rect | null;
+  /** Show the bubble as planned, or hide it; `goldRim` adds the player's priority frame. */
+  sync(plan: Pick<WorldZone, 'bubble' | 'tail'> | null, text: string, goldRim?: boolean): void;
   destroy(): void;
 };
 
 export function createOrderBubble(scene: Phaser.Scene, id: string): OrderBubbleHandle {
   let current = 'SHO';
-  let shown: Rect | null = null;
   let bubble = createBubble(scene, { id, x: 0, y: 0, text: current });
-  // Gold-rim treatment is drawn here rather than in kit/bubble.ts (shared kit
-  // is owned by another lane): a crisp 2px brothGold perimeter and an ASCII `*`
-  // marker so the player's priority bowl is unmistakable.
+  // Gold-rim treatment lives here rather than in the shared kit (kit/bubble.ts
+  // is owned by another lane): a crisp 2px brothGold perimeter plus an ASCII
+  // `*` marker so the player's priority bowl is unmistakable.
   const rim = scene.add.graphics();
+  rim.setVisible(false);
   const markerId = `${id}.goldMarker`;
   let marker: Phaser.GameObjects.BitmapText | null = null;
-  /** Keep the rim over the bubble skin even after a recipe-text replacement. */
-  const rimAbove = (): void => {
-    const depth = (bubble.container.depth ?? 0) + 1;
-    rim.setDepth(depth);
-    if (marker) marker.setDepth(depth + 1);
-  };
+  let rimOn = false;
+  let lastAt = { x: 0, y: 0, tail: Math.floor(BUBBLE_W / 2) };
+
   const clearRim = (): void => {
     rim.clear();
     if (marker) {
@@ -65,9 +52,18 @@ export function createOrderBubble(scene: Phaser.Scene, id: string): OrderBubbleH
       marker = null;
     }
   };
+  /**
+   * The rim is a sibling of the bubble container, so a recipe-text rebuild (which
+   * replaces the container at the same depth) must not bury it. Keep the rim and
+   * the `*` marker one and two levels above the *live* container, every sync.
+   */
+  const raiseRim = (): void => {
+    const depth = (bubble.container.depth ?? 0) + 1;
+    rim.setDepth(depth);
+    if (marker) marker.setDepth(depth + 1);
+  };
   const drawRim = (at: { x: number; y: number }): void => {
     clearRim();
-    rim.clear();
     rim.lineStyle(2, hexToNumber(PALETTE_V2.brothGold), 1);
     rim.strokeRect(at.x + 1, at.y + 1, BUBBLE_W - 2, BUBBLE_H - 2);
     const rect = { x: at.x, y: at.y, w: BUBBLE_W, h: BUBBLE_H };
@@ -81,44 +77,39 @@ export function createOrderBubble(scene: Phaser.Scene, id: string): OrderBubbleH
       parentRect: rect,
     });
   };
+  /** Draw the frame if the bubble's place or the gold-rim state changed. */
+  const paintRim = (gold: boolean, at: { x: number; y: number; tail: number }): void => {
+    const moved = at.x !== lastAt.x || at.y !== lastAt.y || at.tail !== lastAt.tail;
+    lastAt = at;
+    if (!gold) {
+      if (rimOn) clearRim();
+      rim.setVisible(false);
+      rimOn = false;
+      return;
+    }
+    if (!rimOn || moved) drawRim(at);
+    rimOn = true;
+    raiseRim();
+    rim.setVisible(true);
+  };
   return {
-    rect: () => shown,
-    sync(anchor, text, visible, goldRim) {
-      const vp = scene.registry.get('v2Viewport') as ViewportModel | undefined;
-      if (!anchor || !vp || !visible) {
-        shown = null;
+    sync(plan, text, goldRim = false) {
+      if (!plan) {
         bubble.setVisible(false);
         clearRim();
         rim.setVisible(false);
+        rimOn = false;
         return;
       }
-      const stageUi: Rect = {
-        x: vp.stage.x / vp.uiZoom,
-        y: vp.stage.y / vp.uiZoom,
-        w: vp.stage.w / vp.uiZoom,
-        h: vp.stage.h / vp.uiZoom,
-      };
-      // The bubble is 36x36 and must not touch the order text: the label sits
-      // at (8, 12) inside it (3 chars end at 8+17=25 of 36, 8px clear on the
-      // right, 12px top and 17px bottom) and the whole bubble is lifted above
-      // the zone so it clears the waiting cat's label.
-      const at = bubbleAt(anchor, stageUi);
-      shown = { x: at.x, y: at.y, w: BUBBLE_W, h: BUBBLE_H };
+      const { x, y } = plan.bubble;
       if (text !== current) {
         current = text;
         bubble.destroy();
-        bubble = createBubble(scene, { id, x: at.x, y: at.y, text: current });
+        bubble = createBubble(scene, { id, x, y, text: current });
       }
-      bubble.setPosition(at.x, at.y);
+      bubble.setPosition(x, y, plan.tail);
       bubble.setVisible(true);
-      if (goldRim) {
-        drawRim(at);
-        rimAbove();
-        rim.setVisible(true);
-      } else {
-        clearRim();
-        rim.setVisible(false);
-      }
+      paintRim(goldRim, { x, y, tail: plan.tail });
     },
     destroy() {
       clearRim();

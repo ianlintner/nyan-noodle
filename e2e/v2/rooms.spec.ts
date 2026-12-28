@@ -123,11 +123,15 @@ test.describe('five shop rooms', () => {
         for (const tier of TIERS) {
           await boot(page, `room=${tier}&seed=42`);
           await startDay(page);
-          await advanceTo(page, 190);
+          await advanceTo(page, 206); // two cats wait at the Cart, three elsewhere
           await page.waitForTimeout(400);
           await expectFramed(page, tier, `${label} ${tier}`);
-          const seats = expectCatTargets(await frame(page), tier, `${label} ${tier}`);
-          expect(seats.length, `${label} ${tier}`).toBeGreaterThan(0);
+          const f = await frame(page);
+          const seats = expectCatTargets(f, tier, `${label} ${tier}`);
+          expect(f.state.waitingCats, `${label} ${tier}`).toBe(tier === 'cart' ? 2 : 3);
+          const waiting = f.state.waitingSeats;
+          expect(waiting, `${label} ${tier}: they all sit`).toHaveLength(f.state.waitingCats);
+          expect(seats, `${label} ${tier}: every waiting cat shows its order`).toEqual(waiting);
           expect(await textOf(page, 'hud.status')).toBe(TIER_LABEL[tier]);
           await page.screenshot({
             path: path.join('test-results', 'shops', `${label}--${tier}.png`),
@@ -332,4 +336,65 @@ test.describe('five shop rooms', () => {
       }
     });
   }
+
+  test('phone portrait shows four waiting orders in the Grand Hall', async ({ browser }, info) => {
+    const view = ref('phone-portrait');
+    const { page, context, errors } = await openRoom(
+      browser,
+      info,
+      view,
+      'room=grand-hall&seed=42',
+    );
+    try {
+      // Morning copy must stay on screen even with the widest special.
+      await tap(page, 'title.play');
+      await waitPhase(page, 'morning');
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: path.join('test-results', 'phone-portrait--v2-morning.png') });
+      expect((await frame(page)).texts.filter((t) => t.id.endsWith('.tag')).length).toBeGreaterThan(
+        0,
+      );
+      await tap(page, 'morning.card.0');
+      await waitPhase(page, 'service');
+      await advanceTo(page, 264);
+      await expect
+        .poll(async () => (await frame(page)).state.waitingCats, { timeout: 20_000 })
+        .toBeGreaterThanOrEqual(4);
+      await page.waitForTimeout(500);
+      const f = await frame(page);
+      const bubbles = f.texts.filter((t) => t.id.startsWith('order.bubble.'));
+      expect(bubbles.length, 'one visible bubble per waiting cat').toBe(4);
+      const seats = expectCatTargets(f, 'grand-hall', view.label);
+      expect(seats.length, 'four waiting cats on their own targets').toBe(4);
+      expect(f.zoom, 'the view widened to fit four 44 CSS px tap boxes').toBeGreaterThan(2);
+      await page.screenshot({
+        path: path.join('test-results', 'phone-portrait--v2-grand-hall-four.png'),
+      });
+      // Every waiting cat must actually be reachable, not merely drawn. The
+      // bridge records a command only when a tap reaches a registered target.
+      const commandCount = () =>
+        page.evaluate(
+          () =>
+            (
+              window as unknown as {
+                __nyanV2: { bridgeCommands: () => unknown[] };
+              }
+            ).__nyanV2.bridgeCommands().length,
+        );
+      for (const seat of seats) {
+        const before = await commandCount();
+        expect((await frame(page)).targets.some((t) => t.id === `world.cat.${seat}`)).toBe(true);
+        await tap(page, `world.cat.${seat}`);
+        await expect.poll(commandCount, `${seat}: tap reached its cat`).toBeGreaterThan(before);
+        await expect
+          .poll(async () =>
+            (await frame(page)).texts.some((t) => t.id === `order.bubble.${seat}.label`),
+          )
+          .toBe(true);
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
 });

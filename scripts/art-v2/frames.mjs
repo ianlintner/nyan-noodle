@@ -26,6 +26,10 @@ import { shopPropFrames } from './pieces/shopProps.mjs';
 import { decorPropFrames } from './pieces/decorProps.mjs';
 import { a2CatFrames } from './rig/animsA2.mjs';
 import { a2AccessoryFrames } from './rig/accessoriesA2.mjs';
+import { portraitA2Frames } from './rig/portraitsA2.mjs';
+import { keepsakeFrames } from './pieces/keepsakes.mjs';
+import { foodA2Frames } from './pieces/foodA2.mjs';
+import { uiA2Frames } from './pieces/uiA2.mjs';
 
 // Built pixel buffers are deterministic, but callers may mutate the frames they
 // receive (tests do). Cache the immutable builder output privately per manifest
@@ -65,6 +69,10 @@ export function buildAllManifestFrames(defs = FRAMES) {
         ...decorPropFrames(),
         ...a2CatFrames(),
         ...a2AccessoryFrames(),
+        ...portraitA2Frames(),
+        ...keepsakeFrames(),
+        ...foodA2Frames(),
+        ...uiA2Frames(),
       ].map((f) => [f.key, f.image]),
     );
   }

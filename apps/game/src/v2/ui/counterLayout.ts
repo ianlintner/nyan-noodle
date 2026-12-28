@@ -104,3 +104,56 @@ export function layoutCounter(counterRect: Rect, opts: CounterLayoutOpts): Count
 export function allCounterSlots(slots: CounterSlots): readonly CounterSlot[] {
   return [...slots.row1, ...slots.row2];
 }
+
+/** The sim-side inputs the dock's adaptive flags depend on (no Phaser, pure). */
+export type CounterOptsInput = {
+  readonly manualServe: boolean;
+  readonly day: {
+    readonly phase: 'lull' | 'rush' | 'lastCall' | 'closed';
+    readonly cats: readonly {
+      id: number;
+      regularIndex: number | null;
+      requiredToppings?: readonly string[];
+    }[];
+    readonly counter: {
+      readonly focusCatId: number | null;
+      readonly broth: string | null;
+      readonly noodleScore: number | null;
+    };
+    readonly stations: readonly {
+      readonly staffId: number;
+      readonly role: string;
+      readonly pepCooldownUntilTick: number;
+    }[];
+    readonly events: readonly { readonly resolved: boolean }[];
+  } | null;
+  readonly tick: number;
+};
+
+/**
+ * NN-G4.3: derive every CounterLayoutOpts flag from the live day in one place.
+ * Automated stations read as AUTO unless the focused order is a gold-rim bowl;
+ * `readyPepStaffId` is the first hired staff cat whose Pep cooldown is up.
+ */
+export function counterOptsFor(
+  input: CounterOptsInput,
+  goldRim: (cat: { id: number; regularIndex: number | null }, staff: boolean) => boolean,
+): CounterLayoutOpts {
+  const { day } = input;
+  const stations = day?.stations ?? [];
+  const focus = day?.cats.find((c) => c.id === day.counter.focusCatId);
+  const has = (role: string): boolean => stations.some((s) => s.role === role);
+  return {
+    manualServe: input.manualServe,
+    phase: day?.phase ?? 'lull',
+    hasBroth: day?.counter.broth !== null && day?.counter.broth !== undefined,
+    hasNoodles: day?.counter.noodleScore !== null && day?.counter.noodleScore !== undefined,
+    toppingCount: focus?.requiredToppings?.length ?? 0,
+    hasActiveEvent: day?.events.some((e) => !e.resolved) ?? false,
+    brothAuto: has('broth'),
+    noodlesAuto: has('noodles'),
+    toppingsAuto: has('toppings'),
+    isGoldRim: !!focus && goldRim(focus, stations.length > 0),
+    readyPepStaffId: stations.find((s) => input.tick >= s.pepCooldownUntilTick)?.staffId ?? null,
+  };
+}

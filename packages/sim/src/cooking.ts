@@ -50,7 +50,7 @@ export interface CookMeasurements {
 export type StepScore<T> = { readonly fraction: number; readonly detail: T };
 
 /** Per-step quality (0..1) plus a machine-readable verdict for UI feedback. */
-export type BrothVerdict = 'raw' | 'lukewarm' | 'perfect' | 'scorched';
+export type BrothVerdict = 'cold' | 'lukewarm' | 'perfect' | 'scorched';
 export type NoodleVerdict = 'raw' | 'undercooked' | 'perfect' | 'overcooked';
 export type ToppingVerdict = 'missing' | 'wrong-order' | 'complete';
 
@@ -63,9 +63,71 @@ export interface CookScore {
 }
 
 /** Weights (must sum to 1) for each step's contribution to overall quality. */
-const BROTH_WEIGHT = 0.3;
-const NOODLE_WEIGHT = 0.45;
+const BROTH_WEIGHT = 0.35;
+const NOODLE_WEIGHT = 0.4;
 const TOPPING_WEIGHT = 0.25;
+
+/**
+ * Per-verdict quality caps. A ruined step (a broth that was cold, lukewarm or
+ * scorched, raw noodles, a missing topping) can never be carried to a top-tier
+ * payout by the other two steps; a merely imperfect one (undercooked or
+ * overcooked noodles, a wrong-order topping) only trims the ceiling; a perfect
+ * verdict is never capped.
+ *
+ * Each cap is attached to the verdict of its own step and applied independently,
+ * so the penalty never depends on which step happens to be the weakest — better
+ * play on one step can only ever raise (or leave) the bowl's quality.
+ *
+ * Every cap stays at or above MIN_ACCEPT_QUALITY (40) so a first-time player who
+ * ruins one step and nails the other two still sells the bowl, but tips far less.
+ */
+interface StepCap<V extends string> {
+  /** Verdicts that count as ruined: the bowl's quality ceiling is `ruinedCap`. */
+  readonly ruined: ReadonlySet<V>;
+  /** Verdicts that count as perfect: no cap at all. Any other verdict gets `imperfectCap`. */
+  readonly perfect: ReadonlySet<V>;
+  /** Bowl quality ceiling while the step is ruined. */
+  readonly ruinedCap: number;
+  /** Bowl quality ceiling while the step is imperfect but salvageable. */
+  readonly imperfectCap: number;
+}
+
+/**
+ * Caps are keyed on each step's own verdict, never on its continuous fraction:
+ *   broth    — ruined: cold, scorched, lukewarm; perfect: perfect
+ *   noodles  — ruined: raw; perfect: perfect (undercooked/overcooked stay imperfect)
+ *   toppings — ruined: missing; perfect: complete (wrong-order stays imperfect)
+ * A verdict of `perfect` is uncapped even when its fraction is below 1 (e.g. a
+ * noodle stop 0.01 off target, or a broth at 0.9 in-band), so a hand-played
+ * bowl that lands inside the perfect window keeps the top payout bands.
+ * All three share the same ceilings so no step is punished more than another
+ * for the same verdict.
+ */
+const BROTH_CAP: StepCap<BrothVerdict> = {
+  ruined: new Set<BrothVerdict>(['cold', 'lukewarm', 'scorched']),
+  perfect: new Set<BrothVerdict>(['perfect']),
+  ruinedCap: 55,
+  imperfectCap: 78,
+};
+const NOODLE_CAP: StepCap<NoodleVerdict> = {
+  ruined: new Set<NoodleVerdict>(['raw']),
+  perfect: new Set<NoodleVerdict>(['perfect']),
+  ruinedCap: 55,
+  imperfectCap: 78,
+};
+const TOPPING_CAP: StepCap<ToppingVerdict> = {
+  ruined: new Set<ToppingVerdict>(['missing']),
+  perfect: new Set<ToppingVerdict>(['complete']),
+  ruinedCap: 55,
+  imperfectCap: 78,
+};
+
+/** Quality ceiling earned by one step's verdict, applied to the bowl as a whole. */
+function stepQualityCap<V extends string>(cap: StepCap<V>, verdict: V): number {
+  if (cap.ruined.has(verdict)) return cap.ruinedCap;
+  if (cap.perfect.has(verdict)) return 100;
+  return cap.imperfectCap;
+}
 
 /** Noodle window sweet-spot centres by requested doneness (0..1 on the timer). */
 const NOODLE_TARGETS: Readonly<Record<NoodleResult['requested'], number>> = {
@@ -80,14 +142,13 @@ export function scoreBroth(result: BrothResult): StepScore<BrothVerdict> {
   const base = f < 0.25 ? 0 : f < 0.55 ? 0.4 : f < 0.8 ? 0.7 : f < 0.95 ? 0.9 : 1;
   // Overheating scorches the broth: it caps the score below a flawless hold.
   const fraction = result.overheated ? Math.min(base, 0.6) : base;
-  const verdict: BrothVerdict =
-    result.overheated && base > 0.6
-      ? 'scorched'
-      : f < 0.4
-        ? 'raw'
-        : f < 0.8
-          ? 'lukewarm'
-          : 'perfect';
+  const verdict: BrothVerdict = result.overheated
+    ? 'scorched'
+    : f < 0.25
+      ? 'cold'
+      : f < 0.8
+        ? 'lukewarm'
+        : 'perfect';
   return { fraction, detail: verdict };
 }
 
@@ -138,6 +199,70 @@ export function scoreToppings(
   return { fraction, detail: verdict };
 }
 
+type AnyVerdict = BrothVerdict | NoodleVerdict | ToppingVerdict;
+
+/** Human-readable verdict for the weakest step, used on the result line. */
+const VERDICT_LABEL: Record<AnyVerdict, string> = {
+  cold: 'cold',
+  lukewarm: 'lukewarm',
+  perfect: 'perfect',
+  scorched: 'scorched',
+  raw: 'raw',
+  undercooked: 'undercooked',
+  overcooked: 'overcooked',
+  missing: 'missing',
+  'wrong-order': 'wrong order',
+  complete: 'complete',
+};
+
+/** The step that held this bowl back, with a label for the result line. */
+export interface WeakestStep {
+  readonly step: CookStepId;
+  /** Machine-readable verdict of that step (e.g. 'cold', 'scorched', 'complete'). */
+  readonly verdict: AnyVerdict;
+  readonly fraction: number;
+  readonly label: string;
+}
+
+/**
+ * The step that held this bowl back. Prefer a step whose cap actually bound the
+ * bowl's quality (so the label never names a step that was not what limited the
+ * score), then the lowest-scoring step; ties go to the step earlier in the kitchen.
+ */
+export function weakestStep(score: CookScore): WeakestStep {
+  const candidates: readonly {
+    readonly step: CookStepId;
+    readonly score: StepScore<AnyVerdict>;
+    readonly cap: number;
+  }[] = [
+    { step: 'broth', score: score.broth, cap: stepQualityCap(BROTH_CAP, score.broth.detail) },
+    {
+      step: 'noodles',
+      score: score.noodles,
+      cap: stepQualityCap(NOODLE_CAP, score.noodles.detail),
+    },
+    {
+      step: 'toppings',
+      score: score.toppings,
+      cap: stepQualityCap(TOPPING_CAP, score.toppings.detail),
+    },
+  ];
+  // Steps whose ceiling is the bowl's own quality actually limited this bowl.
+  const binding = candidates.filter((c) => c.cap === score.quality);
+  const pool = binding.length > 0 ? binding : candidates;
+  let weakest = pool[0]!;
+  for (const candidate of pool) {
+    if (candidate.score.fraction < weakest.score.fraction) weakest = candidate;
+  }
+  const stepName = weakest.step.charAt(0).toUpperCase() + weakest.step.slice(1);
+  return {
+    step: weakest.step,
+    verdict: weakest.score.detail,
+    fraction: weakest.score.fraction,
+    label: `${stepName}: ${VERDICT_LABEL[weakest.score.detail] ?? weakest.score.detail}`,
+  };
+}
+
 /** Combine all steps into an overall 0..100 quality and per-step verdicts. */
 export function scoreBowl(
   recipeId: RecipeId,
@@ -153,7 +278,16 @@ export function scoreBowl(
         noodles.fraction * NOODLE_WEIGHT +
         toppings.fraction * TOPPING_WEIGHT),
   );
-  return { quality: clampInt(quality, 0, 100), broth, noodles, toppings };
+  let final = clampInt(quality, 0, 100);
+  // Apply every step's cap independently: no step's verdict can be made cheaper
+  // or dearer by how well the other two steps were played.
+  final = Math.min(
+    final,
+    stepQualityCap(BROTH_CAP, broth.detail),
+    stepQualityCap(NOODLE_CAP, noodles.detail),
+    stepQualityCap(TOPPING_CAP, toppings.detail),
+  );
+  return { quality: clampInt(final, 0, 100), broth, noodles, toppings };
 }
 
 /** Minimum quality for the bowl to be accepted at all (below = failed order). */
@@ -166,8 +300,10 @@ export const MIN_ACCEPT_QUALITY = 40;
 export function tipForQuality(quality: number, basePrice: number): number {
   if (quality < MIN_ACCEPT_QUALITY) return 0;
   const band = Math.floor((quality - MIN_ACCEPT_QUALITY) / 10); // 0..6
-  const rate = [0.04, 0.07, 0.12, 0.18, 0.25, 0.32, 0.4][band] ?? 0.4;
-  return Math.round(basePrice * rate);
+  // Ceil (not round) keeps a ruined bowl's tip visibly below a flawless one
+  // even at the cheapest cart price, where rounding collapsed both to 2 coins.
+  const rate = [0.04, 0.08, 0.12, 0.16, 0.2, 0.3, 0.4][band] ?? 0.4;
+  return Math.ceil(basePrice * rate);
 }
 
 /** Rush bonus: extra tip granted when the whole order is finished fast. */
@@ -210,6 +346,8 @@ export interface BowlPayout {
   readonly bonusCoins: number;
   readonly reputationDelta: number;
   readonly failed: boolean;
+  /** Weakest step of the bowl, named for the result line (e.g. "Broth: cold"). */
+  readonly weakest: WeakestStep;
 }
 
 export function settleBowl(
@@ -238,6 +376,7 @@ export function settleBowl(
     bonusCoins,
     reputationDelta: failed ? 0 : reputationDeltaForQuality(score.quality),
     failed,
+    weakest: weakestStep(score),
   };
 }
 

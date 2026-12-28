@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { tipForQuality } from '@nyan-noodle/sim';
 import type { ToppingId } from '@nyan-noodle/sim';
 import { nativeScreenPoint } from '../shop/screen';
 import type { emptyBrothHold } from './measure';
@@ -147,6 +148,8 @@ export function exposeServiceDebugApi(host: Phaser.Scene, s: ServiceDebugView): 
       void ((s.gauges.heat = Phaser.Math.Clamp(h, 0, 1)), s.sampleBroth()),
     /** DEBUG: set the noodle sweep position directly (before/after stop). */
     setNoodleSweep: (sweep: number) => void (s.gauges.sweep = sweep % 1),
+    /** DEBUG: the sim's own tip for a quality/price, so e2e never re-derives the rate table. */
+    tipForQuality: (quality: number, price: number) => tipForQuality(quality, price),
   };
   (window as unknown as { __nyanService: typeof api }).__nyanService = api;
 }

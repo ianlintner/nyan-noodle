@@ -2,7 +2,7 @@
   "frames": {
     "food/bowl_tonkotsu_counter": {
       "frame": {
-        "x": 391,
+        "x": 457,
         "y": 1,
         "w": 64,
         "h": 64
@@ -22,8 +22,8 @@
     },
     "food/bowl_tonkotsu_table": {
       "frame": {
-        "x": 287,
-        "y": 267,
+        "x": 547,
+        "y": 251,
         "w": 24,
         "h": 20
       },
@@ -42,8 +42,8 @@
     },
     "portrait/bubble_tabby": {
       "frame": {
-        "x": 1,
-        "y": 267,
+        "x": 131,
+        "y": 251,
         "w": 24,
         "h": 24
       },
@@ -62,8 +62,8 @@
     },
     "portrait/bust_tabby": {
       "frame": {
-        "x": 201,
-        "y": 153,
+        "x": 401,
+        "y": 137,
         "w": 48,
         "h": 48
       },
@@ -82,8 +82,8 @@
     },
     "portrait/bubble_grey": {
       "frame": {
-        "x": 469,
-        "y": 241,
+        "x": 755,
+        "y": 225,
         "w": 24,
         "h": 24
       },
@@ -102,8 +102,8 @@
     },
     "portrait/bust_grey": {
       "frame": {
-        "x": 151,
-        "y": 153,
+        "x": 651,
+        "y": 87,
         "w": 48,
         "h": 48
       },
@@ -122,8 +122,8 @@
     },
     "portrait/bubble_black": {
       "frame": {
-        "x": 443,
-        "y": 241,
+        "x": 573,
+        "y": 225,
         "w": 24,
         "h": 24
       },
@@ -142,8 +142,8 @@
     },
     "portrait/bust_black": {
       "frame": {
-        "x": 101,
-        "y": 153,
+        "x": 301,
+        "y": 87,
         "w": 48,
         "h": 48
       },
@@ -162,8 +162,8 @@
     },
     "portrait/bubble_white": {
       "frame": {
-        "x": 27,
-        "y": 267,
+        "x": 209,
+        "y": 251,
         "w": 24,
         "h": 24
       },
@@ -182,8 +182,8 @@
     },
     "portrait/bust_white": {
       "frame": {
-        "x": 251,
-        "y": 153,
+        "x": 551,
+        "y": 137,
         "w": 48,
         "h": 48
       },
@@ -202,8 +202,8 @@
     },
     "food/vessel_pot_0": {
       "frame": {
-        "x": 67,
-        "y": 87,
+        "x": 655,
+        "y": 1,
         "w": 64,
         "h": 64
       },
@@ -222,8 +222,8 @@
     },
     "food/vessel_pot_1": {
       "frame": {
-        "x": 133,
-        "y": 87,
+        "x": 721,
+        "y": 1,
         "w": 64,
         "h": 64
       },
@@ -242,8 +242,8 @@
     },
     "food/vessel_pot_2": {
       "frame": {
-        "x": 199,
-        "y": 87,
+        "x": 787,
+        "y": 1,
         "w": 64,
         "h": 64
       },
@@ -262,8 +262,8 @@
     },
     "food/vessel_basket": {
       "frame": {
-        "x": 1,
-        "y": 87,
+        "x": 589,
+        "y": 1,
         "w": 64,
         "h": 64
       },
@@ -322,8 +322,8 @@
     },
     "food/bowl_empty_table": {
       "frame": {
-        "x": 209,
-        "y": 267,
+        "x": 443,
+        "y": 251,
         "w": 24,
         "h": 20
       },
@@ -342,8 +342,8 @@
     },
     "food/bowl_shoyu_table": {
       "frame": {
-        "x": 261,
-        "y": 267,
+        "x": 495,
+        "y": 251,
         "w": 24,
         "h": 20
       },
@@ -362,8 +362,8 @@
     },
     "food/bowl_miso_table": {
       "frame": {
-        "x": 235,
-        "y": 267,
+        "x": 469,
+        "y": 251,
         "w": 24,
         "h": 20
       },
@@ -382,8 +382,8 @@
     },
     "food/top_chashu": {
       "frame": {
-        "x": 265,
-        "y": 87,
+        "x": 853,
+        "y": 1,
         "w": 48,
         "h": 48
       },
@@ -402,7 +402,7 @@
     },
     "food/top_egg": {
       "frame": {
-        "x": 365,
+        "x": 1,
         "y": 87,
         "w": 48,
         "h": 48
@@ -422,8 +422,8 @@
     },
     "food/top_nori": {
       "frame": {
-        "x": 1,
-        "y": 153,
+        "x": 151,
+        "y": 87,
         "w": 48,
         "h": 48
       },
@@ -442,8 +442,8 @@
     },
     "food/top_scallion": {
       "frame": {
-        "x": 51,
-        "y": 153,
+        "x": 201,
+        "y": 87,
         "w": 48,
         "h": 48
       },
@@ -462,7 +462,7 @@
     },
     "food/top_menma": {
       "frame": {
-        "x": 415,
+        "x": 51,
         "y": 87,
         "w": 48,
         "h": 48
@@ -482,8 +482,8 @@
     },
     "food/top_corn": {
       "frame": {
-        "x": 315,
-        "y": 87,
+        "x": 953,
+        "y": 1,
         "w": 48,
         "h": 48
       },
@@ -502,8 +502,8 @@
     },
     "icon/ing_noodles": {
       "frame": {
-        "x": 245,
-        "y": 203,
+        "x": 449,
+        "y": 187,
         "w": 32,
         "h": 32
       },
@@ -523,7 +523,7 @@
     "icon/ing_broth_shoyu": {
       "frame": {
         "x": 109,
-        "y": 203,
+        "y": 187,
         "w": 32,
         "h": 32
       },
@@ -543,7 +543,7 @@
     "icon/ing_broth_miso": {
       "frame": {
         "x": 75,
-        "y": 203,
+        "y": 187,
         "w": 32,
         "h": 32
       },
@@ -563,7 +563,7 @@
     "icon/ing_broth_tonkotsu": {
       "frame": {
         "x": 143,
-        "y": 203,
+        "y": 187,
         "w": 32,
         "h": 32
       },
@@ -582,8 +582,8 @@
     },
     "icon/ing_chashu": {
       "frame": {
-        "x": 177,
-        "y": 203,
+        "x": 245,
+        "y": 187,
         "w": 32,
         "h": 32
       },
@@ -602,8 +602,8 @@
     },
     "icon/ing_egg": {
       "frame": {
-        "x": 211,
-        "y": 203,
+        "x": 347,
+        "y": 187,
         "w": 32,
         "h": 32
       },
@@ -622,8 +622,8 @@
     },
     "icon/ing_nori": {
       "frame": {
-        "x": 279,
-        "y": 203,
+        "x": 483,
+        "y": 187,
         "w": 32,
         "h": 32
       },
@@ -642,8 +642,8 @@
     },
     "icon/ing_scallion": {
       "frame": {
-        "x": 313,
-        "y": 203,
+        "x": 551,
+        "y": 187,
         "w": 32,
         "h": 32
       },
@@ -662,8 +662,8 @@
     },
     "ui/pill_hud": {
       "frame": {
-        "x": 313,
-        "y": 267,
+        "x": 815,
+        "y": 251,
         "w": 24,
         "h": 16
       },
@@ -682,8 +682,8 @@
     },
     "ui/btn_hero": {
       "frame": {
-        "x": 79,
-        "y": 267,
+        "x": 261,
+        "y": 251,
         "w": 24,
         "h": 24
       },
@@ -702,8 +702,8 @@
     },
     "ui/btn_cream": {
       "frame": {
-        "x": 53,
-        "y": 267,
+        "x": 235,
+        "y": 251,
         "w": 24,
         "h": 24
       },
@@ -722,8 +722,8 @@
     },
     "ui/toast_lantern": {
       "frame": {
-        "x": 157,
-        "y": 267,
+        "x": 391,
+        "y": 251,
         "w": 24,
         "h": 24
       },
@@ -742,8 +742,8 @@
     },
     "ui/bubble_cream": {
       "frame": {
-        "x": 105,
-        "y": 267,
+        "x": 313,
+        "y": 251,
         "w": 24,
         "h": 24
       },
@@ -762,8 +762,8 @@
     },
     "ui/card_parchment": {
       "frame": {
-        "x": 347,
-        "y": 203,
+        "x": 619,
+        "y": 187,
         "w": 32,
         "h": 32
       },
@@ -782,8 +782,8 @@
     },
     "ui/sheet_oak": {
       "frame": {
-        "x": 415,
-        "y": 203,
+        "x": 687,
+        "y": 187,
         "w": 32,
         "h": 32
       },
@@ -802,8 +802,8 @@
     },
     "ui/tray_wood": {
       "frame": {
-        "x": 183,
-        "y": 267,
+        "x": 417,
+        "y": 251,
         "w": 24,
         "h": 24
       },
@@ -822,8 +822,8 @@
     },
     "ui/modal_frame": {
       "frame": {
-        "x": 381,
-        "y": 203,
+        "x": 653,
+        "y": 187,
         "w": 32,
         "h": 32
       },
@@ -842,8 +842,8 @@
     },
     "ui/tab_bookmark": {
       "frame": {
-        "x": 131,
-        "y": 267,
+        "x": 365,
+        "y": 251,
         "w": 24,
         "h": 24
       },
@@ -862,8 +862,8 @@
     },
     "icon/coin": {
       "frame": {
-        "x": 53,
-        "y": 241,
+        "x": 825,
+        "y": 187,
         "w": 24,
         "h": 24
       },
@@ -882,8 +882,8 @@
     },
     "icon/star": {
       "frame": {
-        "x": 391,
-        "y": 241,
+        "x": 365,
+        "y": 225,
         "w": 24,
         "h": 24
       },
@@ -902,8 +902,8 @@
     },
     "icon/heart": {
       "frame": {
-        "x": 235,
-        "y": 241,
+        "x": 53,
+        "y": 225,
         "w": 24,
         "h": 24
       },
@@ -922,8 +922,8 @@
     },
     "icon/clock": {
       "frame": {
-        "x": 27,
-        "y": 241,
+        "x": 799,
+        "y": 187,
         "w": 24,
         "h": 24
       },
@@ -942,8 +942,8 @@
     },
     "icon/flame": {
       "frame": {
-        "x": 131,
-        "y": 241,
+        "x": 903,
+        "y": 187,
         "w": 24,
         "h": 24
       },
@@ -962,8 +962,8 @@
     },
     "icon/flow_ember": {
       "frame": {
-        "x": 157,
-        "y": 241,
+        "x": 929,
+        "y": 187,
         "w": 24,
         "h": 24
       },
@@ -982,8 +982,8 @@
     },
     "icon/gear": {
       "frame": {
-        "x": 209,
-        "y": 241,
+        "x": 981,
+        "y": 187,
         "w": 24,
         "h": 24
       },
@@ -1002,8 +1002,8 @@
     },
     "icon/fullscreen": {
       "frame": {
-        "x": 183,
-        "y": 241,
+        "x": 955,
+        "y": 187,
         "w": 24,
         "h": 24
       },
@@ -1022,8 +1022,8 @@
     },
     "icon/sound_on": {
       "frame": {
-        "x": 365,
-        "y": 241,
+        "x": 339,
+        "y": 225,
         "w": 24,
         "h": 24
       },
@@ -1042,8 +1042,8 @@
     },
     "icon/sound_off": {
       "frame": {
-        "x": 339,
-        "y": 241,
+        "x": 313,
+        "y": 225,
         "w": 24,
         "h": 24
       },
@@ -1062,8 +1062,8 @@
     },
     "icon/check": {
       "frame": {
-        "x": 1,
-        "y": 241,
+        "x": 773,
+        "y": 187,
         "w": 24,
         "h": 24
       },
@@ -1082,8 +1082,8 @@
     },
     "icon/cross": {
       "frame": {
-        "x": 79,
-        "y": 241,
+        "x": 851,
+        "y": 187,
         "w": 24,
         "h": 24
       },
@@ -1102,8 +1102,8 @@
     },
     "icon/plus": {
       "frame": {
-        "x": 287,
-        "y": 241,
+        "x": 209,
+        "y": 225,
         "w": 24,
         "h": 24
       },
@@ -1122,8 +1122,8 @@
     },
     "icon/minus": {
       "frame": {
-        "x": 261,
-        "y": 241,
+        "x": 105,
+        "y": 225,
         "w": 24,
         "h": 24
       },
@@ -1142,8 +1142,8 @@
     },
     "icon/book_album": {
       "frame": {
-        "x": 475,
-        "y": 203,
+        "x": 747,
+        "y": 187,
         "w": 24,
         "h": 24
       },
@@ -1162,8 +1162,8 @@
     },
     "icon/blueprint": {
       "frame": {
-        "x": 449,
-        "y": 203,
+        "x": 721,
+        "y": 187,
         "w": 24,
         "h": 24
       },
@@ -1182,8 +1182,8 @@
     },
     "icon/register": {
       "frame": {
-        "x": 313,
-        "y": 241,
+        "x": 261,
+        "y": 225,
         "w": 24,
         "h": 24
       },
@@ -1202,8 +1202,8 @@
     },
     "icon/door_noren": {
       "frame": {
-        "x": 105,
-        "y": 241,
+        "x": 877,
+        "y": 187,
         "w": 24,
         "h": 24
       },
@@ -1222,8 +1222,8 @@
     },
     "icon/sun": {
       "frame": {
-        "x": 417,
-        "y": 241,
+        "x": 391,
+        "y": 225,
         "w": 24,
         "h": 24
       },
@@ -1242,8 +1242,8 @@
     },
     "ui/stamp_purrfect": {
       "frame": {
-        "x": 375,
-        "y": 153,
+        "x": 897,
+        "y": 137,
         "w": 72,
         "h": 36
       },
@@ -1263,7 +1263,7 @@
     "ui/stamp_sold_out": {
       "frame": {
         "x": 1,
-        "y": 203,
+        "y": 187,
         "w": 72,
         "h": 36
       },
@@ -1282,8 +1282,8 @@
     },
     "ui/stamp_goal_met": {
       "frame": {
-        "x": 301,
-        "y": 153,
+        "x": 749,
+        "y": 137,
         "w": 72,
         "h": 36
       },
@@ -1319,6 +1319,1806 @@
         "w": 256,
         "h": 84
       }
+    },
+    "portrait/bubble_calico": {
+      "frame": {
+        "x": 625,
+        "y": 225,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "portrait/bust_calico": {
+      "frame": {
+        "x": 401,
+        "y": 87,
+        "w": 48,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 48,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 48
+      }
+    },
+    "portrait/bubble_siamese": {
+      "frame": {
+        "x": 79,
+        "y": 251,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "portrait/bust_siamese": {
+      "frame": {
+        "x": 301,
+        "y": 137,
+        "w": 48,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 48,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 48
+      }
+    },
+    "portrait/bubble_ginger": {
+      "frame": {
+        "x": 729,
+        "y": 225,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "portrait/bust_ginger": {
+      "frame": {
+        "x": 601,
+        "y": 87,
+        "w": 48,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 48,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 48
+      }
+    },
+    "portrait/bubble_tuxedo": {
+      "frame": {
+        "x": 183,
+        "y": 251,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "portrait/bust_tuxedo": {
+      "frame": {
+        "x": 501,
+        "y": 137,
+        "w": 48,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 48,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 48
+      }
+    },
+    "portrait/bubble_ragdoll": {
+      "frame": {
+        "x": 1,
+        "y": 251,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "portrait/bust_ragdoll": {
+      "frame": {
+        "x": 151,
+        "y": 137,
+        "w": 48,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 48,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 48
+      }
+    },
+    "portrait/bubble_tortie": {
+      "frame": {
+        "x": 157,
+        "y": 251,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "portrait/bust_tortie": {
+      "frame": {
+        "x": 451,
+        "y": 137,
+        "w": 48,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 48,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 48
+      }
+    },
+    "portrait/bubble_scottish_fold": {
+      "frame": {
+        "x": 53,
+        "y": 251,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "portrait/bust_scottish_fold": {
+      "frame": {
+        "x": 251,
+        "y": 137,
+        "w": 48,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 48,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 48
+      }
+    },
+    "portrait/bubble_cow_cat": {
+      "frame": {
+        "x": 677,
+        "y": 225,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "portrait/bust_cow_cat": {
+      "frame": {
+        "x": 501,
+        "y": 87,
+        "w": 48,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 48,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 48
+      }
+    },
+    "portrait/bubble_cream_bobtail": {
+      "frame": {
+        "x": 703,
+        "y": 225,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "portrait/bust_cream_bobtail": {
+      "frame": {
+        "x": 551,
+        "y": 87,
+        "w": 48,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 48,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 48
+      }
+    },
+    "portrait/bubble_sakura": {
+      "frame": {
+        "x": 27,
+        "y": 251,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "portrait/bust_sakura": {
+      "frame": {
+        "x": 201,
+        "y": 137,
+        "w": 48,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 48,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 48
+      }
+    },
+    "portrait/bubble_koi_calico": {
+      "frame": {
+        "x": 859,
+        "y": 225,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "portrait/bust_koi_calico": {
+      "frame": {
+        "x": 851,
+        "y": 87,
+        "w": 48,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 48,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 48
+      }
+    },
+    "portrait/bubble_lucky_bobtail": {
+      "frame": {
+        "x": 937,
+        "y": 225,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "portrait/bust_lucky_bobtail": {
+      "frame": {
+        "x": 1,
+        "y": 137,
+        "w": 48,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 48,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 48
+      }
+    },
+    "portrait/bubble_blossom_munchkin": {
+      "frame": {
+        "x": 599,
+        "y": 225,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "portrait/bust_blossom_munchkin": {
+      "frame": {
+        "x": 351,
+        "y": 87,
+        "w": 48,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 48,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 48
+      }
+    },
+    "portrait/bubble_lofi_maine_coon": {
+      "frame": {
+        "x": 911,
+        "y": 225,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "portrait/bust_lofi_maine_coon": {
+      "frame": {
+        "x": 951,
+        "y": 87,
+        "w": 48,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 48,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 48
+      }
+    },
+    "portrait/bubble_hearth_persian": {
+      "frame": {
+        "x": 781,
+        "y": 225,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "portrait/bust_hearth_persian": {
+      "frame": {
+        "x": 701,
+        "y": 87,
+        "w": 48,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 48,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 48
+      }
+    },
+    "portrait/bubble_lantern_lynx": {
+      "frame": {
+        "x": 885,
+        "y": 225,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "portrait/bust_lantern_lynx": {
+      "frame": {
+        "x": 901,
+        "y": 87,
+        "w": 48,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 48,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 48
+      }
+    },
+    "portrait/bubble_sir_pounce": {
+      "frame": {
+        "x": 105,
+        "y": 251,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "portrait/bust_sir_pounce": {
+      "frame": {
+        "x": 351,
+        "y": 137,
+        "w": 48,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 48,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 48
+      }
+    },
+    "portrait/bubble_capt_saba": {
+      "frame": {
+        "x": 651,
+        "y": 225,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "portrait/bust_capt_saba": {
+      "frame": {
+        "x": 451,
+        "y": 87,
+        "w": 48,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 48,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 48
+      }
+    },
+    "portrait/bubble_idol_mikan": {
+      "frame": {
+        "x": 807,
+        "y": 225,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "portrait/bust_idol_mikan": {
+      "frame": {
+        "x": 751,
+        "y": 87,
+        "w": 48,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 48,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 48
+      }
+    },
+    "portrait/bubble_mayor_whiskerton": {
+      "frame": {
+        "x": 989,
+        "y": 225,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "portrait/bust_mayor_whiskerton": {
+      "frame": {
+        "x": 101,
+        "y": 137,
+        "w": 48,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 48,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 48
+      }
+    },
+    "portrait/bubble_kitsune_cat": {
+      "frame": {
+        "x": 833,
+        "y": 225,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "portrait/bust_kitsune_cat": {
+      "frame": {
+        "x": 801,
+        "y": 87,
+        "w": 48,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 48,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 48
+      }
+    },
+    "portrait/bubble_master_kuro": {
+      "frame": {
+        "x": 963,
+        "y": 225,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "portrait/bust_master_kuro": {
+      "frame": {
+        "x": 51,
+        "y": 137,
+        "w": 48,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 48,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 48
+      }
+    },
+    "icon/keepsake_bell": {
+      "frame": {
+        "x": 599,
+        "y": 251,
+        "w": 16,
+        "h": 16
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 16
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 16
+      }
+    },
+    "icon/keepsake_flour_scoop": {
+      "frame": {
+        "x": 671,
+        "y": 251,
+        "w": 16,
+        "h": 16
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 16
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 16
+      }
+    },
+    "icon/keepsake_whistle": {
+      "frame": {
+        "x": 779,
+        "y": 251,
+        "w": 16,
+        "h": 16
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 16
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 16
+      }
+    },
+    "icon/keepsake_petal_jar": {
+      "frame": {
+        "x": 725,
+        "y": 251,
+        "w": 16,
+        "h": 16
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 16
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 16
+      }
+    },
+    "icon/keepsake_sketchbook": {
+      "frame": {
+        "x": 743,
+        "y": 251,
+        "w": 16,
+        "h": 16
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 16
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 16
+      }
+    },
+    "icon/keepsake_chopstick_rest": {
+      "frame": {
+        "x": 635,
+        "y": 251,
+        "w": 16,
+        "h": 16
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 16
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 16
+      }
+    },
+    "icon/keepsake_origami_lantern": {
+      "frame": {
+        "x": 707,
+        "y": 251,
+        "w": 16,
+        "h": 16
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 16
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 16
+      }
+    },
+    "icon/keepsake_tea_whisk": {
+      "frame": {
+        "x": 761,
+        "y": 251,
+        "w": 16,
+        "h": 16
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 16
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 16
+      }
+    },
+    "icon/keepsake_bookmark": {
+      "frame": {
+        "x": 617,
+        "y": 251,
+        "w": 16,
+        "h": 16
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 16
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 16
+      }
+    },
+    "icon/keepsake_coaster": {
+      "frame": {
+        "x": 653,
+        "y": 251,
+        "w": 16,
+        "h": 16
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 16
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 16
+      }
+    },
+    "icon/keepsake_omamori": {
+      "frame": {
+        "x": 689,
+        "y": 251,
+        "w": 16,
+        "h": 16
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 16
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 16
+      }
+    },
+    "icon/keepsake_yarn_ball": {
+      "frame": {
+        "x": 797,
+        "y": 251,
+        "w": 16,
+        "h": 16
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 16
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 16
+      }
+    },
+    "food/bowl_yuzu_shio_counter": {
+      "frame": {
+        "x": 523,
+        "y": 1,
+        "w": 64,
+        "h": 64
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 64
+      }
+    },
+    "food/bowl_yuzu_shio_table": {
+      "frame": {
+        "x": 573,
+        "y": 251,
+        "w": 24,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 20
+      }
+    },
+    "food/bowl_spicy_counter": {
+      "frame": {
+        "x": 391,
+        "y": 1,
+        "w": 64,
+        "h": 64
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 64
+      }
+    },
+    "food/bowl_spicy_table": {
+      "frame": {
+        "x": 521,
+        "y": 251,
+        "w": 24,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 20
+      }
+    },
+    "food/top_chili": {
+      "frame": {
+        "x": 903,
+        "y": 1,
+        "w": 48,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 48,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 48
+      }
+    },
+    "food/top_yuzu": {
+      "frame": {
+        "x": 251,
+        "y": 87,
+        "w": 48,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 48,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 48
+      }
+    },
+    "food/top_naruto": {
+      "frame": {
+        "x": 101,
+        "y": 87,
+        "w": 48,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 48,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 48
+      }
+    },
+    "icon/ing_broth_yuzu": {
+      "frame": {
+        "x": 177,
+        "y": 187,
+        "w": 32,
+        "h": 32
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 32,
+        "h": 32
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 32
+      }
+    },
+    "icon/ing_pork": {
+      "frame": {
+        "x": 517,
+        "y": 187,
+        "w": 32,
+        "h": 32
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 32,
+        "h": 32
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 32
+      }
+    },
+    "icon/ing_fish": {
+      "frame": {
+        "x": 381,
+        "y": 187,
+        "w": 32,
+        "h": 32
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 32,
+        "h": 32
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 32
+      }
+    },
+    "icon/ing_chili": {
+      "frame": {
+        "x": 279,
+        "y": 187,
+        "w": 32,
+        "h": 32
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 32,
+        "h": 32
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 32
+      }
+    },
+    "icon/ing_menma": {
+      "frame": {
+        "x": 415,
+        "y": 187,
+        "w": 32,
+        "h": 32
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 32,
+        "h": 32
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 32
+      }
+    },
+    "icon/ing_corn": {
+      "frame": {
+        "x": 313,
+        "y": 187,
+        "w": 32,
+        "h": 32
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 32,
+        "h": 32
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 32
+      }
+    },
+    "icon/ing_yuzu": {
+      "frame": {
+        "x": 585,
+        "y": 187,
+        "w": 32,
+        "h": 32
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 32,
+        "h": 32
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 32
+      }
+    },
+    "icon/ing_butter": {
+      "frame": {
+        "x": 211,
+        "y": 187,
+        "w": 32,
+        "h": 32
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 32,
+        "h": 32
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 32
+      }
+    },
+    "icon/hammer": {
+      "frame": {
+        "x": 27,
+        "y": 225,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "icon/padlock": {
+      "frame": {
+        "x": 131,
+        "y": 225,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "icon/gift_box": {
+      "frame": {
+        "x": 1,
+        "y": 225,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "icon/rain": {
+      "frame": {
+        "x": 235,
+        "y": 225,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "icon/sakura_wind": {
+      "frame": {
+        "x": 287,
+        "y": 225,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "icon/lantern_fest": {
+      "frame": {
+        "x": 79,
+        "y": 225,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "icon/trait_easygoing": {
+      "frame": {
+        "x": 417,
+        "y": 225,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "icon/trait_picky": {
+      "frame": {
+        "x": 521,
+        "y": 225,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "icon/trait_impatient": {
+      "frame": {
+        "x": 469,
+        "y": 225,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "icon/trait_generous": {
+      "frame": {
+        "x": 443,
+        "y": 225,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "icon/trait_nightowl": {
+      "frame": {
+        "x": 495,
+        "y": 225,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "icon/trait_spicelover": {
+      "frame": {
+        "x": 547,
+        "y": 225,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "icon/pip_on": {
+      "frame": {
+        "x": 183,
+        "y": 225,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "icon/pip_off": {
+      "frame": {
+        "x": 157,
+        "y": 225,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "ui/btn_wood": {
+      "frame": {
+        "x": 287,
+        "y": 251,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "ui/slot_dish": {
+      "frame": {
+        "x": 339,
+        "y": 251,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      }
+    },
+    "ui/stamp_new_regular": {
+      "frame": {
+        "x": 823,
+        "y": 137,
+        "w": 72,
+        "h": 36
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 72,
+        "h": 36
+      },
+      "sourceSize": {
+        "w": 72,
+        "h": 36
+      }
+    },
+    "ui/stamp_five_star": {
+      "frame": {
+        "x": 675,
+        "y": 137,
+        "w": 72,
+        "h": 36
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 72,
+        "h": 36
+      },
+      "sourceSize": {
+        "w": 72,
+        "h": 36
+      }
+    },
+    "ui/stamp_festival": {
+      "frame": {
+        "x": 601,
+        "y": 137,
+        "w": 72,
+        "h": 36
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 72,
+        "h": 36
+      },
+      "sourceSize": {
+        "w": 72,
+        "h": 36
+      }
     }
   },
   "meta": {
@@ -1327,8 +3127,8 @@
     "image": "ui-food-0.png",
     "format": "RGBA8888",
     "size": {
-      "w": 512,
-      "h": 512
+      "w": 1024,
+      "h": 1024
     },
     "scale": "1"
   }

@@ -161,8 +161,9 @@ describe('resolveAtlasFrame', () => {
   it('resolves every manifest key on mocked loaded atlases', () => {
     const s = loaded();
     // NN-A2.3: 308 merged base + 445 new cat/expression/accessory frames.
-    // (The card's 752 assumes a 307 base; the merged NN-FIX icon makes 753.)
-    expect(FRAMES).toHaveLength(753);
+    // NN-A2.4 appends 90 frames (44 portraits + 12 keepsakes + 15 food + 19 UI)
+    // to the merged 753 base. The card's 842 assumes a 752 base; merged wins.
+    expect(FRAMES).toHaveLength(843);
     for (const frame of FRAMES as readonly { category: string; key: string }[]) {
       expect(resolveAtlasFrame(s as never, frame.key), frame.key).toEqual({
         texture: pageForCategory(frame.category),

@@ -276,12 +276,17 @@ test.describe('NN-FIX frozen numbers, labels and stage', () => {
         const snap = (window as unknown as Hooks).__nyanUi!.snapshot();
         return snap.texts
           .filter((t) => t.id.startsWith('order.bubble.'))
-          .map((t) => ({ id: t.id, text: t.text, rect: t.cssRect, parent: t.parentRect }));
+          .map((t) => ({
+            id: t.id,
+            text: t.text,
+            rect: { ...t.cssRect, h: t.capHeightCss },
+            parent: t.parentRect,
+          }));
       });
       expect(labels.length).toBeGreaterThan(0);
       for (const l of labels) {
-        // The label box must sit inside its 36 UI px bubble with a margin, both
-        // vertically (12 px top, 17 px bottom) and horizontally (8 px each side).
+        // The label sits inside its bubble with 5 UI px on every side. The codes have only
+        // capitals and dots, so the room for tails below the line does not count.
         expect(l.rect.x - l.parent.x, `${l.id} left inset`).toBeGreaterThanOrEqual(4);
         expect(
           l.parent.x + l.parent.w - (l.rect.x + l.rect.w),

@@ -1,3 +1,7 @@
+/**
+ * G1.2 overlay camera + G1.3 layout-driven UI. In G3.2 the primary button
+ * starts a service day, and UiScene owns the world->UI cat targets/bubbles.
+ */
 import Phaser from 'phaser';
 import { PALETTE_V2 } from '../../theme/paletteV2';
 import { hexToNumber } from '../../theme/palette';
@@ -17,7 +21,7 @@ type Command = Parameters<LiveBridge['enqueue']>[0];
 import { createOrderBubble, orderText, type OrderBubbleHandle } from './OrderBubble';
 import { createHudOverlay, type HudOverlayHandle } from './HudOverlay';
 import { createCounterDock, type CounterDockHandle } from './CounterDock';
-import type { CounterLayoutOpts } from './counterLayout';
+import { counterOptsFor, type CounterLayoutOpts } from './counterLayout';
 import { createTitleOverlay, type TitleOverlayHandle } from './TitleOverlay';
 import { createMorningTray, morningSlots, type MorningTrayHandle } from './MorningTray';
 import { createCoasterModal, type CoasterModalHandle } from './CoasterModal';
@@ -42,6 +46,7 @@ export class UiScene extends Phaser.Scene {
   private liveAudio?: LiveAudioHandle;
   private unsubscribe?: () => void;
   private lastPhase = '';
+  /** A bigger shop to welcome the player to, once no sheet covers the screen. */
   private newShop?: ShopTierId;
   private tierToast?: ReturnType<typeof createToast>;
   private toastUntil = 0;
@@ -50,6 +55,7 @@ export class UiScene extends Phaser.Scene {
     super('ui');
   }
 
+  /** The font is guarded internally; the atlas always queues on every launch. */
   preload(): void {
     preloadV2Assets(this);
   }
@@ -59,6 +65,8 @@ export class UiScene extends Phaser.Scene {
     if (!vp) return;
     this.vp = vp;
     this.bridge = this.registry.get('v2Bridge') as LiveBridge | undefined;
+    // Phaser emits 'shutdown' on scene teardown; the explicit method must be
+    // wired or its unsubscribe/destroy paths never run.
     this.events.once('shutdown', () => this.shutdown());
     const r = layout(vp);
     this.makeRect('hudTop', r.hudTop, PALETTE_V2.woodUmber, false);
@@ -98,7 +106,10 @@ export class UiScene extends Phaser.Scene {
       }
     });
     this.title.setContinue(this.hasContinue(bridge));
+    // Title is visible from the very first rendered frame (frozen shell pixel
+    // proof samples the dock-centre button immediately after sceneStarts=1).
     this.title.setVisible(true);
+    // Audio stays locked until the first genuine user gesture (autoplay rules).
     this.input.once('pointerdown', () => {
       void this.liveAudio?.unlock();
     });
@@ -134,6 +145,7 @@ export class UiScene extends Phaser.Scene {
   }
 
   private hasContinue(bridge: LiveBridge): boolean {
+    // Day 1 has never been played: unless a settled day exists, Play is correct.
     const { save, lastReport } = bridge.getState();
     return save.state.clock.day > 1 && (save.ftueDone || lastReport !== null);
   }
@@ -150,6 +162,7 @@ export class UiScene extends Phaser.Scene {
     this.counter?.destroy();
   }
 
+  /** Below the morning cards, which fill the top of the screen on a phone. */
   private toastAt(vp: ViewportModel): { x: number; y: number } {
     const { hudTop } = layout(vp);
     const below = Math.max(hudTop.y + hudTop.h, ...morningSlots(vp).map((s) => s.y + s.h)) + 8;
@@ -160,6 +173,7 @@ export class UiScene extends Phaser.Scene {
     };
   }
 
+  /** Non-interactive UI-space banner, auto-dismissed after 2.5 seconds. */
   private showTierToast(vp: ViewportModel, tierId: ShopTierId): void {
     this.tierToast?.destroy();
     this.tierToast = createToast(this, {
@@ -170,6 +184,7 @@ export class UiScene extends Phaser.Scene {
     this.toastUntil = this.time.now + 2500;
   }
 
+  /** Create one target + bubble per seat on demand; the sim owns the count. */
   private createWorldTargets(count: number): void {
     while (this.catZones.length < count) {
       const seat = this.catZones.length;
@@ -191,11 +206,11 @@ export class UiScene extends Phaser.Scene {
     }
   }
 
+  /** NN-G4.3: up to two ready-to-pep staff zones, addressed by persistent staff id. */
   private createStaffTargets(count: number): void {
     while (this.staffZones.length < count) {
-      const idx = this.staffZones.length;
+      const id = `world.staff.${this.staffZones.length}`;
       const zone = this.add.zone(0, 0, CAT_TARGET, CAT_TARGET).setOrigin(0, 0);
-      const id = `world.staff.${idx}`;
       registerTarget(this, zone, {
         id,
         group: 'world',
@@ -278,28 +293,10 @@ export class UiScene extends Phaser.Scene {
         this.coaster?.sync(vp, state.lastReport, day?.tally.perfects ?? 0);
       }
     }
-    const opts: CounterLayoutOpts = {
-      manualServe: state.save.manualServe,
-      phase: day?.phase ?? 'lull',
-      hasBroth: day?.counter.broth !== null && day?.counter.broth !== undefined,
-      hasNoodles: day?.counter.noodleScore !== null && day?.counter.noodleScore !== undefined,
-      toppingCount:
-        day?.counter.focusCatId !== null && day?.counter.focusCatId !== undefined
-          ? (day.cats.find((c) => c.id === day.counter.focusCatId)?.requiredToppings.length ?? 0)
-          : 0,
-      hasActiveEvent: day?.events.some((e) => !e.resolved) ?? false,
-      brothAuto: day?.stations.some((s) => s.role === 'broth') ?? false,
-      noodlesAuto: day?.stations.some((s) => s.role === 'noodles') ?? false,
-      toppingsAuto: day?.stations.some((s) => s.role === 'toppings') ?? false,
-      isGoldRim:
-        !!day &&
-        live.isGoldRimOrder(
-          day.cats.find((c) => c.id === day.counter.focusCatId) ?? { id: -1, regularIndex: null },
-          day.stations.length > 0,
-        ),
-      readyPepStaffId:
-        day?.stations.find((s) => day.tick >= s.pepCooldownUntilTick)?.staffId ?? null,
-    };
+    const opts: CounterLayoutOpts = counterOptsFor(
+      { manualServe: state.save.manualServe, day, tick: day?.tick ?? 0 },
+      live.isGoldRimOrder,
+    );
     this.counter?.sync(opts, day);
     this.counter?.setVisible(service);
     this.ftue?.sync(service);
@@ -357,6 +354,7 @@ export class UiScene extends Phaser.Scene {
               (this.registry.get('v2ReadyStaff') as readonly number[] | undefined) ?? [],
           }).zones
         : [];
+    // The plan is complete: a seat that is not in it has no hit box and no bubble.
     const staffPlan = plan.filter((z) => z.staffId !== undefined);
     const zoneAt = new Map(plan.filter((z) => z.staffId === undefined).map((z) => [z.seat, z]));
     for (let seat = 0; seat < count; seat++) {
@@ -367,34 +365,30 @@ export class UiScene extends Phaser.Scene {
       zone.setActive(!!cat).setVisible(!!cat);
       setTargetVisible(id, !!cat);
       if (!target || !cat) {
-        this.bubbles[seat]!.sync(null, 'SHO', false);
+        this.bubbles[seat]!.sync(null, 'SHO');
         continue;
       }
+      // A phone target may be larger than the 30 UI px it is made at (44 CSS px floor).
+      if (zone.width !== target.rect.w || zone.height !== target.rect.h)
+        zone.setSize(target.rect.w, target.rect.h);
       zone.setPosition(target.rect.x, target.rect.y);
       setTargetBounds(id, target.rect);
-      // One projection only: the plan is already in UI px, as OrderBubble expects.
-      this.bubbles[seat]!.sync(
-        target.bubbleFrom,
-        orderText(cat, live.YAWN_WAIT_TICKS),
-        true,
-        (day?.stations.length ?? 0) > 0 && live.isGoldRimOrder(cat, true),
-      );
+      const gold = (day?.stations.length ?? 0) > 0 && live.isGoldRimOrder(cat, true);
+      this.bubbles[seat]!.sync(target, orderText(cat, live.YAWN_WAIT_TICKS), gold);
     }
     this.createStaffTargets(2);
     const staffOrder = [...staffPlan].sort((a, b) => (a.staffIndex ?? 0) - (b.staffIndex ?? 0));
     this.staffZones.forEach((zone, i) => {
-      const id = `world.staff.${i}`;
       const target = staffOrder[i];
-      const on = !!target && service && !!vp;
+      const on = !!target && service;
       zone
         .setActive(on)
         .setVisible(on)
         .setData('staffId', target?.staffId ?? -1);
-      setTargetVisible(id, on);
-      if (target) {
-        zone.setPosition(target.rect.x, target.rect.y);
-        setTargetBounds(id, target.rect);
-      }
+      setTargetVisible(`world.staff.${i}`, on);
+      if (!target) return;
+      zone.setPosition(target.rect.x, target.rect.y);
+      setTargetBounds(`world.staff.${i}`, target.rect);
     });
   }
 }

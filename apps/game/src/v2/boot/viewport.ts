@@ -47,8 +47,9 @@ const PIXEL_BUDGET = 8_300_000;
 
 /**
  * Closed-form device-pixel viewport: the backing store is sized in whole device pixels,
- * UI uses integer zoom steps, and the ultrawide frame is centred at 2560 device px.
- * Mirroring for left-handed layouts happens here only; consumers use stage/counter as-is.
+ * UI uses integer zoom steps, and the frame is capped at 21:9 of the viewport height
+ * (so a 16:9 4K screen fills its whole width) and centred. Mirroring for left-handed
+ * layouts happens here only; consumers use stage/counter as-is.
  */
 export function computeViewport(
   cssW: number,
@@ -77,8 +78,13 @@ export function computeViewport(
   const maxDim = Math.max(cssW, cssH);
   const size = minDim < 600 ? 'phone' : minDim < 1024 && maxDim < 1300 ? 'tablet' : 'desktop';
 
-  const k = size === 'phone' ? 1.5 : cssH >= 1300 ? 3 : 2;
-  const uiZoom = Math.max(1, Math.round(effDpr * k)) + (opts.largeUi ? 1 : 0);
+  // Capitals are 7 UI texels tall (ui/text.ts). CSS height is the readability
+  // axis: an OS-scaled 4K panel reports a smaller CSS height and keeps laptop
+  // text sizes, while a 4K panel at 100% scaling grows a whole step. Grow in
+  // whole steps, and leave phone layouts on their old 1.5 tier. At 4K one
+  // capital is 28 device px instead of the old 21.
+  const uiTiers = size === 'phone' ? 1.5 : cssH < 1300 ? 2 : cssH < 1900 ? 3 : 4;
+  const uiZoom = Math.max(1, Math.round(effDpr * uiTiers)) + (opts.largeUi ? 1 : 0);
   const uiW = Math.floor(devW / uiZoom);
   const uiH = Math.floor(devH / uiZoom);
 
@@ -93,7 +99,10 @@ export function computeViewport(
     left: Math.ceil(sL / uiZoom),
   };
 
-  const frameW = Math.min(devW, Math.round(2560 * effDpr));
+  // Height-derived frame cap: 21:9 keeps 16:9 and 16:10 screens completely full
+  // while leaving only slim margins on ultrawide monitors. Previously the fixed
+  // 2560 px cap wasted a third of a 4K screen's width.
+  const frameW = Math.min(devW, Math.round((21 * devH) / 9));
   const frameX = Math.floor((devW - frameW) / 2);
   const hudH = 36 * uiZoom;
   const spanH = Math.max(1, devH - sT - sB - hudH);

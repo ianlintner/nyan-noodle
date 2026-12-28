@@ -37,6 +37,8 @@ export type PixelTextOptions = {
   readonly role: PixelTextRole;
   readonly color?: PixelTextColor;
   readonly parentRect: Rect;
+  /** Explicit cap height for copy that must fit a fixed box (e.g. a card). */
+  readonly capHeightUi?: number;
 };
 
 /** Live BitmapText objects by audit id, for e2e checks of drawn (not just
@@ -83,14 +85,15 @@ export function createPixelText(
   scene: Phaser.Scene,
   options: PixelTextOptions,
 ): Phaser.GameObjects.BitmapText {
-  const { id, x, y, text, role, color = 'ink', parentRect } = options;
+  const { id, x, y, text, role, color = 'ink', parentRect, capHeightUi } = options;
   const { fontSize, tint } = resolvePixelTextStyle(role, color);
+  const cap = capHeightUi ?? fontSize;
   const px = Math.round(x);
   const py = Math.round(y);
-  const label = scene.add.bitmapText(px, py, V2_FONT_KEY, text, fontSize);
+  const label = scene.add.bitmapText(px, py, V2_FONT_KEY, text, cap);
   label.setTint(tint).setOrigin(0, 0);
-  const box = measurePixelText(text, fontSize);
-  registerText(id, text, fontSize, { ...box, x: px, y: py }, parentRect);
+  const box = measurePixelText(text, cap);
+  registerText(id, text, cap, { ...box, x: px, y: py }, parentRect);
   drawn.set(id, label);
   return label;
 }

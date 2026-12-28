@@ -63,6 +63,8 @@ export type BridgeDebugState = {
   readonly pace: '1x' | '1.5x';
   readonly manualServe: boolean;
   readonly waitingCats: number;
+  /** Which seats they sit on, in order. */
+  readonly waitingSeats: readonly number[];
   readonly sceneFlags: { readonly seed: number; readonly pace: '1x' | '1.5x' | null };
 };
 export type RunSnapshot = {
@@ -170,6 +172,7 @@ export class LiveBridge {
   }
   getDebugState(): BridgeDebugState {
     const { phase, day, save, lastReport } = this.state;
+    const waiting = day?.cats.filter((c) => c.state === 'waiting') ?? [];
     return {
       phase,
       day: save.state.clock.day,
@@ -181,7 +184,8 @@ export class LiveBridge {
       ftueDone: save.ftueDone,
       pace: this.getPace(),
       manualServe: save.manualServe,
-      waitingCats: day?.cats.filter((c) => c.state === 'waiting').length ?? 0,
+      waitingCats: waiting.length,
+      waitingSeats: waiting.flatMap((c) => c.seat ?? []).sort((a, b) => a - b),
       sceneFlags: { seed: save.state.seed, pace: this.flags.pace ?? null },
     };
   }

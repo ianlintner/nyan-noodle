@@ -18,22 +18,19 @@ type Snapshot = {
   cssH: number;
   safe: { top: number; right: number; bottom: number; left: number };
   reducedMotion: boolean;
+  // prettier-ignore
   targets: Array<{
-    id: string;
-    group: string;
-    zone: string;
-    uiW: number;
-    uiH: number;
-    cssRect: Rect;
-    words: number;
+    id: string; group: string; zone: string; uiW: number; uiH: number; cssRect: Rect; words: number;
   }>;
   copy: Array<{ id: string; kind: string; words: number; cssRect: Rect }>;
   texts: Array<{ id: string; text: string; capHeightCss: number; cssRect: Rect }>;
 };
+// prettier-ignore
+type KitHookState = { sheetOpen?: () => boolean; modalOpen?: () => boolean; holdCount?: () => number; dragCount?: () => number; swipeCount?: () => number };
 type Hooks = {
   __nyanUi?: { snapshot: () => Snapshot };
   __nyanV2?: { sceneStarts: number };
-  __nyanKit?: {
+  __nyanKit?: KitHookState & {
     layout: () => unknown;
     motion: () => { reduced: boolean; fadeMs: number; pressEase: string; pressDownMs: number };
     hitSize: () => { w: number; h: number; displayW: number; displayH: number };
@@ -41,20 +38,10 @@ type Hooks = {
     clicks: () => number;
     pill: () => { setVisible(v: boolean): void; setLabel(t: string): void };
     tab?: () => 'Kit A' | 'Kit B';
-    sheetOpen?: () => boolean;
-    modalOpen?: () => boolean;
-    holdCount?: () => number;
-    dragCount?: () => number;
-    swipeCount?: () => number;
   };
 };
-
-async function open(
-  browser: Browser,
-  testInfo: TestInfo,
-  label: string,
-  reduced = false,
-): Promise<{ page: Page; context: BrowserContext }> {
+// prettier-ignore
+async function open(browser: Browser, testInfo: TestInfo, label: string, reduced = false): Promise<{ page: Page; context: BrowserContext }> {
   const ref = REFERENCE_VIEWPORTS.find((r) => r.label === label)!;
   const context = await browser.newContext({
     baseURL: testInfo.project.use.baseURL,
@@ -72,7 +59,6 @@ async function open(
   );
   return { page, context };
 }
-
 async function withPage(
   browser: Browser,
   testInfo: TestInfo,
@@ -98,6 +84,7 @@ const kit = <T>(page: Page, name: string, ...args: unknown[]): Promise<T> =>
       ]!(...s.args),
     { name, args },
   );
+
 const rect = async (page: Page, id: string): Promise<Rect> =>
   (await snap(page)).targets.find((t) => t.id === id)!.cssRect;
 const center = (r: Rect) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
@@ -106,7 +93,6 @@ const overlap = (a: Rect, b: Rect): boolean =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 const gap = (a: Rect, b: Rect): number =>
   Math.max(b.x - a.x - a.w, a.x - b.x - b.w, b.y - a.y - a.h, a.y - b.y - b.h);
-
 /** All binding UX lints on the currently visible screen. */
 async function expectLints(page: Page, reduced: boolean, hasTouch = false): Promise<void> {
   const s = await snap(page);
@@ -165,7 +151,6 @@ test.describe('v2 Kit A gallery (G1.5)', () => {
           reduced,
         );
     });
-
   test('an edge press squashes only the visual and fires onClick on release', async ({
     browser,
   }, testInfo) => {
@@ -194,7 +179,6 @@ test.describe('v2 Kit A gallery (G1.5)', () => {
       );
     });
   });
-
   test('updating a hidden pill keeps it hidden and refreshes its word count', async ({
     browser,
   }, testInfo) => {
@@ -210,7 +194,6 @@ test.describe('v2 Kit A gallery (G1.5)', () => {
       expect(s.texts.find((t) => t.id === 'kit.a.pill.label')?.text).toBe('one two three four');
     });
   });
-
   test('drag-off cancels the press and a release from elsewhere is not a click', async ({
     browser,
   }, testInfo) => {
@@ -239,7 +222,6 @@ test.describe('v2 Kit A gallery (G1.5)', () => {
       expect(await clicks()).toBe(start);
     });
   });
-
   test('rotation re-lays out the gallery inside the new viewport', async ({
     browser,
   }, testInfo) => {
@@ -291,6 +273,7 @@ test.describe('v2 Kit A gallery (G1.5)', () => {
 });
 
 /** G1.6 tabs, overlays and gestures. */
+
 const clickId = async (page: Page, id: string): Promise<void> => {
   const p = center(await rect(page, id));
   await page.mouse.click(p.x, p.y);
@@ -308,6 +291,15 @@ const waitKit = (page: Page, key: string, value: unknown): Promise<unknown> =>
     },
     { key, value },
   );
+
+/* Pin performance.now to a fixed offset: 0 before down, 120 before up, null after. */
+// prettier-ignore
+const setClock = (page: Page, offsetMs: number | null): Promise<void> => page.evaluate((step) => {
+  const g = globalThis as typeof globalThis & { __origNow?: () => number; __clockAt?: number };
+  g.__origNow ??= performance.now.bind(performance);
+  g.__clockAt ??= g.__origNow();
+  performance.now = step === null ? g.__origNow! : () => g.__clockAt! + step;
+}, offsetMs);
 
 test.describe('v2 Kit B (G1.6)', () => {
   const overlay = async (page: Page, open: string, id: string): Promise<void> => {
@@ -337,20 +329,33 @@ test.describe('v2 Kit B (G1.6)', () => {
   for (const label of ['phone-portrait', 'desktop-1920'] as const)
     test(`${label} completes tap, hold, drag and swipe gestures`, async ({ browser }, testInfo) => {
       await withPage(browser, testInfo, label, async (page) => {
-        const cdp =
-          label === 'phone-portrait' ? await page.context().newCDPSession(page) : undefined;
+        // Await each CDP send so pointerdown -> pointermove -> pointerup are
+        // strictly ordered before the game classifies the release.
+        const cdp = await page.context().newCDPSession(page);
+        const touch = label === 'phone-portrait';
         const pt = (p: { x: number; y: number }) => ({ x: Math.round(p.x), y: Math.round(p.y) });
-        const touch = (
-          type: 'touchStart' | 'touchMove' | 'touchEnd',
-          p?: { x: number; y: number },
-        ) => cdp!.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [pt(p)] : [] });
-        const down = (p: { x: number; y: number }) =>
-          cdp ? touch('touchStart', p) : page.mouse.move(p.x, p.y).then(() => page.mouse.down());
-        const move = (p: { x: number; y: number }) =>
-          cdp ? touch('touchMove', p) : page.mouse.move(p.x, p.y);
-        const up = () => (cdp ? touch('touchEnd') : page.mouse.up());
+        let last = { x: 0, y: 0 };
+        const send = (kind: 'down' | 'move' | 'up', p?: { x: number; y: number }) => {
+          if (p) last = pt(p);
+          const suffix = kind === 'down' ? 'Start' : kind === 'move' ? 'Move' : 'End';
+          return touch
+            ? cdp.send('Input.dispatchTouchEvent', {
+                type: `touch${suffix}`,
+                touchPoints: kind === 'up' ? [] : [last],
+              })
+            : cdp.send('Input.dispatchMouseEvent', {
+                type: `mouse${kind === 'down' ? 'Pressed' : kind === 'move' ? 'Moved' : 'Released'}`,
+                ...last,
+                button: kind === 'move' ? 'none' : 'left',
+                buttons: kind === 'up' ? 0 : 1,
+                clickCount: 1,
+              });
+        };
+        const down = (p: { x: number; y: number }) => send('down', p);
+        const move = (p: { x: number; y: number }) => send('move', p);
+        const up = () => send('up');
         const tap = (p: { x: number; y: number }) =>
-          cdp ? page.touchscreen.tap(p.x, p.y) : page.mouse.click(p.x, p.y);
+          touch ? page.touchscreen.tap(p.x, p.y) : page.mouse.click(p.x, p.y);
         await tap(center(await rect(page, 'kit.b.tab.1')));
         await waitKit(page, 'tab', 'Kit B');
         await down(center(await rect(page, 'kit.b.tray.0')));
@@ -369,20 +374,20 @@ test.describe('v2 Kit B (G1.6)', () => {
         await waitKit(page, 'sheetOpen', true);
         const closeRect = await rect(page, 'sheet.close');
         const swipe = { x: (await snap(page)).cssW / 2, y: closeRect.y + closeRect.h + 16 };
-        // CDP messages are ordered on the wire; batching keeps the swipe
-        // inside the 350 ms / 0.25 px-per-ms gate even on a loaded host.
-        for (let attempt = 0; attempt < 3; attempt++) {
-          if (cdp) {
-            void touch('touchStart', swipe);
-            void touch('touchMove', { x: swipe.x, y: swipe.y + 60 });
-            await touch('touchEnd');
-          } else {
-            await down(swipe);
-            await move({ x: swipe.x, y: swipe.y + 60 });
-            await up();
-          }
-          if (await kit<number>(page, 'swipeCount')) break;
-        }
+        // The clock pins down at t0 and release at t0+120: 60px in 120ms is
+        // 0.5px/ms regardless of host speed. Wait for the sheet to close.
+        await setClock(page, 0);
+        const swipes = await kit<number>(page, 'swipeCount');
+        await down(swipe);
+        await setClock(page, 120);
+        await move({ x: swipe.x, y: swipe.y + 60 });
+        await up();
+        await setClock(page, null);
+        await page.waitForFunction(
+          (n: number) => (window as unknown as Hooks).__nyanKit!.swipeCount!() > n,
+          swipes,
+          { timeout: 5_000 },
+        );
         await page.waitForFunction(
           () =>
             (window as unknown as Hooks).__nyanKit!.swipeCount!() >= 1 &&

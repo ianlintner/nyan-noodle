@@ -114,6 +114,7 @@ export {
   scoreToppings,
   settleBowl,
   tipForQuality,
+  weakestStep,
 } from './cooking';
 export type {
   BowlPayout,
@@ -127,6 +128,7 @@ export type {
   StepScore,
   ToppingResult,
   ToppingVerdict,
+  WeakestStep,
 } from './cooking';
 
 export {
