@@ -132,7 +132,7 @@ describe('NN-A2.3 breed roster and animation matrix', () => {
   });
 
   it('appends A2.3 frames strictly after the frozen 308-frame base', () => {
-    expect(FRAMES).toHaveLength(843);
+    expect(FRAMES).toHaveLength(855); // NN-A2.5 +12 rows on merged 843 base
     expect(FRAMES.slice(308).filter((f) => f.category === 'cat')).toHaveLength(432);
     expect(FRAMES.slice(308).filter((f) => f.key.startsWith('expr/'))).toHaveLength(2);
     expect(FRAMES.slice(308).filter((f) => f.category === 'catAccessory')).toHaveLength(11);

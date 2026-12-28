@@ -1,5 +1,6 @@
 import type Phaser from 'phaser';
 import type { ViewportModel } from '../boot/viewport';
+import { blendRainNight, isWeatherMode, WeatherFx, type WeatherMode } from './weather';
 
 // Numeric constants verified against phaserjs/phaser@v4.2.1 so this module (and its
 // jsdom test) never needs a runtime `phaser` import.
@@ -23,17 +24,12 @@ export const DEPTH_BURST = 9100;
 
 export type TimeOfDayPhase = 'morning' | 'midday' | 'dusk' | 'evening' | 'night';
 export type LightingMode = 'rendertexture' | 'quad';
-export type LightSource = {
-  readonly x: number;
-  readonly y: number;
-  readonly kind: 'lantern' | 'stove';
-};
+// prettier-ignore
+export type LightSource = { readonly x: number; readonly y: number; readonly kind: 'lantern' | 'stove' };
 export type ShadowHandle = { readonly sprite: Phaser.GameObjects.Image };
 
-export const TOD_LIGHTING: Record<
-  TimeOfDayPhase,
-  { readonly color: number; readonly alpha: number }
-> = {
+// prettier-ignore
+export const TOD_LIGHTING: Record<TimeOfDayPhase, { readonly color: number; readonly alpha: number }> = {
   morning: { color: 0xfcf2e3, alpha: 0.06 },
   midday: { color: 0xfff8eb, alpha: 0.0 },
   dusk: { color: 0xf2c8a2, alpha: 0.16 },
@@ -48,6 +44,12 @@ export const GLOW_REDUCED_ALPHA = 0.2;
 
 type Opts = { readonly quality: 'high' | 'low'; readonly reducedMotion: boolean };
 type Emitter = Phaser.GameObjects.Particles.ParticleEmitter;
+// prettier-ignore
+type WeatherHook = {
+  mode: () => WeatherMode; setWeather: (m: WeatherMode) => void; activeParticles: () => number;
+  counts: () => { weather: number; ripples: number; lighting: number; total: number };
+  burstSample: () => void;
+};
 
 /** Time-of-day tint overlay, additive light glows, cat shadows and pooled FX bursts. */
 export class WorldLighting {
@@ -62,16 +64,38 @@ export class WorldLighting {
   private steamEmitter?: Emitter;
   private coinEmitter?: Emitter;
   private heartEmitter?: Emitter;
+  private readonly weather: WeatherFx;
+  private readonly weatherHook: WeatherHook;
   private quality: 'high' | 'low';
   private readonly reducedMotion: boolean;
 
-  constructor(
-    private readonly scene: Phaser.Scene,
-    private readonly worldSize: { readonly w: number; readonly h: number },
-    opts: Opts,
-  ) {
+  // prettier-ignore
+  constructor(private readonly scene: Phaser.Scene, private readonly worldSize: { readonly w: number; readonly h: number }, opts: Opts) {
     this.quality = opts.quality;
     this.reducedMotion = opts.reducedMotion;
+    this.weather = new WeatherFx(scene, worldSize, {
+      quality: opts.quality,
+      reducedMotion: opts.reducedMotion,
+      roomBudget: () => this.totalRoom(),
+    });
+    this.weatherHook = {
+      mode: () => this.weather.getMode(),
+      setWeather: (mode) => this.setWeather(mode),
+      activeParticles: () => this.weather.getActiveParticleCount(),
+      counts: () => ({
+        weather: this.weather.getMainParticleCount(),
+        ripples: this.weather.getRippleParticleCount(),
+        lighting: this.lightingParticleCount(),
+        total: this.getActiveParticleCount(),
+      }),
+      burstSample: () => {
+        this.emitSteam(112, 48, 8);
+        this.burstCoins(112, 96, 8);
+        this.burstHearts(112, 80, 4);
+      },
+    };
+    if (typeof window !== 'undefined')
+      (window as unknown as { __nyanWeather?: unknown }).__nyanWeather = this.weatherHook;
     this.buildOverlay();
     this.redrawAmbient();
     this.createEmitters();
@@ -93,9 +117,21 @@ export class WorldLighting {
   get shadowCount(): number {
     return this.shadows.size;
   }
+  get currentWeather(): WeatherMode {
+    return this.weather.getMode();
+  }
+
+  setWeather(mode: WeatherMode): void {
+    if (!isWeatherMode(mode)) return;
+    const hadRain = this.currentWeather === 'rain';
+    this.weather.setMode(mode);
+    // Repaint on rain enter/leave (no lingering tint). Gameplay rolls/clock ToD are NN-G7.
+    if ((hadRain || mode === 'rain') && this.phase !== 'morning' && this.phase !== 'midday')
+      this.redrawAmbient();
+  }
 
   setTimeOfDay(phase: TimeOfDayPhase): void {
-    if (phase === this.phase) return;
+    if (phase === this.phase || !Object.prototype.hasOwnProperty.call(TOD_LIGHTING, phase)) return;
     this.phase = phase;
     this.redrawAmbient();
   }
@@ -150,10 +186,13 @@ export class WorldLighting {
   }
 
   getActiveParticleCount(): number {
-    return (
-      this.aliveOf(this.steamEmitter) +
-      this.aliveOf(this.coinEmitter) +
-      this.aliveOf(this.heartEmitter)
+    return this.lightingParticleCount() + this.weather.getActiveParticleCount();
+  }
+
+  private lightingParticleCount(): number {
+    return [this.steamEmitter, this.coinEmitter, this.heartEmitter].reduce(
+      (n, e) => n + this.aliveOf(e),
+      0,
     );
   }
 
@@ -161,6 +200,7 @@ export class WorldLighting {
   onViewportChange(vp: ViewportModel): void {
     if (!this.alive) return;
     this.quality = vp.quality;
+    this.weather.onViewportChange(vp);
     if (this.desiredMode() !== this._mode) {
       this.destroyOverlay();
       this.buildOverlay();
@@ -182,11 +222,17 @@ export class WorldLighting {
     this.coinEmitter?.destroy();
     this.heartEmitter?.destroy();
     this.steamEmitter = this.coinEmitter = this.heartEmitter = undefined;
+    this.weather.destroy();
+    if (typeof window !== 'undefined') {
+      const win = window as unknown as { __nyanWeather?: unknown };
+      if (win.__nyanWeather === this.weatherHook) delete win.__nyanWeather;
+    }
   }
 
-  private onUpdate(time: number, _delta?: number): void {
+  private onUpdate(time: number, delta?: number): void {
     if (!this.alive) return;
     this.applyGlowAlpha(time);
+    this.weather.update(time, delta ?? 16);
   }
 
   private applyGlowAlpha(time: number): void {
@@ -233,7 +279,9 @@ export class WorldLighting {
   }
 
   private redrawAmbient(): void {
-    const { color, alpha } = TOD_LIGHTING[this.phase];
+    let { color, alpha } = TOD_LIGHTING[this.phase];
+    if (this.weather?.getMode() === 'rain' && ['dusk', 'evening', 'night'].includes(this.phase))
+      ({ color, alpha } = blendRainNight(color, alpha));
     const rt = this.rt;
     if (rt) {
       rt.clear();
