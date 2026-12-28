@@ -4,7 +4,15 @@ import type { Rect, ViewportModel } from '../boot/viewport';
 import type { LiveBridge } from '../meta/liveBridge';
 import { CAT_MIDDLE, CAT_TOP, type RoomAnchors } from '../world/roomAnchors';
 import { arrange, type Box, type Pair, type Spot, type Way } from './arrange';
-import { BUBBLE_H, BUBBLE_TAIL_H, BUBBLE_W, bubbleAt, tailAt } from './kit/bubble';
+import {
+  BUBBLE_H,
+  BUBBLE_TAIL_H,
+  BUBBLE_W,
+  bubbleAt,
+  bubbleOver,
+  tailAt,
+  TAIL_INSET,
+} from './kit/bubble';
 
 export type LiveState = ReturnType<LiveBridge['getState']>;
 type CatVisit = NonNullable<LiveState['day']>['cats'][number];
@@ -20,6 +28,11 @@ export const MAX_WORLD_CAT_TARGETS = 4;
 export const CAT_TARGET = 30;
 /** Free space between two targets, in CSS px. */
 const GAP_CSS = 8;
+/**
+ * How far a bubble reaches past the middle of its cat, in UI px, best first: far enough for
+ * the pointer to end on the cat, just over it, or right beside it.
+ */
+const BUBBLE_PAST = [TAIL_INSET, 0, -2] as const;
 
 /** Exact device-pixel -> UI transform (single projection, never double-applied). */
 export function worldToStageUi(
@@ -42,11 +55,14 @@ export type WorldZone = {
   /** Where the pointer of the bubble ends, from the left edge of its body. */
   readonly tail: number;
 };
-type Candidate = {
+/** A cat on its stool with its middle in the picture. */
+type Seated = {
   readonly seat: number;
   readonly cat: CatVisit;
-  readonly box: Box;
-  readonly bubbleY: number;
+  /** The middle of the cat, in device px. */
+  readonly at: Spot;
+  /** Where its bubble would hang if it had the room for itself; whole UI px. */
+  readonly bubble: Spot;
 };
 
 /** Focused, then holding a tip, then waiting for food, then everyone else seated. */
@@ -56,16 +72,29 @@ function rank(cat: CatVisit, focusedCatId: number | undefined): number {
   return cat.state === 'waiting' ? 2 : 3;
 }
 
+/** The first arrangement that exists, from the most comfortable demands to the least. */
+function firstOf<T>(
+  demands: readonly number[],
+  arrangeFor: (demand: number) => T | null,
+): T | null {
+  for (const demand of demands) {
+    const found = arrangeFor(demand);
+    if (found) return found;
+  }
+  return null;
+}
+
 /**
  * Plan the tap targets for one frame: at most four, each inside the stage and on its own
  * cat, with 8 CSS px between them, and an order bubble for each. `zones` is the whole
  * answer: a seat that is not in it has no hit box and no bubble.
  *
- * A target covers the middle of its own cat and of no other one, so a tap always reaches
- * the cat under the finger. The bubble is narrower than the target and moves sideways
- * with it. Seats are added in order of priority, and all targets make room for each new
- * one. A seat only goes without when no arrangement has room for it next to the more
- * urgent ones.
+ * A target covers the middle of its own cat and of no other one that is in the picture,
+ * with or without a target. So a tap always reaches the cat under the finger. The bubble
+ * hangs over the head of the cat, or right beside it where two cats sit one above the
+ * other. Seats are added in order of priority, and everything makes room for each new one.
+ * A seat only goes without when no arrangement has room for its target and its bubble next
+ * to the more urgent ones.
  */
 export function planWorldTargets(opts: {
   readonly state: LiveState;
@@ -77,7 +106,7 @@ export function planWorldTargets(opts: {
   const { cam, vp, anchors, focusedCatId } = opts;
   const day = opts.state.day;
   if (!day) return { zones: [] };
-  // All distances below are whole device px.
+  // All distances below are whole device px, and so is every place: the camera moves in them.
   const { stage, uiZoom } = vp;
   const half = (CAT_TARGET / 2) * uiZoom;
   const step = 2 * half + Math.ceil(GAP_CSS * vp.effDpr);
@@ -94,7 +123,7 @@ export function planWorldTargets(opts: {
   const head = ((CAT_TOP - CAT_MIDDLE) * cam.zoom) / uiZoom;
 
   const catById = new Map(day.cats.map((c) => [c.id, c]));
-  const seated: Candidate[] = [];
+  const seated: Seated[] = [];
   day.seats.forEach((id, seat) => {
     const cat = id === null ? undefined : catById.get(id);
     // A cat still walking to its stool has no order yet and nothing to tap.
@@ -102,19 +131,9 @@ export function planWorldTargets(opts: {
     const feet = anchors.seatFeet(seat);
     const ui = worldToStageUi({ x: feet.x, y: feet.y - CAT_MIDDLE }, cam, vp);
     const at: Spot = { x: Math.round(ui.x * uiZoom), y: Math.round(ui.y * uiZoom) };
-    const inView =
-      at.x >= stage.x + edge &&
-      at.x <= right - edge &&
-      at.y >= stage.y + edge &&
-      at.y <= bottom - edge;
-    if (!inView) return;
-    const reach = half - edge;
-    const box: Box = {
-      at,
-      min: { x: Math.max(stage.x + half, at.x - reach), y: Math.max(stage.y + half, at.y - reach) },
-      max: { x: Math.min(right - half, at.x + reach), y: Math.min(bottom - half, at.y + reach) },
-    };
-    seated.push({ seat, cat, box, bubbleY: bubbleAt({ x: ui.x, y: ui.y - head }, stageUi).y });
+    // Right at the rim counts: it can be tapped there, and no other target may cover it.
+    if (at.x < stage.x || at.x > right || at.y < stage.y || at.y > bottom) return;
+    seated.push({ seat, cat, at, bubble: bubbleAt({ x: ui.x, y: ui.y - head }, stageUi) });
   });
   const order = [...seated].sort((a, b) => {
     const byRank = rank(a.cat, focusedCatId) - rank(b.cat, focusedCatId);
@@ -123,53 +142,68 @@ export function planWorldTargets(opts: {
     return (bothWait ? b.cat.waitTicks - a.cat.waitTicks : 0) || a.seat - b.seat;
   });
 
-  /** Two targets are apart sideways, or in height with neither bubble over the other. */
-  const waysFor = (a: Candidate, b: Candidate): readonly Way[] => {
-    const level = Math.abs(a.bubbleY - b.bubbleY) < BUBBLE_H + BUBBLE_TAIL_H;
-    return [{ x: step }, level ? { x: BUBBLE_W * uiZoom, y: step } : { y: step }];
-  };
+  const targetWays: readonly Way[] = [{ x: step }, { y: step }];
   const offCat: readonly Way[] = [{ x: half + edge }, { y: half + edge }];
   /** The cats that a target of `c` could cover, given how far it may move. */
-  const around = (c: Candidate): readonly Candidate[] =>
-    seated.filter(
-      ({ box: { at } }) =>
-        at !== c.box.at &&
-        Math.abs(at.x - c.box.at.x) < 2 * half &&
-        Math.abs(at.y - c.box.at.y) < 2 * half,
-    );
-  const placeAll = (chosen: readonly Candidate[]): readonly Spot[] | null => {
+  const around = (c: Seated): readonly Spot[] =>
+    seated
+      .filter((o) => o !== c)
+      .map((o) => o.at)
+      .filter(
+        ({ x, y }) =>
+          Math.abs(x - c.at.x) < 2 * half + edge && Math.abs(y - c.at.y) < 2 * half + edge,
+      );
+  /** Hit boxes that reach at least `past` device px beyond the middle of their cats. */
+  const placeTargets = (chosen: readonly Seated[], past: number): readonly Spot[] | null => {
+    const reach = half - past;
+    const boxes = chosen.map(({ at }): Box => ({
+      at,
+      min: { x: Math.max(stage.x + half, at.x - reach), y: Math.max(stage.y + half, at.y - reach) },
+      max: { x: Math.min(right - half, at.x + reach), y: Math.min(bottom - half, at.y + reach) },
+    }));
     const pairs = chosen.flatMap((c, box): Pair[] => [
-      ...around(c).map((o) => ({ box, other: o.box.at, ways: offCat })),
-      ...chosen.slice(0, box).map((o, other) => ({ box, other, ways: waysFor(c, o) })),
+      ...around(c).map((other) => ({ box, other, ways: offCat })),
+      ...boxes.slice(0, box).map((_, other) => ({ box, other, ways: targetWays })),
     ]);
-    return arrange(
-      chosen.map((c) => c.box),
-      pairs,
+    return arrange(boxes, pairs);
+  };
+  const bubbleWays: readonly Way[] = [{ x: BUBBLE_W }, { y: BUBBLE_H + BUBBLE_TAIL_H }];
+  /** Bubbles that reach at least `past` UI px beyond the middle of their cats. */
+  const hangBubbles = (chosen: readonly Seated[], past: number): readonly Spot[] | null => {
+    const boxes = chosen.map(({ at, bubble }): Box => {
+      const [first, last] = bubbleOver(at.x / uiZoom, past, stageUi);
+      return { at: bubble, min: { x: first, y: bubble.y }, max: { x: last, y: bubble.y } };
+    });
+    const pairs = boxes.flatMap((_, box): Pair[] =>
+      boxes.slice(0, box).map((__, other) => ({ box, other, ways: bubbleWays })),
     );
+    return arrange(boxes, pairs);
   };
 
-  let chosen: readonly Candidate[] = [];
-  let spots: readonly Spot[] = [];
+  let chosen: readonly Seated[] = [];
+  let targets: readonly Spot[] = [];
+  let bubbles: readonly Spot[] = [];
   for (const c of order) {
     if (chosen.length >= MAX_WORLD_CAT_TARGETS) break;
-    const next = placeAll([...chosen, c]);
-    if (next) [chosen, spots] = [[...chosen, c], next];
+    const next = [...chosen, c];
+    const boxes = firstOf([edge, 0], (past) => placeTargets(next, past));
+    const over = boxes && firstOf(BUBBLE_PAST, (past) => hangBubbles(next, past));
+    if (over) [chosen, targets, bubbles] = [next, boxes, over];
   }
   return {
-    zones: chosen.map(({ seat, cat, box, bubbleY }, i) => {
-      const middle = { x: spots[i]!.x / uiZoom, y: spots[i]!.y / uiZoom };
-      const bubbleX = bubbleAt(middle, stageUi).x;
+    zones: chosen.map(({ seat, cat, at }, i) => {
+      const [box, bubble] = [targets[i]!, bubbles[i]!];
       return {
         seat,
         catId: cat.id,
         rect: {
-          x: middle.x - CAT_TARGET / 2,
-          y: middle.y - CAT_TARGET / 2,
+          x: box.x / uiZoom - CAT_TARGET / 2,
+          y: box.y / uiZoom - CAT_TARGET / 2,
           w: CAT_TARGET,
           h: CAT_TARGET,
         },
-        bubble: { x: bubbleX, y: bubbleY, w: BUBBLE_W, h: BUBBLE_H },
-        tail: tailAt(box.at.x / uiZoom, bubbleX),
+        bubble: { ...bubble, w: BUBBLE_W, h: BUBBLE_H },
+        tail: tailAt(at.x / uiZoom, bubble.x),
       };
     }),
   };

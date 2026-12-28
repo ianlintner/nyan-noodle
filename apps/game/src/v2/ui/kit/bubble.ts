@@ -13,7 +13,7 @@ export const BUBBLE_H = 17;
 /** The pointer hangs below the body and ends in a single pixel. */
 export const BUBBLE_TAIL_H = 3;
 /** How close to the left or right edge of the body the tip of the pointer may be. */
-const TAIL_INSET = 4;
+export const TAIL_INSET = 4;
 /** Top-left of the bubble label inside its body (UI px): 5 px clear on every side. */
 export const BUBBLE_LABEL_INSET = { x: 5, y: 5 } as const;
 
@@ -45,14 +45,26 @@ export function bubbleAt(
   tip: { readonly x: number; readonly y: number },
   stageUi: Rect,
 ): { x: number; y: number } {
-  const into = (v: number, from: number, size: number): number => {
-    const first = Math.ceil(from);
-    return Math.max(first, Math.min(Math.max(first, Math.floor(from + size)), Math.round(v)));
-  };
   return {
     x: into(tip.x - BUBBLE_W / 2, stageUi.x, stageUi.w - BUBBLE_W),
     y: into(tip.y - BUBBLE_GAP - BUBBLE_TAIL_H - BUBBLE_H, stageUi.y, stageUi.h - BUBBLE_H),
   };
+}
+
+/** The whole number next to `v` that is inside a span; the start of the span comes first. */
+function into(v: number, from: number, size: number): number {
+  const first = Math.ceil(from);
+  return Math.max(first, Math.min(Math.max(first, Math.floor(from + size)), Math.round(v)));
+}
+
+/**
+ * How far to the left and to the right the body may be so that it still hangs over `x`
+ * and reaches at least `past` UI px beyond it on both sides. At the edge of the stage it
+ * goes as far as the stage lets it.
+ */
+export function bubbleOver(x: number, past: number, stageUi: Rect): readonly [number, number] {
+  const inStage = (v: number): number => into(v, stageUi.x, stageUi.w - BUBBLE_W);
+  return [inStage(Math.ceil(x + past - BUBBLE_W)), inStage(Math.floor(x - past))];
 }
 
 /** Where the tip of the pointer is inside the body, for something at `x` (UI px). */
