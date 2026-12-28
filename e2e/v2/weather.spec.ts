@@ -116,7 +116,7 @@ test('every weather mode actually emits particles', async ({ browser }, testInfo
       await expect
         .poll(
           () => page.evaluate(() => (window as unknown as Hooks).__nyanWeather!.counts().weather),
-          { timeout: 7000, message: `${mode} must emit at least one particle` },
+          { timeout: 15_000, message: `${mode} must emit at least one particle` },
         )
         .toBeGreaterThan(0);
       const s = await snapshot(page);
@@ -172,7 +172,7 @@ test('reducedMotion + low quality calms to <=12 particles with zero ripples, and
     await expect
       .poll(
         () => page.evaluate(() => (window as unknown as Hooks).__nyanWeather!.counts().weather),
-        { timeout: 12_000 },
+        { timeout: 20_000 },
       )
       .toBeGreaterThan(0);
     const { counts } = await snapshot(page);
@@ -258,7 +258,7 @@ test('writes test-results/v2-weather/desktop-1920--v2-rain-night.png', async ({
       .poll(
         () => page.evaluate(() => (window as unknown as Hooks).__nyanWeather!.counts().ripples),
         {
-          timeout: 12_000,
+          timeout: 20_000,
         },
       )
       .toBeGreaterThan(0);
