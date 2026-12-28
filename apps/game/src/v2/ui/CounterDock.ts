@@ -6,7 +6,7 @@ import type Phaser from 'phaser';
 import { createToolButton, type BaseButtonHandle } from './kit/buttons';
 import { attachHold, attachTap, HOLD_TRIGGER_MS } from './gesture';
 import { createPixelText, setPixelTextPosition, destroyPixelText } from './text';
-import { setTextVisible } from './audit';
+import { setCounterSeat, setTextVisible } from './audit';
 import { setTargetVisible } from './hit';
 import {
   allCounterSlots,
@@ -369,6 +369,7 @@ export function createCounterDock(
       applyVisibility();
       for (const [id, w] of widgets)
         if (id.startsWith('counter.top.')) refreshToppingLabel(id, w, day);
+      setCounterSeat(focused(day)?.seat ?? null);
     },
     setVisible(v) {
       visible = v;
