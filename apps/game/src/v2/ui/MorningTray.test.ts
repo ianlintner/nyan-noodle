@@ -25,9 +25,9 @@ describe('morning copy', () => {
         const titleW = measurePixelText(title, MORNING_TITLE_CAP).w;
         const bodyW = measurePixelText(body, 7).w;
         expect(titleW, `${title} at ${w}x${h}`).toBeLessThanOrEqual(CARD_W - 16);
-        expect(bodyW, `${body} at ${w}x${h}`).toBeLessThanOrEqual(CARD_W - 8);
+        expect(bodyW, `${body} at ${w}x${h}`).toBeLessThanOrEqual(CARD_W - 16);
         expect(slot.x + 8 + titleW, `${title} at ${w}x${h}`).toBeLessThanOrEqual(vp.uiW);
-        expect(slot.x + 4 + bodyW, `${body} at ${w}x${h}`).toBeLessThanOrEqual(vp.uiW);
+        expect(slot.x + 8 + bodyW, `${body} at ${w}x${h}`).toBeLessThanOrEqual(vp.uiW);
       }
     }
   });
