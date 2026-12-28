@@ -28,6 +28,8 @@ type V2Hook = {
   drawnText?: (id: string) => string | undefined;
   /** Visibility flag on the actual BitmapText object. */
   drawnVisible?: (id: string) => boolean;
+  /** Test hook: seat of the cat that has the focus, for tests that look while the day runs on. */
+  bridgeFocusSeat?: () => number | null;
   /** Test hook: pin the sim tick budget so slow headless frames don't cut it. */
   bridgeSetTickBudget?: (n: number) => void;
   /** Settled wallet and report, for HUD double-count regressions. */
@@ -159,6 +161,12 @@ export async function bootV2(): Promise<void> {
     bridgeAdvance: bridge ? (ms) => bridge.advance(ms) : undefined,
     drawnText: (id) => drawnText(id),
     drawnVisible: (id) => drawnVisible(id),
+    bridgeFocusSeat: bridge
+      ? () => {
+          const day = bridge.getState().day;
+          return day?.cats.find((c) => c.id === day.counter.focusCatId)?.seat ?? null;
+        }
+      : undefined,
     bridgeSetTickBudget: bridge ? (n) => bridge.setTickBudget(n) : undefined,
     bridgeWallet: bridge
       ? () => {

@@ -37,6 +37,7 @@ type Hooks = {
     bridgeState?: () => BridgeState;
     bridgeCommands?: () => Stamped[];
     bridgeAdvance?: (deltaMs: number) => void;
+    bridgeFocusSeat?: () => number | null;
   };
   __nyanUi?: { snapshot: () => Snapshot };
 };
@@ -211,26 +212,50 @@ test.describe('NN-G4.3 staff service', () => {
       await page.screenshot({ path: SHOT });
       expect(await goldSeat(), 'gold-rim seat is still on screen after the shot').toBe(seat);
 
-      // Adaptive counter: visible dock labels, reduced to what reads on screen.
-      const dockLabels = async (): Promise<Record<string, string>> => {
-        const s = await snap(page);
-        const out: Record<string, string> = {};
-        for (const id of ['counter.pot', 'counter.basket', 'counter.serve', 'counter.top.0']) {
-          const t = s.texts.find((x) => x.id === `${id}.label` && x.visible !== false);
-          if (t) out[id] = t.text;
-        }
-        return out;
+      // Adaptive counter. The day runs on while the test looks around: the staff may serve the very
+      // bowl it picked, and the labels follow the day one frame later. So a look reads the focus and
+      // the labels together, right after a frame, and only a look in which the tapped cat has the
+      // focus counts.
+      type Look = { focus: number | null; dock: Record<string, string> };
+      const look = (): Promise<Look> =>
+        page.evaluate(
+          (ids) =>
+            new Promise<Look>((done) => {
+              requestAnimationFrame(() => {
+                const hooks = window as unknown as Hooks;
+                const { texts } = hooks.__nyanUi!.snapshot();
+                const dock: Record<string, string> = {};
+                for (const id of ids) {
+                  const t = texts.find((x) => x.id === `${id}.label` && x.visible !== false);
+                  if (t) dock[id] = t.text;
+                }
+                done({ focus: hooks.__nyanV2!.bridgeFocusSeat!(), dock });
+              });
+            }),
+          ['counter.pot', 'counter.basket', 'counter.serve', 'counter.top.0'],
+        );
+      /** Taps a cat until it has the focus while the pot or the basket is on show: what they say. */
+      const focusOn = async (pick: () => Promise<string | null>): Promise<string[]> => {
+        let labels: string[] = [];
+        await expect
+          .poll(
+            async () => {
+              const seat = await pick();
+              if (!seat) {
+                await advance(page, 1000);
+                return false;
+              }
+              await tap(page, `world.cat.${seat}`);
+              await advance(page, 100);
+              const { focus, dock } = await look();
+              labels = Object.values(dock);
+              return focus === Number(seat) && ('counter.pot' in dock || 'counter.basket' in dock);
+            },
+            { message: 'the tapped cat has the focus and a station is on show', timeout: 30_000 },
+          )
+          .toBe(true);
+        return labels;
       };
-      // Focus the gold-rim cat by tapping its seat: the player's own verbs must
-      // stay lit and no visible dock slot may read AUTO.
-      await tap(page, `world.cat.${seat}`);
-      await advance(page, 100);
-      const goldDock = await dockLabels();
-      const goldValues = Object.values(goldDock);
-      expect(goldValues.length, 'gold-rim focus has visible dock slots').toBeGreaterThan(0);
-      expect(goldValues, 'gold-rim focus keeps the player verbs lit').not.toContain('AUTO');
-      expect(goldValues.some((t) => ['POT', 'NDL', 'GO'].includes(t))).toBe(true);
-      // Focus a routine bowl instead: the staff-run stations flip to AUTO.
       const routineSeat = async (): Promise<string | null> => {
         const s = await snap(page);
         const label = s.texts.find((t) => {
@@ -242,24 +267,13 @@ test.describe('NN-G4.3 staff service', () => {
         });
         return label ? label.id.slice('order.bubble.'.length, -'.label'.length) : null;
       };
-      let routine: string | null = null;
-      await expect
-        .poll(
-          async () => {
-            routine = await routineSeat();
-            if (!routine) await advance(page, 1000);
-            return routine;
-          },
-          { timeout: 30_000 },
-        )
-        .not.toBeNull();
-      await tap(page, `world.cat.${routine}`);
-      await advance(page, 100);
-      const routineDock = await dockLabels();
-      expect(
-        Object.values(routineDock).includes('AUTO'),
-        'a routine focus dims the staff-run stations to AUTO',
-      ).toBe(true);
+      // A gold-rim bowl is the player's own: every verb stays lit and none may read AUTO.
+      const gold = await focusOn(goldSeat);
+      expect(gold, 'gold-rim focus keeps the player verbs lit').not.toContain('AUTO');
+      expect(gold.some((t) => ['POT', 'NDL', 'GO'].includes(t))).toBe(true);
+      // A routine bowl: the staff-run stations flip to AUTO.
+      const routine = await focusOn(routineSeat);
+      expect(routine, 'a routine focus dims the staff-run stations to AUTO').toContain('AUTO');
     } finally {
       await context.close();
     }
