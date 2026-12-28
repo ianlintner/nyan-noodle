@@ -5,7 +5,13 @@ import type { V2Flags } from '../boot/flag';
 import { preloadV2Atlases } from '../boot/atlasFrame';
 import { preloadV2Assets } from '../boot/preload';
 import { ROOM_SIZES, roomZoom, type RoomId, type ViewportModel } from '../boot/viewport';
-import { applyWorldCamera, crowdSeatWindow, crowdZoom, type FollowTarget } from './camera';
+import {
+  applyWorldCamera,
+  crowdFocusTarget,
+  crowdSeatWindow,
+  crowdZoom,
+  type FollowTarget,
+} from './camera';
 import { CAT_MIDDLE, CAT_TOP, type RoomAnchors } from './roomAnchors';
 import { createRoomStage, type RoomStageHandle } from './roomStage';
 import type { LiveBridge, BridgeNotice } from '../meta/liveBridge';
@@ -235,7 +241,9 @@ export class WorldScene extends Phaser.Scene {
     // Four waiting cats in one row need more room than a fit-zoomed phone stage.
     const waiting = day?.cats.filter((c) => c.state === 'waiting') ?? [];
     const zoom = this.vp.size === 'phone' ? crowdZoom(base, this.vp.effDpr, waiting.length) : base;
-    const crowd = zoom > base && this.cats && waiting.length >= 4;
+    // Four waiting cats need a group view even where the widened zoom equals
+    // the fit zoom (small phones at DPR 2): without it the row is still off-centre.
+    const crowd = waiting.length >= 4 && !!this.cats;
     const feetOf = (cat: LiveDay['cats'][number]): FollowTarget | null =>
       this.cats?.feetOf(cat.id) ?? null;
     const focus = day?.counter.focusCatId ?? null;
@@ -243,34 +251,35 @@ export class WorldScene extends Phaser.Scene {
     const feet = focused ? feetOf(focused) : null;
     const group = (): FollowTarget | null => {
       if (!crowd) return null;
-      const seatOf = (cat: LiveDay['cats'][number]) => day!.seats.indexOf(cat.id);
-      const focusSeat = focused ? seatOf(focused) : -1;
+      // A focused cat may have stopped waiting (its order went up), or sit on
+      // the other side of a row break. Include it in the framing constraints so
+      // it never loses its bubble and tap target as the shop fills.
+      const bySeat = waiting
+        .map((cat) => ({ cat, seat: day!.seats.indexOf(cat.id) }))
+        .filter((s) => s.seat >= 0)
+        .sort((a, b) => a.seat - b.seat);
       const window = crowdSeatWindow(
-        waiting.map(seatOf).filter((s) => s >= 0),
-        focusSeat >= 0 ? focusSeat : null,
+        bySeat.map((s) => s.seat),
+        focused && bySeat.some((s) => s.cat.id === focused.id)
+          ? bySeat.find((s) => s.cat.id === focused.id)!.seat
+          : null,
       );
-      // The cat in focus always wins: if it is being served (and so is no
-      // longer waiting), framing the waiting row would push it off stage and
-      // hide its bubble and "Tap the tip" prompt.
-      if (focus !== null && !window.includes(focusSeat)) return null;
-      const bySeat = window.map((seat) => ({ cat: waiting.find((c) => seatOf(c) === seat)! }));
-      const points = bySeat.map(({ cat }) => feetOf(cat)).filter((p): p is FollowTarget => !!p);
+      const points = window
+        .map((seat) => feetOf(bySeat.find((s) => s.seat === seat)!.cat))
+        .filter((p): p is FollowTarget => !!p);
       if (points.length < 4) return null;
-      return {
-        x: points.reduce((s, p) => s + p.x, 0) / points.length,
-        y: points.reduce((s, p) => s + p.y, 0) / points.length - CAT_MIDDLE,
-      };
+      return crowdFocusTarget(stage, { w, h }, zoom, points, feet, this.vp.effDpr);
     };
     const goal = group();
-    if (!day) {
-      if (this.followTarget) this.setFollowTarget(undefined);
-      this.crowdZoomLevel = undefined;
-      return;
-    }
     const fits = w * zoom <= stage.w && h * zoom <= stage.h;
-    if (fits && !goal) {
-      if (this.followTarget) this.setFollowTarget(undefined);
+    if (!day || (fits && !goal)) {
+      // Clear the override before republishing the camera: updateCamera reads
+      // crowdZoomLevel, so setting it afterwards would leave the old zoom on
+      // screen for another frame (and forever if nothing else changes).
+      const hadZoom = this.crowdZoomLevel !== undefined;
       this.crowdZoomLevel = undefined;
+      if (this.followTarget) this.setFollowTarget(undefined);
+      else if (hadZoom) this.updateCamera();
       return;
     }
     if (this.crowdZoomLevel !== (zoom > base ? zoom : undefined)) {

@@ -27,9 +27,15 @@ export function createCard(
   container: Phaser.GameObjects.Container;
   setVisible(v: boolean): void;
   setPosition(x: number, y: number): void;
+  /** Restamp the copy after a re-deal without recreating the whole card. */
+  setCopy(title: string, body: string): void;
   destroy(): void;
 } {
   const { id, x, y, title, body, titleCapHeight } = options;
+  let currentTitle = title;
+  let currentBody = body;
+  let currentX = x;
+  let currentY = y;
   const container = scene.add.container(x, y);
   const bg = makeSlice(scene, SLICE_SKINS.card_parchment, CARD_W, CARD_H);
   container.add(bg);
@@ -58,6 +64,43 @@ export function createCard(
     color: 'ink',
     parentRect: { x, y, w: CARD_W, h: CARD_H },
   });
+  const stamp = (): void => {
+    container.setPosition(currentX, currentY);
+    const wasVisible = (
+      globalThis as unknown as {
+        __nyanUi?: { snapshot: () => { copy: Array<{ id: string }> } };
+      }
+    ).__nyanUi
+      ?.snapshot()
+      .copy.some((c) => c.id === id);
+    registerCopy(id, 'card', countWords(`${currentTitle} ${currentBody}`), {
+      x: currentX,
+      y: currentY,
+      w: CARD_W,
+      h: CARD_H,
+    });
+    if (wasVisible === false) setCopyVisible(id, false);
+    const parent: Rect = { x: currentX, y: currentY, w: CARD_W, h: CARD_H };
+    setPixelTextPosition(
+      titleText,
+      `${id}.title`,
+      currentX + 8,
+      currentY + 8,
+      parent,
+      currentTitle,
+      titleCapHeight ?? 14,
+    );
+    setPixelTextPosition(
+      bodyText,
+      `${id}.body`,
+      currentX + 8,
+      currentY + 38,
+      parent,
+      currentBody,
+      7,
+    );
+  };
+
   return {
     container,
     setVisible: (v: boolean) => {
@@ -69,32 +112,14 @@ export function createCard(
       setTextVisible(`${id}.body`, v);
     },
     setPosition: (nx: number, ny: number) => {
-      container.setPosition(nx, ny);
-      const wasVisible = (
-        globalThis as unknown as {
-          __nyanUi?: { snapshot: () => { copy: Array<{ id: string }> } };
-        }
-      ).__nyanUi
-        ?.snapshot()
-        .copy.some((c) => c.id === id);
-      registerCopy(id, 'card', countWords(`${title} ${body}`), {
-        x: nx,
-        y: ny,
-        w: CARD_W,
-        h: CARD_H,
-      });
-      if (wasVisible === false) setCopyVisible(id, false);
-      const parent: Rect = { x: nx, y: ny, w: CARD_W, h: CARD_H };
-      setPixelTextPosition(
-        titleText,
-        `${id}.title`,
-        nx + 8,
-        ny + 8,
-        parent,
-        title,
-        titleCapHeight ?? 14,
-      );
-      setPixelTextPosition(bodyText, `${id}.body`, nx + 8, ny + 38, parent, body, 7);
+      currentX = nx;
+      currentY = ny;
+      stamp();
+    },
+    setCopy: (title: string, body: string) => {
+      currentTitle = title;
+      currentBody = body;
+      stamp();
     },
     destroy: () => {
       unregisterCopy(id);

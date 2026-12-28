@@ -42,10 +42,9 @@ export function crowdSeatWindow(seats: readonly number[], focusSeat: number | nu
 }
 
 /**
- * Four stools are 64 texels apart. A 30 UI px target needs 8 CSS px clear of
- * the next one, so at fit zoom on a phone the boxes collide. Widen the view by
- * one whole zoom step when a crowd sits down; the camera then pans to the
- * group so every waiting cat has its own tappable bubble.
+ * Four stools are 64 texels apart. Each cat needs a 44 CSS px tap target with
+ * 8 CSS px clear of the next one; at fit zoom on a phone the boxes collide.
+ * Widen the view by whole zoom steps until a whole row of four fits.
  */
 export function crowdZoom(
   base: number,
@@ -54,8 +53,55 @@ export function crowdZoom(
   seatGapTexels = 64,
 ): number {
   if (waiting < 4) return base;
-  const needed = Math.ceil(((50 + 8) * effDpr) / seatGapTexels);
+  const targetDev = 44 * effDpr;
+  const needed = Math.ceil((targetDev + 8 * effDpr) / seatGapTexels);
   return Math.max(base, needed);
+}
+
+/**
+ * Follow point for a crowd: keep every framed cat inside the clipped stage,
+ * with priority for the focused cat when a row break makes that impossible.
+ * Works in the camera's texel space, so it composes with `cameraScroll`.
+ */
+export function crowdFocusTarget(
+  stage: Rect,
+  room: RoomBounds,
+  zoom: number,
+  points: readonly FollowTarget[],
+  focus?: FollowTarget | null,
+  effDpr = 1,
+): FollowTarget {
+  const viewW = stage.w / zoom;
+  const viewH = stage.h / zoom;
+  const margin = (22 * effDpr + 2 * effDpr) / zoom;
+  const clamp = (value: number, span: number, view: number): number =>
+    Math.min(Math.max(0, Math.floor(Math.max(0, span - view) * zoom) / zoom), value);
+  const axis = (which: 'x' | 'y'): number => {
+    const values = points.length ? points : focus ? [focus] : [];
+    if (!values.length) return (which === 'x' ? room.w : room.h) / 2;
+    const view = which === 'x' ? viewW : viewH;
+    const interval = (p: FollowTarget): [number, number] => [
+      p[which] - view + margin,
+      p[which] - margin,
+    ];
+    const [lo, hi] = values
+      .map(interval)
+      .reduce<[number, number]>(
+        (a, b) => [Math.max(a[0], b[0]), Math.min(a[1], b[1])],
+        [-Infinity, Infinity],
+      );
+    const chosen =
+      lo <= hi
+        ? (lo + hi) / 2
+        : focus
+          ? (() => {
+              const [flo, fhi] = interval(focus);
+              return (flo + fhi) / 2;
+            })()
+          : values[0]![which];
+    return clamp(chosen, which === 'x' ? room.w : room.h, view);
+  };
+  return { x: axis('x') + viewW / 2, y: axis('y') + viewH / 2 };
 }
 
 /**

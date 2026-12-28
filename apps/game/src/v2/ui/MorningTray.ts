@@ -155,6 +155,9 @@ export function createMorningTray(scene: Phaser.Scene, bridge: LiveBridge): Morn
       if (day !== dayAt) {
         choices = deal(seed, day);
         dayAt = day;
+        cards.forEach((card, i) =>
+          card.setCopy(LABELS[choices[i]!]!.title, LABELS[choices[i]!]!.body),
+        );
       }
       if (changed) place();
     },

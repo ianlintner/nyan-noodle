@@ -365,6 +365,28 @@ test.describe('five shop rooms', () => {
       await page.screenshot({
         path: path.join('test-results', 'phone-portrait--v2-grand-hall-four.png'),
       });
+      // Every waiting cat must actually be reachable, not merely drawn. The
+      // bridge records a command only when a tap reaches a registered target.
+      const commandCount = () =>
+        page.evaluate(
+          () =>
+            (
+              window as unknown as {
+                __nyanV2: { bridgeCommands: () => unknown[] };
+              }
+            ).__nyanV2.bridgeCommands().length,
+        );
+      for (const seat of seats) {
+        const before = await commandCount();
+        expect((await frame(page)).targets.some((t) => t.id === `world.cat.${seat}`)).toBe(true);
+        await tap(page, `world.cat.${seat}`);
+        await expect.poll(commandCount, `${seat}: tap reached its cat`).toBeGreaterThan(before);
+        await expect
+          .poll(async () =>
+            (await frame(page)).texts.some((t) => t.id === `order.bubble.${seat}.label`),
+          )
+          .toBe(true);
+      }
       expect(errors).toEqual([]);
     } finally {
       await context.close();

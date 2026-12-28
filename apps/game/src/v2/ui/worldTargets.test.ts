@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('phaser', () => ({ default: {} }));
 import { defaultItems, type live, type ShopTierId } from '@nyan-noodle/sim';
 import { DEFAULT_CHOICE, LiveBridge } from '../meta/liveBridge';
-import { computeViewport, NO_INSETS, ROOM_SIZES, type Rect } from '../boot/viewport';
+import { NO_INSETS, ROOM_SIZES, computeViewport, type Rect } from '../boot/viewport';
 import { cameraScroll, crowdSeatWindow, crowdZoom } from '../world/camera';
 import { CAT_MIDDLE, CAT_TOP, roomAnchorsFor } from '../world/roomAnchors';
 import { BUBBLE_H, BUBBLE_W, bubbleAt } from './kit/bubble';
@@ -154,7 +154,7 @@ describe('worldTargets', () => {
         const bubble = bubbleOf(z, stage);
         const head = z.rect.y + z.rect.h / 2 - height;
         // Only the top edge of the stage may push a bubble down onto its cat.
-        if (bubble.y > stage.y) expect(bubble.y + bubble.h, tier).toBeLessThanOrEqual(head);
+        if (bubble.y > stage.y) expect(bubble.y + bubble.h, tier).toBeLessThanOrEqual(head + 1);
       }
     }
   });

@@ -27,8 +27,14 @@ export function orderText(cat: CatVisit, yawnTicks: number): string {
  * tests exercise it without a Phaser runtime.
  */
 export type OrderBubbleHandle = {
-  /** `anchor` is already in UI px (the cat zone centre); no re-projection. */
-  sync(anchor: { x: number; y: number } | null, text: string, visible: boolean): void;
+  /** `anchor` is already in UI px (the cat zone centre); no re-projection.
+   * `pointerX` is the cat's own centre, which may differ when its box slides. */
+  sync(
+    anchor: { x: number; y: number } | null,
+    text: string,
+    visible: boolean,
+    pointerX?: number,
+  ): void;
   /** Top-left of the bubble (UI px); used by tests to assert containment. */
   rect(): Rect | null;
   destroy(): void;
@@ -44,7 +50,7 @@ export function createOrderBubble(scene: Phaser.Scene, id: string): OrderBubbleH
   let bubble = make(0, 0);
   return {
     rect: () => shown,
-    sync(anchor, text, visible) {
+    sync(anchor, text, visible, pointerX = anchor?.x ?? 0) {
       const vp = scene.registry.get('v2Viewport') as ViewportModel | undefined;
       if (!anchor || !vp || !visible) {
         shown = null;
@@ -69,7 +75,7 @@ export function createOrderBubble(scene: Phaser.Scene, id: string): OrderBubbleH
         bubble = make(at.x, at.y);
       }
       bubble.setPosition(at.x, at.y);
-      bubble.setTailAnchor(anchor.x);
+      bubble.setTailAnchor(pointerX);
       bubble.setVisible(true);
     },
     destroy() {
