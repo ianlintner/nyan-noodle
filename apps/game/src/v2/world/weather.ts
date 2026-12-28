@@ -9,11 +9,20 @@ const MAX_PARTICLES = 60;
 const MAX_PARTICLES_REDUCED = 12;
 const REDUCED_INTERVAL_FACTOR = 4; // 0.25x spawn rate under reducedMotion
 
-/** NN-A2.5: falling precipitation above DEPTH_GLOW (8600). */
+/**
+ * NN-A2.5 card contract pins precipitation at 8700 (above the 8600 glow band).
+ * The stylebook's older 7.1 table says 8200; the card is the complete spec for
+ * this ticket, so 8700 wins here. Documented delta, not an accidental drift.
+ */
 export const DEPTH_WEATHER = 8700;
 export const RAIN_NIGHT_TINT = 0x5b6fa6;
 
-export type WeatherMode = 'clear' | 'rain' | 'petals' | 'leaves' | 'snow' | 'fireflies';
+/** Single source of truth for the mode union and both setter whitelists. */
+export const WEATHER_MODES = ['clear', 'rain', 'petals', 'leaves', 'snow', 'fireflies'] as const;
+export type WeatherMode = (typeof WEATHER_MODES)[number];
+export function isWeatherMode(value: unknown): value is WeatherMode {
+  return typeof value === 'string' && (WEATHER_MODES as readonly string[]).includes(value);
+}
 
 type Emitter = Phaser.GameObjects.Particles.ParticleEmitter;
 type Opts = {
@@ -104,12 +113,7 @@ export class WeatherFx {
   }
 
   setMode(mode: WeatherMode): void {
-    if (
-      this.disposed ||
-      !['clear', 'rain', 'petals', 'leaves', 'snow', 'fireflies'].includes(mode) ||
-      mode === this.mode
-    )
-      return;
+    if (this.disposed || !isWeatherMode(mode) || mode === this.mode) return;
     this.teardown();
     this.mode = mode;
     this.accumulator = 0;

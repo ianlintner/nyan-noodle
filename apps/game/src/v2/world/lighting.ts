@@ -1,6 +1,6 @@
 import type Phaser from 'phaser';
 import type { ViewportModel } from '../boot/viewport';
-import { blendRainNight, WeatherFx, type WeatherMode } from './weather';
+import { blendRainNight, isWeatherMode, WeatherFx, type WeatherMode } from './weather';
 
 // Numeric constants verified against phaserjs/phaser@v4.2.1 so this module (and its
 // jsdom test) never needs a runtime `phaser` import.
@@ -122,16 +122,16 @@ export class WorldLighting {
   }
 
   setWeather(mode: WeatherMode): void {
-    if (!['clear', 'rain', 'petals', 'leaves', 'snow', 'fireflies'].includes(mode)) return;
+    if (!isWeatherMode(mode)) return;
     const hadRain = this.currentWeather === 'rain';
     this.weather.setMode(mode);
-    // Entering OR leaving rain must repaint the ambient pass (no lingering tint).
+    // Repaint on rain enter/leave (no lingering tint). Gameplay rolls/clock ToD are NN-G7.
     if ((hadRain || mode === 'rain') && this.phase !== 'morning' && this.phase !== 'midday')
       this.redrawAmbient();
   }
 
   setTimeOfDay(phase: TimeOfDayPhase): void {
-    if (phase === this.phase) return;
+    if (phase === this.phase || !Object.prototype.hasOwnProperty.call(TOD_LIGHTING, phase)) return;
     this.phase = phase;
     this.redrawAmbient();
   }

@@ -9,6 +9,7 @@ import {
   WorldLighting,
   type LightSource,
 } from './lighting';
+import { isWeatherMode, WEATHER_MODES } from './weather';
 
 type Obj = Record<string, ReturnType<typeof vi.fn>> & { args: unknown[]; alpha: number };
 
@@ -301,6 +302,17 @@ describe('particles', () => {
     l.destroy();
     l.setWeather('snow');
     expect(emitters).toHaveLength(afterInvalid); // disposed setter allocates nothing
+  });
+
+  it('derives the mode whitelist from one tuple and rejects unknown ToD phases', () => {
+    expect(WEATHER_MODES).toEqual(['clear', 'rain', 'petals', 'leaves', 'snow', 'fireflies']);
+    for (const mode of WEATHER_MODES) expect(isWeatherMode(mode)).toBe(true);
+    expect(isWeatherMode('bogus')).toBe(false);
+    expect(isWeatherMode(null)).toBe(false);
+    const { l } = make();
+    l.setTimeOfDay('night');
+    l.setTimeOfDay('bogus' as never);
+    expect(l.currentPhase).toBe('night');
   });
 });
 

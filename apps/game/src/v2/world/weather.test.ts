@@ -119,8 +119,8 @@ describe('blendRainNight', () => {
 });
 
 describe('WeatherFx lifecycle', () => {
-  it('places precipitation above the glow band per NN-A2.5', () => {
-    expect(DEPTH_WEATHER).toBe(8700);
+  it('pins the NN-A2.5 card depth (8700), overriding the older stylebook 8200 row', () => {
+    expect(DEPTH_WEATHER).toBe(8700); // card contract; stylebook 7.1 says 8200
     expect(DEPTH_WEATHER).toBeGreaterThan(8600); // DEPTH_GLOW
   });
 
