@@ -28,45 +28,30 @@ function rig() {
       return () => void jobs.delete(cb);
     },
   };
-  const cycles: Cycle[] = [];
-  const gains: StemGain[] = [];
-  const amb: AmbienceCycle[] = [];
-  const fadeOut = vi.fn();
-  const stopAll = vi.fn();
-  const music = lane();
-  const ambience = lane();
-  const scheduler = createScheduler({
-    nowSeconds: () => clock.now,
-    timer,
-    sink: {
-      startCycle: (e) => cycles.push(e),
-      stemGain: (e) => gains.push(e),
-      startAmbience: (e) => amb.push(e),
-      fadeOutAmbience: fadeOut,
-      stopAll,
-      musicDuck: music.emit,
-      ambienceDuck: ambience.emit,
-    },
-  });
-  const pump = (time: number) => {
-    clock.now = time;
-    scheduler.pump();
+  const cycles: Cycle[] = [],
+    gains: StemGain[] = [],
+    amb: AmbienceCycle[] = [];
+  const fadeOut = vi.fn(),
+    stopAll = vi.fn(),
+    music = lane(),
+    ambience = lane();
+  const sink = {
+    startCycle: (e: Cycle) => cycles.push(e),
+    stemGain: (e: StemGain) => gains.push(e),
+    startAmbience: (e: AmbienceCycle) => amb.push(e),
+    fadeOutAmbience: fadeOut,
+    stopAll,
+    musicDuck: music.emit,
+    ambienceDuck: ambience.emit,
   };
+  const scheduler = createScheduler({ nowSeconds: () => clock.now, timer, sink });
+  const pump = (time: number) => ((clock.now = time), scheduler.pump());
   return { scheduler, clock, cycles, gains, amb, fadeOut, jobs, music, ambience, stopAll, pump };
 }
 
 describe('four beats to the bar', () => {
-  const states: MusicState[] = [
-    'title',
-    'morning',
-    'service',
-    'lastCall',
-    'closing',
-    'evening',
-    'festival',
-  ];
-  const rates = [74, 78, 88, 88, 74, 76, 96];
-  const bpms = states.map((s, i) => [s, rates[i]!] as const);
+  const rate = { title: 74, morning: 78, service: 88, lastCall: 88, closing: 74, evening: 76 };
+  const bpms = Object.entries({ ...rate, festival: 96 }) as Array<[MusicState, number]>;
   it.each(bpms)('uses %s at %i BPM', (state, bpm) => {
     const { scheduler, cycles, pump, jobs } = rig();
     scheduler.setState('other' as MusicState);
@@ -173,13 +158,13 @@ describe('four beats to the bar', () => {
     });
     for (const x of [Infinity, NaN, -Infinity]) scheduler.setHeat(x);
     expect(scheduler.snapshot().heat).toBe(80);
-    expect(gains.map((g) => [g.id, g.gain])).toEqual([
-      ['lead', 0],
-      ['arpeggio', 0],
-      ['percussion', 0],
-      ['percussion', 1],
-      ['arpeggio', 1],
-      ['lead', 1],
+    expect(gains.map((g) => `${g.id}:${g.gain}`)).toEqual([
+      'lead:0',
+      'arpeggio:0',
+      'percussion:0',
+      'percussion:1',
+      'arpeggio:1',
+      'lead:1',
     ]);
     expect(gains.every((g) => g.atSeconds === 0 && g.smoothingSeconds === 0.35)).toBe(true);
     scheduler.setHeat(-1);
@@ -349,26 +334,38 @@ it('schedules twin-source ambience overlaps, crossfades A->B and clears timers o
   scheduler.setAmbience({ id: '', loopSeconds: 2.5 });
   scheduler.setAmbience({ id: 'a', loopSeconds: 0 });
   expect(amb).toHaveLength(0);
-  scheduler.setAmbience({ id: 'a', loopSeconds: 2.5, overlapSeconds: 0.5 });
-  const row = (c: AmbienceCycle) => [
-    c.id,
-    c.slot,
-    c.atSeconds,
-    c.durationSeconds,
-    c.fadeInSeconds,
-    c.fadeOutAtSeconds,
-    c.fadeOutSeconds,
-  ];
-  expect(row(amb[0]!)).toEqual(['a', 0, 0, 2.5, 0, 2, 0.5]);
+  const sp = (id: string, loopSeconds = 3) => ({ id, loopSeconds, overlapSeconds: 0.5 });
+  const row = (c: AmbienceCycle) => [c.id, c.slot, c.atSeconds, c.durationSeconds, c.fadeInSeconds];
+  scheduler.setAmbience(sp('a', 2.5));
+  expect(row(amb[0]!)).toEqual(['a', 0, 0, 2.5, 0]);
+  expect(amb[0]).toMatchObject({ fadeOutAtSeconds: 2, fadeOutSeconds: 0.5 });
   pump(1.7);
-  expect(row(amb[1]!)).toEqual(['a', 1, 2, 2.5, 0.5, 4, 0.5]);
+  expect(row(amb[1]!)).toEqual(['a', 1, 2, 2.5, 0.5]);
+  expect(amb[1]).toMatchObject({ fadeOutAtSeconds: 4, fadeOutSeconds: 0.5 });
   clock.now = 2.6;
-  scheduler.setAmbience({ id: 'b', loopSeconds: 3, overlapSeconds: 0.5 });
+  scheduler.setAmbience(sp('b'));
   expect(fadeOut).toHaveBeenCalledWith(2.6, 0.5);
   expect(amb[2]).toMatchObject({ id: 'b', slot: 0, atSeconds: 2.6, fadeInSeconds: 0.5 });
   scheduler.setAmbience(null);
   expect(fadeOut).toHaveBeenCalledWith(2.6, 0.5);
   expect(jobs.size).toBe(0);
+  clock.now = 2.8;
+  scheduler.setAmbience(sp('c'));
+  expect(fadeOut).toHaveBeenLastCalledWith(2.8, 0.5);
+  expect(amb[3]).toMatchObject({ id: 'c', slot: 1, atSeconds: 2.8, fadeInSeconds: 0.5 });
+  scheduler.setAmbience(null);
+  clock.now = 3.5;
+  scheduler.setAmbience(sp('d'));
+  expect(amb[4]).toMatchObject({ id: 'd', slot: 0, atSeconds: 3.5, fadeInSeconds: 0 });
+  scheduler.setAmbience(null);
+  clock.now = 2.0; // backwards while musicActive=false must not match old fade window
+  scheduler.setAmbience(sp('f'));
+  expect(amb[5]).toMatchObject({ id: 'f', slot: 0, atSeconds: 2, fadeInSeconds: 0 });
+  scheduler.setAmbience(null);
+  scheduler.setState('title');
+  pump(0);
+  scheduler.setAmbience(sp('e'));
+  expect(amb[6]).toMatchObject({ id: 'e', slot: 0, atSeconds: 0, fadeInSeconds: 0 });
 });
 
 it('does not backdate a future meow on pause and cancels a queued future duck cleanly', () => {

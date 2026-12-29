@@ -98,6 +98,7 @@ export function createScheduler({ nowSeconds, sink, timer, onBoundary, onPump }:
   let tier = 0;
   let desiredAmb: NormAmb | null = null;
   let amb: AmbState | null = null;
+  let fading: { from: number; until: number; slot: 0 | 1 } | null = null;
   // One transient owner and one pause owner per bus. Schedule the complete future
   // envelope up front: no JS timeout has to fire to let go of a duck.
   function lane(depth: number, pauseDepth: number, send: (e: Duck) => void) {
@@ -207,7 +208,7 @@ export function createScheduler({ nowSeconds, sink, timer, onBoundary, onPump }:
     onBoundary?.(cycle);
   };
   const reset = () => {
-    queued = state = nextAt = lastPump = amb = null;
+    queued = state = nextAt = lastPump = amb = fading = null;
     sink.stopAll();
   };
   function startAmb(spec: NormAmb, at: number, fadeIn: number, slot: 0 | 1, index = 1) {
@@ -247,7 +248,7 @@ export function createScheduler({ nowSeconds, sink, timer, onBoundary, onPump }:
       if (back) both.forEach((b) => b.reset(now, paused));
     } else if (amb && now >= amb.nextAt + amb.spec.overlapSeconds) {
       sink.fadeOutAmbience?.(now, 0);
-      amb = null;
+      amb = fading = null;
       if (running !== run) return;
     }
     lastPump = now;
@@ -325,7 +326,13 @@ export function createScheduler({ nowSeconds, sink, timer, onBoundary, onPump }:
       const now = nowSeconds();
       if (!valid(now)) return;
       if (!next) {
-        if (amb) sink.fadeOutAmbience?.(now, amb.spec.overlapSeconds);
+        if (amb) {
+          const fade = amb.spec.overlapSeconds;
+          sink.fadeOutAmbience?.(now, fade);
+          const end = amb.nextAt + fade;
+          fading =
+            end > now ? { from: now, until: Math.min(now + fade, end), slot: amb.slot } : null;
+        }
         amb = null;
         if (!musicActive && running) {
           running.cancel?.();
@@ -333,9 +340,11 @@ export function createScheduler({ nowSeconds, sink, timer, onBoundary, onPump }:
         }
         return;
       }
-      if (amb) {
+      const prev = amb ?? (fading && now >= fading.from && now < fading.until ? fading : null);
+      fading = null;
+      if (prev) {
         sink.fadeOutAmbience?.(now, next.overlapSeconds);
-        startAmb(next, now, next.overlapSeconds, flip(amb.slot));
+        startAmb(next, now, next.overlapSeconds, flip(prev.slot));
         ensureRunning();
       } else if (!ensureRunning()) pumpAmb(now);
     },

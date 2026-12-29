@@ -23,19 +23,43 @@ type CancelParam = GainLike['gain'] & { cancelScheduledValues?(t: number): void 
 type TargetParam = GainLike['gain'] & { setTargetAtTime?(g: number, t: number, k: number): void };
 type SlicePlayer = BufferSourceLike & { start(t: number, offset: number, duration: number): void };
 type Timing = readonly [at: number, off: number, dur: number, fadeIn: number];
-const FADE_STEPS = 8;
-const SLICE_EPS = 1e-6;
-const HALF_PI = Math.PI / 2;
+const FADE_STEPS = 8,
+  SLICE_EPS = 1e-6,
+  HALF_PI = Math.PI / 2;
 
-function equalPower(gain: GainLike, at: number, dur: number, fadeIn: boolean, peak = 1) {
-  const p = gain.gain;
-  if (dur <= 0) return p.setValueAtTime(fadeIn ? peak : 0, at);
-  p.setValueAtTime(fadeIn ? 0 : peak, at);
-  const curve = fadeIn ? Math.sin : Math.cos;
+type Pt = readonly [t: number, v: number];
+const sample = (pts: Pt[], t: number) => {
+  let prev = pts[0];
+  if (!prev || t <= prev[0]) return prev?.[1] ?? 1;
+  for (const cur of pts) {
+    if (cur[0] > t) return prev[1] + (cur[1] - prev[1]) * ((t - prev[0]) / (cur[0] - prev[0]));
+    prev = cur;
+  }
+  return prev[1];
+};
+function fadeTo(g: GainLike, pts: Pt[], at: number, dur: number, to: number, from?: number) {
+  const s = from ?? sample(pts, at);
+  while (pts.length && pts.at(-1)![0] >= at) pts.pop();
+  const prev = pts.at(-1),
+    p = g.gain;
+  if (from === undefined) (p as CancelParam).cancelScheduledValues?.(at);
+  if (dur <= 0) {
+    p.setValueAtTime(to, at);
+    return void pts.push([at, to]);
+  }
+  if (from === undefined && prev && prev[0] < at && prev[1] !== s) p.linearRampToValueAtTime(s, at);
+  else p.setValueAtTime(s, at);
+  pts.push([at, s]);
+  if (s === to) return;
+  const up = to > s,
+    base = up ? s : to,
+    span = Math.abs(to - s),
+    fn = up ? Math.sin : Math.cos;
   for (let i = 1; i <= FADE_STEPS; i++) {
-    const u = i / FADE_STEPS;
-    const v = i === FADE_STEPS ? (fadeIn ? peak : 0) : peak * curve(u * HALF_PI);
+    const u = i / FADE_STEPS,
+      v = i === FADE_STEPS ? to : base + span * fn(u * HALF_PI);
     p.linearRampToValueAtTime(v, at + u * dur);
+    pts.push([at + u * dur, v]);
   }
 }
 function resolveSlice(slice: AudioSlice | null, need: number, barIndex?: number) {
@@ -53,37 +77,39 @@ function resolveSlice(slice: AudioSlice | null, need: number, barIndex?: number)
   const overhang = Math.min(MUSIC_OVERLAP, Math.max(0, remaining - need));
   return { offset, duration: Math.min(remaining, need + overhang), overhang };
 }
-const stopSafe = (src: BufferSourceLike, when?: number) => {
+const stopSafe = (s: BufferSourceLike, t?: number) => {
   try {
-    if (when === undefined) src.stop();
-    else src.stop(when);
+    if (t === undefined) s.stop();
+    else s.stop(t);
   } catch {
     /* Already ended or never started. */
   }
 };
-const releaseNodes = (src: BufferSourceLike, fade: GainLike, stop: boolean) => {
-  setOnEnded(src, null);
-  if (stop) stopSafe(src);
-  disconnectNodes([src, fade]);
+const releaseNodes = (s: BufferSourceLike, f: GainLike, stop: boolean) => {
+  setOnEnded(s, null);
+  if (stop) stopSafe(s);
+  disconnectNodes([s, f]);
 };
 type Play = { c: AudioContextLike; out: GainLike; buf: AudioBufferLike; t: Timing };
 function startSlice({ c, out, buf, t: [at, off, dur, fadeIn] }: Play, onEnd: () => void) {
   const fade = c.createGain();
   const source = c.createBufferSource();
+  const curve: Pt[] = [];
   try {
     fade.connect(out);
     source.buffer = buf;
     source.connect(fade);
-    equalPower(fade, at, fadeIn, true);
+    fadeTo(fade, curve, at, fadeIn, 1, 0);
     setOnEnded(source, onEnd);
     (source as SlicePlayer).start(at, off, dur);
-    return { source, fade };
+    return { source, fade, curve };
   } catch (err) {
     releaseNodes(source, fade, false);
     throw err;
   }
 }
-type Layer = { id: StemId; cycle: Cycle; source: BufferSourceLike; fade: GainLike; endAt: number };
+type Slice = { source: BufferSourceLike; fade: GainLike; curve: Pt[]; endAt: number };
+type Layer = Slice & { id: StemId; cycle: Cycle };
 type Track = { node: GainLike; first: number; target?: number };
 function createLayers(ctx: AudioContextLike, output: GainLike, lookup: StemLookup) {
   const layers = new Set<Layer>();
@@ -136,7 +162,7 @@ function createLayers(ctx: AudioContextLike, output: GainLike, lookup: StemLooku
       for (const l of layers) {
         if (l.cycle !== cycle) continue;
         const fade = Math.min(duration, Math.max(0, l.endAt - atSeconds));
-        if (fade > 0) equalPower(l.fade, atSeconds, fade, false);
+        if (fade > 0) fadeTo(l.fade, l.curve, atSeconds, fade, 0);
         if (atSeconds + fade < l.endAt) stopSafe(l.source, (l.endAt = atSeconds + fade));
       }
     },
@@ -158,13 +184,7 @@ function createLayers(ctx: AudioContextLike, output: GainLike, lookup: StemLooku
     },
   };
 }
-type AmbEntry = { source: BufferSourceLike; fade: GainLike; c: AmbienceCycle; endAt: number };
-const ambLevel = ({ c }: AmbEntry, t: number) => {
-  const { atSeconds: a, fadeInSeconds: fi, fadeOutAtSeconds: foAt, fadeOutSeconds: fo } = c;
-  const up = fi > 0 && t < a + fi ? Math.sin(((t - a) / fi) * HALF_PI) : 1;
-  const dn = fo > 0 && t > foAt ? Math.cos(Math.min(1, (t - foAt) / fo) * HALF_PI) : 1;
-  return Math.min(up, dn);
-};
+type AmbEntry = Slice & { c: AmbienceCycle };
 function createAmbience(ctx: AudioContextLike, out: GainLike, lookup: AmbienceLookup) {
   const entries = new Set<AmbEntry>();
   let gen = 0;
@@ -181,7 +201,8 @@ function createAmbience(ctx: AudioContextLike, out: GainLike, lookup: AmbienceLo
         const t: Timing = [c.atSeconds, s!.startSeconds, c.durationSeconds, c.fadeInSeconds];
         const end = () => entry && release(entry, false);
         const n = startSlice({ c: ctx, out, buf: s!.buffer, t }, end);
-        if (c.fadeOutSeconds > 0) equalPower(n.fade, c.fadeOutAtSeconds, c.fadeOutSeconds, false);
+        if (c.fadeOutSeconds > 0)
+          fadeTo(n.fade, n.curve, c.fadeOutAtSeconds, c.fadeOutSeconds, 0, 1);
         entries.add((entry = { ...n, c, endAt: c.atSeconds + c.durationSeconds }));
       } catch {
         if (entry) release(entry);
@@ -192,9 +213,8 @@ function createAmbience(ctx: AudioContextLike, out: GainLike, lookup: AmbienceLo
         if (e.c.atSeconds >= at || fadeSeconds <= 0) release(e);
         else if (e.endAt > at) {
           const fade = Math.min(fadeSeconds, e.endAt - at);
-          (e.fade.gain as CancelParam).cancelScheduledValues?.(at);
-          equalPower(e.fade, at, fade, false, ambLevel(e, at));
-          stopSafe(e.source, (e.endAt = at + fade));
+          fadeTo(e.fade, e.curve, at, fade, 0);
+          if (at + fade < e.endAt) stopSafe(e.source, (e.endAt = at + fade));
         }
       }
     },
@@ -252,17 +272,15 @@ export function createMusicRuntime(opts: Options) {
   const amb =
     ambienceLookup && buses.ambience ? createAmbience(ctx, buses.ambience, ambienceLookup) : null;
   const gate = lookup ? ctx.createGain() : null;
+  const gateCurve: Pt[] = [];
   gate?.connect(buses.music);
   const lastPump = () => clock?.snapshot().lastPump ?? null;
   const synth = new MusicSynth(
     synthView(ctx, lastPump, () => synthOverride),
     gate ?? buses.music,
   );
-  const fadeGate = (at: number, dur: number, fadeIn: boolean) => {
-    if (!gate) return;
-    (gate.gain as CancelParam).cancelScheduledValues?.(at);
-    equalPower(gate, at, dur, fadeIn);
-  };
+  const fadeGate = (at: number, dur: number, fadeIn: boolean) =>
+    gate && fadeTo(gate, gateCurve, at, dur, fadeIn ? 1 : 0);
   const fallback = (mode: MusicMode | null) => {
     if (playing === mode) return;
     playing = mode;
