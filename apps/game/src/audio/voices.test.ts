@@ -348,3 +348,51 @@ it('matches a fixed-seed model through bursts, expiry, ends, stealing and teardo
   expect(stopped).toEqual(live.map((e) => e.id));
   expect(pool.snapshot().activeVoices).toBe(0);
 });
+
+describe('fast-forward throttle and stall gate', () => {
+  function throttleRig(fastForward = () => false, stalled = () => false) {
+    const clock = { ms: 0 };
+    const pool = createVoiceController(() => clock.ms, undefined, fastForward, stalled);
+    function request(cue: SfxName) {
+      const stop = vi.fn();
+      const token = pool.admit({
+        cue,
+        priority: cue === 'meow' ? 2 : 1,
+        category: cue === 'meow' ? 'voice' : 'sfx',
+        durationMs: 60000,
+        stop,
+      });
+      return { token, stop };
+    }
+    return { pool, clock, request };
+  }
+
+  it('widens meow to 2000 ms only while fast-forward is set', () => {
+    let ff = false;
+    const { clock, request } = throttleRig(() => ff);
+    expect(request('meow').token).not.toBeNull();
+    ff = true;
+    clock.ms = 1500;
+    expect(request('meow').token).toBeNull();
+    clock.ms = 2000;
+    expect(request('meow').token).not.toBeNull();
+    ff = false;
+    clock.ms = 3200;
+    expect(request('meow').token).toBeNull(); // equal-priority voice cap
+  });
+
+  it('rejects every cue while stalled, then resumes admission', () => {
+    let isStalled = false;
+    const { clock, request } = throttleRig(
+      () => false,
+      () => isStalled,
+    );
+    expect(request('coins').token).not.toBeNull();
+    isStalled = true;
+    clock.ms = 60000;
+    expect(request('coins').token).toBeNull();
+    expect(request('click').token).toBeNull();
+    isStalled = false;
+    expect(request('coins').token).not.toBeNull();
+  });
+});

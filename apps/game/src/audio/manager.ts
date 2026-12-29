@@ -54,12 +54,20 @@ export class AudioManager {
   private music: MusicSynth | null = null;
   private mode: MusicMode = 'prep';
   private musicWanted = false;
+  private playbackSpeed = 1;
+  private playbackStalled = false;
+  private observedRunning = false;
 
   constructor(
     private readonly createContext: ContextFactory = browserAudioContext,
     nowMs: () => number = () => performance.now(),
   ) {
-    this.cues = createCueHandles(nowMs, () => this.ctx?.currentTime ?? 0);
+    this.cues = createCueHandles(
+      nowMs,
+      () => this.ctx?.currentTime ?? 0,
+      () => this.playbackSpeed >= 4,
+      () => this.playbackStalled,
+    );
   }
 
   get state(): AudioSettings {
@@ -109,8 +117,19 @@ export class AudioManager {
       return;
     }
     this.resumed = true;
+    this.observeContextState();
     // Intent may have changed while suspended. A second success sees the installed graph.
     this.syncGraph(ctx);
+  }
+
+  private observeContextState(): void {
+    const state = readContextState(this.ctx);
+    if (state === 'running') {
+      this.observedRunning = true;
+      this.playbackStalled = false;
+    } else if (this.observedRunning && (state === 'suspended' || state === 'interrupted')) {
+      this.playbackStalled = true;
+    }
   }
 
   disposeLiveRuntime(): void {
@@ -197,8 +216,14 @@ export class AudioManager {
     this.syncMusic();
   }
 
+  /** Sim speed only tightens the meow throttle (>= 4 -> 2000 ms); never the audio clock. */
+  setPlaybackSpeed(speed: number): void {
+    this.playbackSpeed = Number.isFinite(speed) ? speed : 1;
+  }
+
   /** True only when playback started. Live duck owners must ignore rejected cues. */
   play(name: SfxName): boolean {
+    this.observeContextState();
     const { ctx, graph } = this;
     if (!ctx || !graph || this.settings.muted) return false;
     return this.cues.play(name, (category) =>

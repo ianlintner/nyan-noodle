@@ -10,7 +10,12 @@ function stop(handle: PreparedCue): void {
 }
 
 /** Own each cue once. Classic remains unlimited; live uses the same handle for synth or sample. */
-export function createCueHandles(nowMs: () => number, audioSeconds: () => number) {
+export function createCueHandles(
+  nowMs: () => number,
+  audioSeconds: () => number,
+  fastForward?: () => boolean,
+  stalled?: () => boolean,
+) {
   const classic = new Set<PreparedCue>();
   let live: ReturnType<typeof createVoiceController> | null = null;
   let generation = 0;
@@ -32,7 +37,9 @@ export function createCueHandles(nowMs: () => number, audioSeconds: () => number
   function setLive(enabled: boolean): void {
     if (enabled === !!live) return;
     stopAll();
-    live = enabled ? createVoiceController(nowMs, () => 1000 * audioSeconds()) : null;
+    live = enabled
+      ? createVoiceController(nowMs, () => 1000 * audioSeconds(), fastForward, stalled)
+      : null;
   }
 
   function play(cue: SfxName, build: (category: Category) => PreparedCue): boolean {

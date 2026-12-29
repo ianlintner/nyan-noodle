@@ -42,8 +42,9 @@ export function cuePolicy(cue: SfxName): Policy {
   return { cue, priority: priorities[cue], category: cue === 'meow' ? 'voice' : 'sfx' };
 }
 
-function cooldown(cue: SfxName): number {
-  return cue === 'meow' ? 1200 : cue === 'coins' ? 120 : 35;
+function cooldown(cue: SfxName, fastForward: boolean): number {
+  // Stylebook 04-audio speed guard: at speed >= 4 meow widens to 2000 ms.
+  return cue === 'meow' ? (fastForward ? 2000 : 1200) : cue === 'coins' ? 120 : 35;
 }
 
 interface Active extends Policy, Playback {
@@ -63,7 +64,12 @@ function stop(source: Playback): void {
  * requests, or a separate playback clock so suspension cannot expire queued notes.
  * No device access, timers or global clock. Map insertion order breaks ties.
  */
-export function createVoiceController(nowMs: () => number, playbackMs?: () => number) {
+export function createVoiceController(
+  nowMs: () => number,
+  playbackMs?: () => number,
+  fastForward?: () => boolean,
+  stalled?: () => boolean,
+) {
   const active = new Map<VoiceToken, Active>();
   const lastStart = new Map<SfxName, number>();
   let lastMs = 0;
@@ -125,8 +131,12 @@ export function createVoiceController(nowMs: () => number, playbackMs?: () => nu
     busy = true;
     try {
       if (!update('start' in request ? undefined : request) || session !== generation) return null;
+      // While playback is stalled, wall time keeps advancing but every note
+      // would start at one frozen timestamp. Reject instead of stacking cues.
+      if (stalled?.()) return null;
       const previous = lastStart.get(cue);
-      if (previous !== undefined && lastMs - previous < cooldown(cue)) return null;
+      if (previous !== undefined && lastMs - previous < cooldown(cue, fastForward?.() ?? false))
+        return null;
 
       const entries = [...active.values()];
       const voiceFull =
@@ -204,7 +214,15 @@ export function createVoiceController(nowMs: () => number, playbackMs?: () => nu
   }
 
   function snapshot() {
-    if (!busy) update();
+    // Expiry stops run callbacks; hold busy so a nested admit cannot race the sweep.
+    if (!busy) {
+      busy = true;
+      try {
+        update();
+      } finally {
+        busy = false;
+      }
+    }
     const voiceCounts = { voice: 0, sfx: 0 };
     for (const entry of active.values()) voiceCounts[entry.category]++;
     return { activeVoices: active.size, voiceCounts };

@@ -351,4 +351,34 @@ describe('voice limits only after opt-in', () => {
     expect(manager.snapshot().activeCues).toBe(0);
     expect(oscillators.every((o) => !o.connections.length)).toBe(true);
   });
+
+  it('rejects new cues after playback stalls instead of stacking them at one timestamp', async () => {
+    const { manager, clock, ctx, oscillators } = voiceRig();
+    manager.enableLiveRuntime();
+    await manager.unlock();
+    Object.assign(ctx, { state: 'running' });
+    expect(manager.play('coins')).toBe(true);
+    Object.assign(ctx, { state: 'suspended' });
+    clock.ms = 60000;
+    expect(manager.play('coins')).toBe(false);
+    expect(manager.play('click')).toBe(false);
+    expect(oscillators).toHaveLength(2);
+    Object.assign(ctx, { state: 'running' });
+    expect(manager.play('coins')).toBe(true);
+  });
+
+  it('widens the meow cooldown to 2000 ms at speed >= 4 only', async () => {
+    const { manager, clock } = voiceRig();
+    manager.enableLiveRuntime();
+    await manager.unlock();
+    manager.setPlaybackSpeed(4);
+    expect(manager.play('meow')).toBe(true);
+    clock.ms = 1500;
+    expect(manager.play('meow')).toBe(false);
+    clock.ms = 2000;
+    expect(manager.play('meow')).toBe(true);
+    manager.setPlaybackSpeed(1);
+    clock.ms = 3200;
+    expect(manager.play('meow')).toBe(false); // equal-priority voice cap
+  });
 });

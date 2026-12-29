@@ -261,4 +261,42 @@ describe('whole-cue ownership', () => {
     expect(old.stop).toHaveBeenCalledOnce();
     expect(next.stop).not.toHaveBeenCalled();
   });
+
+  it('threads fast-forward and stall gates into the live controller', () => {
+    const clock = { ms: 0, audio: 5 };
+    let ff = false;
+    let isStalled = false;
+    const cues = createCueHandles(
+      () => clock.ms,
+      () => clock.audio,
+      () => ff,
+      () => isStalled,
+    );
+    cues.setLive(true);
+    function localBuild(endTime = clock.audio + 10) {
+      let end!: () => void;
+      const ended = new Promise<void>((resolve) => {
+        end = resolve;
+      });
+      const stop = vi.fn(() => end());
+      const handle: PreparedCue = { stop, ended, endTime, activate: vi.fn() };
+      const start = vi.fn(() => handle);
+      return { start, stop, end };
+    }
+    const first = localBuild();
+    expect(cues.play('meow', first.start)).toBe(true);
+    ff = true;
+    clock.ms = 1500;
+    const blocked = localBuild();
+    expect(cues.play('meow', blocked.start)).toBe(false);
+    expect(blocked.start).not.toHaveBeenCalled();
+    clock.ms = 2000;
+    const second = localBuild();
+    expect(cues.play('meow', second.start)).toBe(true);
+    isStalled = true;
+    clock.ms = 10000;
+    const stalledBuild = localBuild();
+    expect(cues.play('click', stalledBuild.start)).toBe(false);
+    expect(stalledBuild.start).not.toHaveBeenCalled();
+  });
 });
