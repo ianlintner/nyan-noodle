@@ -1,0 +1,191 @@
+import type { SfxName } from './synth';
+
+export type Priority = 0 | 1 | 2 | 3;
+export type Category = 'sfx' | 'voice';
+export type VoiceToken = symbol;
+
+interface Policy {
+  cue: SfxName;
+  priority: Priority;
+  category: Category;
+}
+
+export interface VoiceRequest extends Policy {
+  durationMs: number;
+  stop(): void;
+}
+
+interface Playback {
+  endMs: number;
+  stop(): void;
+}
+
+/** A real source knows its absolute deadline only after scheduling succeeds. */
+interface ScheduledRequest extends Policy {
+  start(token: VoiceToken): Playback | null;
+}
+
+const priorities: Record<SfxName, Priority> = {
+  click: 0,
+  boil: 0,
+  sizzle: 0,
+  topping: 0,
+  servePerfect: 0,
+  serveOk: 0,
+  serveFail: 0,
+  ticket: 1,
+  coins: 1,
+  meow: 2,
+};
+
+export function cuePolicy(cue: SfxName): Policy {
+  return { cue, priority: priorities[cue], category: cue === 'meow' ? 'voice' : 'sfx' };
+}
+
+function cooldown(cue: SfxName): number {
+  return cue === 'meow' ? 1200 : cue === 'coins' ? 120 : 35;
+}
+
+interface Active extends Policy, Playback {
+  token: VoiceToken;
+}
+
+function stop(source: Playback): void {
+  try {
+    source.stop();
+  } catch {
+    // A source that has already ended must not prevent the remaining stops.
+  }
+}
+
+/**
+ * Cooldowns run in monotonic milliseconds. Deadlines use the same clock for plain
+ * requests, or a separate playback clock so suspension cannot expire queued notes.
+ * No device access, timers or global clock. Map insertion order breaks ties.
+ */
+export function createVoiceController(nowMs: () => number, playbackMs?: () => number) {
+  const active = new Map<VoiceToken, Active>();
+  const lastStart = new Map<SfxName, number>();
+  let lastMs = 0;
+  let lastPlayback = 0;
+  let busy = false;
+  let generation = 0;
+
+  function ended(token: VoiceToken): void {
+    active.delete(token);
+  }
+
+  function retire(entry: Active): void {
+    if (active.delete(entry.token)) stop(entry);
+  }
+
+  // Never move the clock back, or turn a bad sample into a burst of expirations.
+  function update(plain?: VoiceRequest): boolean {
+    const ms = nowMs();
+    const playback = playbackMs ? playbackMs() : ms;
+    if (
+      !Number.isFinite(ms) ||
+      ms < lastMs ||
+      !Number.isFinite(playback) ||
+      playback < lastPlayback
+    ) {
+      return false;
+    }
+    if (plain) {
+      // Validate the entire interval before expiry can remove a healthy voice.
+      if (typeof plain.stop !== 'function' || !Number.isFinite(plain.durationMs)) return false;
+      const end = playback + plain.durationMs;
+      if (!Number.isFinite(end) || end <= playback) return false;
+    }
+    lastMs = ms;
+    lastPlayback = playback;
+    for (const entry of active.values()) if (entry.endMs <= playback) retire(entry);
+    return true;
+  }
+
+  function admit(request: VoiceRequest | ScheduledRequest): VoiceToken | null {
+    const { cue, priority, category } = request;
+    if (
+      busy ||
+      typeof cue !== 'string' ||
+      !Object.hasOwn(priorities, cue) ||
+      cuePolicy(cue).category !== category ||
+      !Number.isInteger(priority) ||
+      priority < 0 ||
+      priority > 3
+    )
+      return null;
+    const session = generation;
+    busy = true;
+    try {
+      if (!update('start' in request ? undefined : request) || session !== generation) return null;
+      const previous = lastStart.get(cue);
+      if (previous !== undefined && lastMs - previous < cooldown(cue)) return null;
+
+      const entries = [...active.values()];
+      const voiceFull =
+        category === 'voice' && entries.filter((v) => v.category === 'voice').length >= 2;
+      const cueFull =
+        (cue === 'coins' || cue === 'topping') && entries.filter((v) => v.cue === cue).length >= 3;
+      let victim: Active | undefined;
+      if (active.size >= 12 || voiceFull || cueFull) {
+        if (priority > 1) return null;
+        victim = entries.find(
+          (v) =>
+            v.priority > priority &&
+            (!voiceFull || v.category === category) &&
+            (!cueFull || v.cue === cue),
+        );
+        if (!victim) return null;
+      }
+
+      // Build only after preflight, before charging a cooldown or evicting the victim.
+      const token = Symbol(cue);
+      const source =
+        'start' in request
+          ? request.start(token)
+          : { endMs: lastPlayback + request.durationMs, stop: () => request.stop() };
+      if (!source) return null;
+      if (!Number.isFinite(source.endMs) || source.endMs <= lastPlayback) {
+        stop(source);
+        return null;
+      }
+      if (victim) retire(victim);
+      // A start or stop callback can tear down this runtime before returning.
+      if (generation !== session) {
+        stop(source);
+        return null;
+      }
+      active.set(token, {
+        token,
+        cue,
+        priority,
+        category,
+        endMs: source.endMs,
+        stop: () => source.stop(),
+      });
+      lastStart.set(cue, lastMs);
+      return token;
+    } finally {
+      busy = false;
+    }
+  }
+
+  function stopAll(): void {
+    generation++;
+    const wasBusy = busy;
+    busy = true;
+    for (const entry of active.values()) retire(entry);
+    lastStart.clear();
+    busy = wasBusy;
+  }
+
+  function snapshot() {
+    if (!busy) update();
+    const voiceCounts = { voice: 0, sfx: 0 };
+    for (const entry of active.values()) voiceCounts[entry.category]++;
+    return { activeVoices: active.size, voiceCounts };
+  }
+
+  return { admit, ended, stopAll, snapshot };
+}
