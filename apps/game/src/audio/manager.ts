@@ -1,9 +1,9 @@
 import { channelGain } from './volume';
 import { DEFAULT_AUDIO_SETTINGS, type AudioSettings } from './settings';
 import { MusicSynth, playSfx } from './synth';
-import type { AudioContextLike, GainLike, MusicMode, SfxName } from './synth';
+import type { AudioContextLike, CueHandle, MusicMode, SfxName } from './synth';
 import { createAudioBuses, type AudioBuses } from './buses';
-import { hasCompressorSupport, readContextState } from './runtimeTypes';
+import { disconnectNodes, readContextState } from './runtimeTypes';
 
 type ContextFactory = () => AudioContextLike;
 
@@ -22,23 +22,37 @@ export function browserAudioContext(): AudioContextLike {
   return new Ctor();
 }
 
-/**
- * Owns the AudioContext, two gain buses, the music loop and one-shot SFX. Nothing is created
- * until `unlock()` is called from a real user gesture, which satisfies browser autoplay rules.
- * Volume/mute math is pure (`channelGain`) and works before the context exists.
- */
+type ClassicBuses = Pick<AudioBuses, 'music' | 'sfx' | 'configure' | 'dispose'>;
+
+function classicBuses(ctx: AudioContextLike, settings: AudioSettings): ClassicBuses {
+  const master = ctx.createGain();
+  const music = ctx.createGain();
+  const sfx = ctx.createGain();
+  music.connect(master);
+  sfx.connect(master);
+  master.connect(ctx.destination);
+  function configure(levels: AudioSettings): void {
+    const t = ctx.currentTime;
+    master.gain.setValueAtTime(levels.muted ? 0 : 1, t);
+    music.gain.setValueAtTime(channelGain(levels, 'music'), t);
+    sfx.gain.setValueAtTime(channelGain(levels, 'sfx'), t);
+  }
+  configure(settings);
+  return { music, sfx, configure, dispose: () => disconnectNodes([music, sfx, master]) };
+}
+
+/** One gesture-created context. Only the current graph owns sources and a synth timer. */
 export class AudioManager {
   private settings: AudioSettings = DEFAULT_AUDIO_SETTINGS;
   private ctx: AudioContextLike | null = null;
-  private masterGain: GainLike | null = null;
-  private musicGain: GainLike | null = null;
-  private sfxGain: GainLike | null = null;
+  private resumed = false;
+  private liveRuntime = false;
+  private liveUnavailable = false;
+  private graph: ClassicBuses | AudioBuses | null = null;
+  private readonly cues = new Set<CueHandle>();
   private music: MusicSynth | null = null;
   private mode: MusicMode = 'prep';
   private musicWanted = false;
-  /** Opt-in intent for the five-bus live graph; classic callers never set it. */
-  private liveRuntime = false;
-  private buses: AudioBuses | null = null;
 
   constructor(private readonly createContext: ContextFactory = browserAudioContext) {}
 
@@ -46,148 +60,109 @@ export class AudioManager {
     return this.settings;
   }
 
+  /** Legacy diagnostic: context allocated, not necessarily resumed. */
   get unlocked(): boolean {
     return this.ctx !== null;
   }
 
-  /** True once the opt-in live activity has built the five-bus graph on this context. */
+  private get buses(): AudioBuses | null {
+    return this.graph && 'duck' in this.graph ? this.graph : null;
+  }
+
   get isLiveGraphRunning(): boolean {
     return this.buses !== null;
   }
 
-  /**
-   * Opt into the five-bus live runtime. This only records intent: no context is created and
-   * nothing is built until `unlock()` succeeds. If the context is already unlocked the graph is
-   * built once, replacing the classic buses; repeated calls are a no-op. Contexts without a
-   * compressor keep the classic synth path so old mocks stay valid.
-   */
+  /** Record intent even before a gesture. Return true only for an immediate switch. */
   enableLiveRuntime(): boolean {
     if (this.liveRuntime) return false;
     this.liveRuntime = true;
-    if (this.ctx) return this.attachLiveGraph();
-    return false;
-  }
-
-  /** Call once from the first click/key; safe to call repeatedly. */
-  async unlock(): Promise<void> {
-    if (!this.ctx) {
-      try {
-        this.ctx = this.createContext();
-      } catch {
-        return; // Audio is optional: the game stays playable with sound unavailable.
-      }
-      this.buildGraph();
-    }
-    try {
-      await this.ctx.resume();
-    } catch {
-      // A suspended context is not fatal; the next gesture can retry.
-    }
-    this.syncMusic();
-  }
-
-  /** Start or stop the synth to match `musicWanted` after graph builds and reconnects. */
-  private syncMusic(): void {
-    if (!this.music) return;
-    if (this.musicWanted) this.music.start();
-    else this.music.stop();
+    if (this.ctx && this.resumed) this.syncGraph(this.ctx);
+    return this.isLiveGraphRunning;
   }
 
   /**
-   * Create the classic bus graph, or the live five-bus graph when opted in and supported.
-   * Returns false when the live graph was intended but the context cannot host it (missing
-   * compressor): the classic synth path is used instead, without another context.
+   * Each gesture tries resume independently: an autoplay-blocked attempt may never settle.
+   * Classic callers play synchronously. Opted-in callers await the graph and can catch a
+   * failed gesture and retry; failure never consumes the live request.
    */
-  private buildGraph(): boolean {
-    const ctx = this.ctx;
-    if (!ctx) return false;
-    if (this.liveRuntime && hasCompressorSupport(ctx)) {
-      return this.attachLiveGraph();
-    }
-    const unsupported = this.liveRuntime;
-    this.masterGain = ctx.createGain();
-    this.musicGain = ctx.createGain();
-    this.sfxGain = ctx.createGain();
-    this.musicGain.connect(this.masterGain);
-    this.sfxGain.connect(this.masterGain);
-    this.masterGain.connect(ctx.destination);
-    this.applyGains();
-    this.music = new MusicSynth(ctx, this.musicGain);
-    this.music.setMode(this.mode);
-    return !unsupported;
-  }
-
-  /** Build the five-bus graph on an unlocked context, at most once per context. */
-  private attachLiveGraph(): boolean {
-    const ctx = this.ctx;
-    if (!ctx || this.buses !== null) return false;
-    let buses: AudioBuses;
+  async unlock(): Promise<void> {
+    const optedIn = this.liveRuntime;
     try {
-      buses = createAudioBuses(ctx);
-    } catch {
-      return false;
+      this.ctx ??= this.createContext();
+    } catch (error) {
+      if (optedIn) throw error;
+      return; // Classic callers tolerate devices with no Web Audio.
     }
-    // Stop the classic synth before re-parenting so both graphs never play at once.
-    this.music?.stop();
-    this.music = null;
-    this.disconnectClassic();
-    this.buses = buses;
-    this.applyLiveLevels();
-    this.music = new MusicSynth(ctx, buses.music);
-    this.music.setMode(this.mode);
-    this.syncMusic();
-    return true;
+    const ctx = this.ctx;
+    if (!optedIn) this.syncGraph(ctx);
+    try {
+      await ctx.resume();
+    } catch (error) {
+      if (optedIn) throw error;
+      return;
+    }
+    this.resumed = true;
+    // Intent may have changed while suspended. A second success sees the installed graph.
+    this.syncGraph(ctx);
   }
 
-  private disconnectClassic(): void {
-    for (const node of [this.musicGain, this.sfxGain, this.masterGain]) {
-      if (!node) continue;
+  disposeLiveRuntime(): void {
+    this.liveRuntime = false;
+    if (this.ctx && this.isLiveGraphRunning) this.syncGraph(this.ctx);
+  }
+
+  private syncGraph(ctx: AudioContextLike): void {
+    let next: ClassicBuses | AudioBuses | undefined;
+    if (this.liveRuntime && this.resumed && !this.liveUnavailable) {
+      if (this.isLiveGraphRunning) return;
       try {
-        node.disconnect();
+        next = createAudioBuses(ctx, this.settings);
       } catch {
-        // Already detached.
+        // The builder has rolled back. Keep any playing classic graph, without retrying.
+        this.liveUnavailable = true;
       }
     }
-    this.musicGain = null;
-    this.sfxGain = null;
-    this.masterGain = null;
-  }
+    if (!next) {
+      if (this.graph && !this.isLiveGraphRunning) return;
+      next = classicBuses(ctx, this.settings);
+    }
 
-  private applyLiveLevels(): void {
-    if (!this.buses) return;
-    this.buses.configure({
-      master: this.settings.master,
-      music: this.settings.music,
-      sfx: this.settings.sfx,
-      muted: this.settings.muted,
-    });
-  }
-
-  /** Tear down the live graph and return to the classic buses on the same context. */
-  disposeLiveRuntime(): void {
-    if (!this.buses) return;
+    // Prepare the new route first, but stop every old source before starting a new one.
     this.music?.stop();
-    this.music = null;
-    this.buses.dispose();
-    this.buses = null;
-    this.liveRuntime = false;
-    if (this.ctx) this.buildGraph();
+    for (const cue of this.cues) cue.stop();
+    this.cues.clear();
+    this.graph?.dispose();
+    this.graph = next;
+    this.music = new MusicSynth(ctx, next.music);
+    this.syncMusic();
+  }
+
+  private syncMusic(): void {
+    if (!this.music) return;
+    if (!this.musicWanted) {
+      this.music.stop();
+      return;
+    }
+    // setMode starts the synth on a change. start is idempotent for the unchanged case.
+    this.music.setMode(this.mode);
+    this.music.start();
   }
 
   /** Replace all settings (e.g. after a settings-store read). */
   configure(settings: AudioSettings): void {
     this.settings = settings;
-    this.applyGains();
+    this.graph?.configure(this.settings);
   }
 
   setVolume(channel: 'master' | 'music' | 'sfx', value: number): void {
     this.settings = { ...this.settings, [channel]: Math.min(1, Math.max(0, value)) };
-    this.applyGains();
+    this.graph?.configure(this.settings);
   }
 
   setMuted(muted: boolean): void {
     this.settings = { ...this.settings, muted };
-    this.applyGains();
+    this.graph?.configure(this.settings);
   }
 
   toggleMute(): boolean {
@@ -200,38 +175,36 @@ export class AudioManager {
     return channelGain(this.settings, channel);
   }
 
-  private applyGains(): void {
-    if (this.buses) {
-      this.applyLiveLevels();
-      return;
-    }
-    if (!this.ctx || !this.masterGain || !this.musicGain || !this.sfxGain) return;
-    const t = this.ctx.currentTime;
-    this.masterGain.gain.setValueAtTime(this.settings.muted ? 0 : 1, t);
-    this.musicGain.gain.setValueAtTime(channelGain(this.settings, 'music'), t);
-    this.sfxGain.gain.setValueAtTime(channelGain(this.settings, 'sfx'), t);
-  }
-
   setMusicMode(mode: MusicMode): void {
     this.mode = mode;
-    this.music?.setMode(mode);
+    this.syncMusic();
   }
 
   startMusic(): void {
     this.musicWanted = true;
-    if (this.ctx) this.syncMusic();
+    this.syncMusic();
   }
 
   stopMusic(): void {
     this.musicWanted = false;
-    this.music?.stop();
+    this.syncMusic();
   }
 
   play(name: SfxName): void {
-    const bus = this.buses ? this.buses.sfx : this.sfxGain;
-    if (!this.ctx || !bus || this.settings.muted) return;
+    if (!this.ctx || !this.graph || this.settings.muted) return;
     try {
-      playSfx(this.ctx, bus, name);
+      // Legacy sources may never deliver ended. Bound their lifetime by audio time,
+      // without adding a timer or expiring a note while the context is suspended.
+      const now = this.ctx.currentTime;
+      for (const old of this.cues) {
+        if (old.endTime <= now) {
+          old.stop();
+          this.cues.delete(old);
+        }
+      }
+      const cue = playSfx(this.ctx, this.graph.sfx, name);
+      this.cues.add(cue);
+      void cue.ended.then(() => this.cues.delete(cue));
     } catch {
       // A failed effect must never break gameplay.
     }
@@ -245,6 +218,7 @@ export class AudioManager {
     settings: AudioSettings;
     liveRuntime: boolean;
     liveGraph: boolean;
+    activeCues: number;
     contextState: ReturnType<typeof readContextState>;
     buses: ReturnType<AudioBuses['snapshot']> | null;
   } {
@@ -254,9 +228,10 @@ export class AudioManager {
       musicWanted: this.musicWanted,
       settings: this.settings,
       liveRuntime: this.liveRuntime,
-      liveGraph: this.buses !== null,
+      liveGraph: this.isLiveGraphRunning,
+      activeCues: this.cues.size,
       contextState: readContextState(this.ctx),
-      buses: this.buses ? this.buses.snapshot() : null,
+      buses: this.buses?.snapshot() ?? null,
     };
   }
 }
