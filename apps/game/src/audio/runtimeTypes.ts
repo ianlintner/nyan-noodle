@@ -68,10 +68,8 @@ export function supportsCompressor(
   );
 }
 
-/** True when the context can host the five-bus graph (compressor node available). */
-export function hasCompressorSupport(ctx: AudioContextLike): boolean {
-  return supportsCompressor(ctx);
-}
+/** Compatibility name for the same type guard. */
+export { supportsCompressor as hasCompressorSupport };
 
 /** Safe read of the native context state; unknown/absent collapses to `unavailable`. */
 export function readContextState(

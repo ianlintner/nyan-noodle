@@ -1,7 +1,8 @@
 import { channelGain } from './volume';
 import { DEFAULT_AUDIO_SETTINGS, type AudioSettings } from './settings';
-import { MusicSynth, playSfx } from './synth';
-import type { AudioContextLike, CueHandle, MusicMode, SfxName } from './synth';
+import { MusicSynth, prepareSfx } from './synth';
+import type { AudioContextLike, MusicMode, SfxName } from './synth';
+import { createCueHandles } from './cueHandles';
 import { createAudioBuses, type AudioBuses } from './buses';
 import { disconnectNodes, readContextState } from './runtimeTypes';
 
@@ -49,12 +50,17 @@ export class AudioManager {
   private liveRuntime = false;
   private liveUnavailable = false;
   private graph: ClassicBuses | AudioBuses | null = null;
-  private readonly cues = new Set<CueHandle>();
+  private readonly cues: ReturnType<typeof createCueHandles>;
   private music: MusicSynth | null = null;
   private mode: MusicMode = 'prep';
   private musicWanted = false;
 
-  constructor(private readonly createContext: ContextFactory = browserAudioContext) {}
+  constructor(
+    private readonly createContext: ContextFactory = browserAudioContext,
+    nowMs: () => number = () => performance.now(),
+  ) {
+    this.cues = createCueHandles(nowMs, () => this.ctx?.currentTime ?? 0);
+  }
 
   get state(): AudioSettings {
     return this.settings;
@@ -109,10 +115,13 @@ export class AudioManager {
 
   disposeLiveRuntime(): void {
     this.liveRuntime = false;
+    this.cues.setLive(false);
     if (this.ctx && this.isLiveGraphRunning) this.syncGraph(this.ctx);
   }
 
   private syncGraph(ctx: AudioContextLike): void {
+    // Voice policy follows successful opt-in, even if we must keep the classic route.
+    this.cues.setLive(this.liveRuntime && this.resumed);
     let next: ClassicBuses | AudioBuses | undefined;
     if (this.liveRuntime && this.resumed && !this.liveUnavailable) {
       if (this.isLiveGraphRunning) return;
@@ -130,8 +139,6 @@ export class AudioManager {
 
     // Prepare the new route first, but stop every old source before starting a new one.
     this.music?.stop();
-    for (const cue of this.cues) cue.stop();
-    this.cues.clear();
     this.graph?.dispose();
     this.graph = next;
     this.music = new MusicSynth(ctx, next.music);
@@ -190,24 +197,13 @@ export class AudioManager {
     this.syncMusic();
   }
 
-  play(name: SfxName): void {
-    if (!this.ctx || !this.graph || this.settings.muted) return;
-    try {
-      // Legacy sources may never deliver ended. Bound their lifetime by audio time,
-      // without adding a timer or expiring a note while the context is suspended.
-      const now = this.ctx.currentTime;
-      for (const old of this.cues) {
-        if (old.endTime <= now) {
-          old.stop();
-          this.cues.delete(old);
-        }
-      }
-      const cue = playSfx(this.ctx, this.graph.sfx, name);
-      this.cues.add(cue);
-      void cue.ended.then(() => this.cues.delete(cue));
-    } catch {
-      // A failed effect must never break gameplay.
-    }
+  /** True only when playback started. Live duck owners must ignore rejected cues. */
+  play(name: SfxName): boolean {
+    const { ctx, graph } = this;
+    if (!ctx || !graph || this.settings.muted) return false;
+    return this.cues.play(name, (category, atSeconds) =>
+      prepareSfx(ctx, this.buses?.[category] ?? graph.sfx, name, atSeconds),
+    );
   }
 
   /** Debug/e2e surface; does not create a context or emit sound. */
@@ -219,6 +215,8 @@ export class AudioManager {
     liveRuntime: boolean;
     liveGraph: boolean;
     activeCues: number;
+    activeVoices: number;
+    voiceCounts: { voice: number; sfx: number };
     contextState: ReturnType<typeof readContextState>;
     buses: ReturnType<AudioBuses['snapshot']> | null;
   } {
@@ -229,7 +227,7 @@ export class AudioManager {
       settings: this.settings,
       liveRuntime: this.liveRuntime,
       liveGraph: this.isLiveGraphRunning,
-      activeCues: this.cues.size,
+      ...this.cues.snapshot(),
       contextState: readContextState(this.ctx),
       buses: this.buses?.snapshot() ?? null,
     };
