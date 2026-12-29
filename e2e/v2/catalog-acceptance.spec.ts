@@ -247,9 +247,7 @@ test.describe('v2 catalogue play (NN-G4.4)', () => {
         await openShop(game);
         await tap(game, 'catalog.tab.3');
         await tap(game, 'catalog.card.0.cta');
-        await expect
-          .poll(() => drawn(page, 'catalog.status'))
-          .toBe('Welcome to Grand Ramen Hall!');
+        await expect.poll(() => drawn(page, 'catalog.status')).toBe('Welcome to Grand Ramen Hall!');
         await expectCleanSheet(page, 'grand hall welcome');
         await shot(page, 'android-large--grand-hall');
       },
