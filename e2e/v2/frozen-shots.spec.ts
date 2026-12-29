@@ -8,7 +8,7 @@
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { expect, test, type Page, type TestInfo } from '../browserTest';
 import { REFERENCE_VIEWPORTS } from './viewports';
 import { colourCount, decodePixels } from './pngPixels';
 

@@ -3,7 +3,7 @@
  * display, UI zooms in whole steps with height, and real clicks still land.
  * The two reference phone layouts stay on the old geometry.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../browserTest';
 
 const BASE = process.env.E2E_BASE_PATH ?? '/';
 

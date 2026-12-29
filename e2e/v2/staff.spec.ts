@@ -6,7 +6,7 @@ import {
   type BrowserContext,
   type Page,
   type TestInfo,
-} from '@playwright/test';
+} from '../browserTest';
 import path from 'node:path';
 import { createSimState } from '@nyan-noodle/sim';
 import { REFERENCE_VIEWPORTS } from './viewports';

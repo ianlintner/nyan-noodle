@@ -66,7 +66,7 @@ Keep every source file at or under **~400 lines** (`scripts/architecture.test.mj
 
 - **Unit (Vitest):** every sim module has tests next to it. Balance is a test too: `balance.test.ts` runs the autopilot over 8 seeds and pins the tier-up days for all five tiers over 30 days, a >=1.3x takings step per tier, and no sell-outs at Ramen Bar / Grand Hall.
 - **Headless:** `npm run sim:headless` (`SIM_SEED`, `SIM_DAYS`) prints the per-day CSV curve.
-- **E2E (Playwright):** scenes expose a `window.__nyan*` debug API that calls the same handlers as real input. Specs use it to script play and to capture screenshots into `docs/`. The `chromium` project runs desktop specs; `iphone-touch` and `pixel-touch` run `mobile.spec.ts` with real touch events. `e2e:subpath` replays the hosting smoke under `/nyan-noodle/`.
+- **E2E (Playwright):** scenes expose a `window.__nyan*` debug API that calls the same handlers as real input. Specs use it to script play and to capture screenshots into `docs/`. The `chromium` project runs desktop specs; `iphone-touch` and `pixel-touch` run `mobile.spec.ts` with real touch events. `e2e:subpath` replays the hosting smoke under `/nyan-noodle/`. Specs take `test` from `e2e/browserTest.ts`, not from Playwright: all tests share one browser, so a test that leaves a page open fails.
 - **Playtests:** integration passes record their exploratory sessions, findings and the 30-day balance table in `docs/playtest/`.
 - **Dev URLs:** `?scene=boot|title|prep|shop|service|report|upgrades|regulars` starts straight in a scene; `shop` takes `seed`, `tier` (any of the five tier ids), `speed`, `mode=build`, `coins`, `rep`; `service` (sandbox, no session) takes `seed`, `count`.
 

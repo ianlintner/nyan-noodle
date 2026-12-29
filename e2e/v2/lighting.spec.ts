@@ -1,5 +1,5 @@
 /** NN-A1.5: WorldLighting live proof (RT vs quad branch, ToD switch, no console errors). */
-import { expect, test, type Browser, type TestInfo } from '@playwright/test';
+import { expect, test, type Browser, type TestInfo } from '../browserTest';
 
 const BASE = process.env.E2E_BASE_PATH ?? '/';
 
