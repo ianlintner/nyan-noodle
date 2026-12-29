@@ -361,3 +361,50 @@ for (const input of ['touch', 'mouse'] as const) {
     }
   });
 }
+
+test('rotate with an edit pending when only CSS box observation is available', async ({
+  browser,
+}, info) => {
+  test.setTimeout(90_000);
+  const context = await browser.newContext({
+    baseURL: info.project.use.baseURL,
+    viewport: { width: 360, height: 640 },
+    deviceScaleFactor: 3,
+    hasTouch: true,
+  });
+  try {
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    // WebKit 18.5 throws synchronously on the optional device-pixel box.
+    await page.addInitScript(() => {
+      const observe = ResizeObserver.prototype.observe;
+      ResizeObserver.prototype.observe = function (target, options) {
+        if (options?.box === 'device-pixel-content-box') throw new TypeError('unsupported box');
+        observe.call(this, target, options);
+      };
+    });
+    await page.goto(`${BASE}?v2=1&seed=42`);
+    await page.waitForFunction(() => (window as unknown as Hooks).__nyanV2?.sceneStarts === 1);
+    await tap(page, 'title.play', true);
+    await waitPhase(page, 'morning');
+    await tap(page, 'morning.card.0', true);
+    await waitPhase(page, 'service');
+    await tap(page, 'hud.gear', true);
+    await tap(page, 'settings.save', true);
+    const area = page.getByRole('textbox', { name: 'Save data' });
+    await area.fill('unfinished');
+    const paused = await state(page);
+    await page.setViewportSize({ width: 640, height: 360 });
+    await expect(page.locator('canvas')).toHaveCSS('width', '640px');
+    await expect(area).toHaveValue('unfinished');
+    await page.keyboard.press('Escape');
+    await expect(area).toHaveCount(0);
+    expect(await state(page)).toEqual(paused);
+    await tap(page, 'settings.close', true);
+    await expect.poll(async () => (await state(page)).tick).toBeGreaterThan(paused.tick);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
