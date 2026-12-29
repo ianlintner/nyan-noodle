@@ -3,29 +3,74 @@ import { DEFAULT_AUDIO_SETTINGS, type AudioSettings } from './settings';
 import { prepareSfx } from './synth';
 import { createMusicRuntime, type LiveIntent } from './musicRuntime';
 import { isMusicState, type MusicState, type TimerAdapter } from './scheduler';
-import type { AudioContextLike, MusicMode, SfxName } from './synth';
+import type { AudioContextLike, GainLike, MusicMode, SfxName } from './synth';
 import { createCueHandles } from './cueHandles';
-import { createAudioBuses, type AudioBuses } from './buses';
+import { AMBIENCE_SCALE, createAudioBuses, type AudioBuses } from './buses';
 import { disconnectNodes, readContextState } from './runtimeTypes';
 
 type ContextFactory = () => AudioContextLike;
+type GlobalAudio = {
+  AudioContext?: new () => AudioContextLike;
+  webkitAudioContext?: new () => AudioContextLike;
+};
 
 /** Default browser factory; injected in tests so no real output device is touched. */
 export function browserAudioContext(): AudioContextLike {
-  const Ctor =
-    (
-      globalThis as unknown as {
-        AudioContext?: new () => AudioContextLike;
-        webkitAudioContext?: new () => AudioContextLike;
-      }
-    ).AudioContext ??
-    (globalThis as unknown as { webkitAudioContext?: new () => AudioContextLike })
-      .webkitAudioContext;
+  const g = globalThis as unknown as GlobalAudio;
+  const Ctor = g.AudioContext ?? g.webkitAudioContext;
   if (!Ctor) throw new Error('WebAudio is not available in this browser');
   return new Ctor();
 }
 
-type ClassicBuses = Pick<AudioBuses, 'music' | 'sfx' | 'configure' | 'dispose'>;
+type DuckParam = GainLike['gain'] & { cancelScheduledValues?(time: number): void };
+type Ramp = { from: number; to: number; start: number; end: number };
+const rampAt = (r: Ramp | undefined, t: number) =>
+  !r
+    ? 1
+    : t >= r.end
+      ? r.to
+      : t <= r.start
+        ? r.from
+        : r.from + ((t - r.start) / (r.end - r.start)) * (r.to - r.from);
+
+function scaledEnvelope(param: DuckParam) {
+  const ramps: Ramp[] = [];
+  function apply(now: number, start: number, end: number, to: number, scale: number) {
+    while (ramps.length > 1 && ramps[1]!.start < now) ramps.shift();
+    while (ramps.length && ramps.at(-1)!.start > start) ramps.pop();
+    const from = rampAt(ramps.at(-1), start);
+    if (ramps.at(-1)?.start === start) ramps.pop();
+    param.cancelScheduledValues?.(start);
+    const prior = ramps.at(-1);
+    if (prior && prior.end >= start) {
+      prior.to = rampAt(prior, start);
+      prior.end = start;
+      param.linearRampToValueAtTime(prior.to * scale, start);
+    }
+    if (end > start) {
+      param.setValueAtTime(from * scale, start);
+      param.linearRampToValueAtTime(to * scale, end);
+    } else param.setValueAtTime(to * scale, start);
+    ramps.push({ from, to, start, end });
+  }
+  function rescale(now: number, scale: number) {
+    if (!ramps.length) return param.setValueAtTime(scale, now);
+    while (ramps.length > 1 && ramps[1]!.start <= now) ramps.shift();
+    param.cancelScheduledValues?.(now);
+    param.setValueAtTime(rampAt(ramps[0], now) * scale, now);
+    for (const r of ramps) {
+      if (r.end <= now) continue;
+      if (r.start > now) param.setValueAtTime(r.from * scale, r.start);
+      param.linearRampToValueAtTime(r.to * scale, r.end);
+    }
+  }
+  return { apply, rescale };
+}
+
+type ClassicBuses = Pick<AudioBuses, 'music' | 'sfx' | 'configure' | 'duck' | 'dispose'> & {
+  readonly ambience: GainLike;
+  ensureAmbience(): void;
+};
 
 function classicBuses(ctx: AudioContextLike, settings: AudioSettings): ClassicBuses {
   const master = ctx.createGain();
@@ -34,14 +79,64 @@ function classicBuses(ctx: AudioContextLike, settings: AudioSettings): ClassicBu
   music.connect(master);
   sfx.connect(master);
   master.connect(ctx.destination);
+  let ambNode: GainLike | null = null;
+  let ambEnv: ReturnType<typeof scaledEnvelope> | null = null;
+  const musicEnv = scaledEnvelope(music.gain);
+  let current = settings;
+  let disposed = false;
+  const now = () =>
+    Number.isFinite(ctx.currentTime) && ctx.currentTime >= 0 ? ctx.currentTime : 0;
+  function ensureAmbience(): GainLike {
+    if (!ambNode) {
+      ambNode = ctx.createGain();
+      ambNode.connect(master);
+      ambEnv = scaledEnvelope(ambNode.gain);
+      ambNode.gain.setValueAtTime(channelGain(current, 'music') * AMBIENCE_SCALE, now());
+    }
+    return ambNode;
+  }
   function configure(levels: AudioSettings): void {
-    const t = ctx.currentTime;
+    if (disposed) return;
+    current = levels;
+    const t = now();
+    const mScale = channelGain(levels, 'music');
     master.gain.setValueAtTime(levels.muted ? 0 : 1, t);
-    music.gain.setValueAtTime(channelGain(levels, 'music'), t);
+    musicEnv.rescale(t, mScale);
+    ambEnv?.rescale(t, mScale * AMBIENCE_SCALE);
     sfx.gain.setValueAtTime(channelGain(levels, 'sfx'), t);
   }
+  const duck: AudioBuses['duck'] = (gain, atSeconds, rampSeconds = 0, target) => {
+    if (disposed) return;
+    const t = now();
+    const start =
+      atSeconds !== undefined && Number.isFinite(atSeconds) && atSeconds > t ? atSeconds : t;
+    const end =
+      rampSeconds > 0 && Number.isFinite(start + rampSeconds) ? start + rampSeconds : start;
+    const to =
+      typeof gain === 'number' && Number.isFinite(gain) ? Math.min(1, Math.max(0, gain)) : 1;
+    const mScale = channelGain(current, 'music');
+    if (target !== 'ambience') musicEnv.apply(t, start, end, to, mScale);
+    if (target !== 'music') {
+      ensureAmbience();
+      ambEnv!.apply(t, start, end, to, mScale * AMBIENCE_SCALE);
+    }
+  };
   configure(settings);
-  return { music, sfx, configure, dispose: () => disconnectNodes([music, sfx, master]) };
+  return {
+    music,
+    sfx,
+    get ambience() {
+      return ensureAmbience();
+    },
+    ensureAmbience,
+    configure,
+    duck,
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      disconnectNodes(ambNode ? [music, sfx, ambNode, master] : [music, sfx, master]);
+    },
+  };
 }
 
 /** One gesture-created context. Only the current graph owns sources and a synth timer. */
@@ -79,7 +174,7 @@ export class AudioManager {
   }
 
   private get buses(): AudioBuses | null {
-    return this.graph && 'duck' in this.graph ? this.graph : null;
+    return this.graph && 'snapshot' in this.graph ? this.graph : null;
   }
 
   get isLiveGraphRunning(): boolean {
@@ -94,11 +189,6 @@ export class AudioManager {
     return this.isLiveGraphRunning;
   }
 
-  /**
-   * Each gesture tries resume independently: an autoplay-blocked attempt may never settle.
-   * Classic callers play synchronously. Opted-in callers await the graph and can catch a
-   * failed gesture and retry; failure never consumes the live request.
-   */
   async unlock(): Promise<void> {
     const optedIn = this.liveRuntime;
     try {
@@ -116,7 +206,6 @@ export class AudioManager {
       return;
     }
     this.resumed = true;
-    // Intent may have changed while suspended. A second success sees the installed graph.
     this.syncGraph(ctx);
   }
 
@@ -128,7 +217,6 @@ export class AudioManager {
   }
 
   private syncGraph(ctx: AudioContextLike): void {
-    // Voice policy follows successful opt-in, even if we must keep the classic route.
     this.cues.setLive(this.liveRuntime && this.resumed);
     let next: ClassicBuses | AudioBuses | undefined;
     if (this.liveRuntime && this.resumed && !this.liveUnavailable) {
@@ -136,19 +224,19 @@ export class AudioManager {
       try {
         next = createAudioBuses(ctx, this.settings);
       } catch {
-        // The builder has rolled back. Keep any playing classic graph, without retrying.
         this.liveUnavailable = true;
       }
     }
     if (!next) {
       if (this.graph && !this.isLiveGraphRunning) {
+        if (this.liveRuntime && this.resumed) (this.graph as ClassicBuses).ensureAmbience();
         this.syncMusic();
         return;
       }
-      next = classicBuses(ctx, this.settings);
+      const classic = classicBuses(ctx, this.settings);
+      if (this.liveRuntime && this.resumed) classic.ensureAmbience();
+      next = classic;
     }
-
-    // Prepare the new route first, but stop every old source before starting a new one.
     this.music?.dispose();
     this.graph?.dispose();
     this.graph = next;
@@ -160,25 +248,24 @@ export class AudioManager {
     this.music?.sync(this.musicWanted, this.mode, this.resumed ? this.intent : null);
   }
 
-  /** The first explicit state gives the clock ownership. Keep classic mode writes for
-   * teardown so they cannot switch the live fallback in the middle of a bar. */
   setMusicState(state: MusicState): void {
     if (!this.intent || !isMusicState(state)) return;
     this.intent.state = state;
     this.syncMusic();
   }
+
   setHeat(heat: number): void {
     if (!this.intent || !Number.isFinite(heat)) return;
     this.intent.heat = Math.max(0, Math.min(100, heat));
     this.syncMusic();
   }
+
   setPaused(paused: boolean): void {
     if (!this.intent) return;
     this.intent.paused = paused;
     this.syncMusic();
   }
 
-  /** Replace all settings (e.g. after a settings-store read). */
   configure(settings: AudioSettings): void {
     this.settings = settings;
     this.graph?.configure(this.settings);
@@ -199,7 +286,6 @@ export class AudioManager {
     return this.settings.muted;
   }
 
-  /** Master gain is 0 while muted even though individual bus faders retain their positions. */
   effectiveGain(channel: 'music' | 'sfx'): number {
     return channelGain(this.settings, channel);
   }
@@ -219,38 +305,33 @@ export class AudioManager {
     this.syncMusic();
   }
 
-  /** True only when playback started. Live duck owners must ignore rejected cues. */
+  /** True only when playback started; live duck owners ignore refusals and cancel stolen cues. */
   play(name: SfxName): boolean {
     const { ctx, graph } = this;
     if (!ctx || !graph || this.settings.muted) return false;
     let onset = ctx.currentTime;
+    let cancelDuck: (() => void) | null = null;
+    let cancelled = false;
     const admitted = this.cues.play(name, (category, atSeconds) => {
       onset = atSeconds;
-      return prepareSfx(ctx, this.buses?.[category] ?? graph.sfx, name, atSeconds);
+      const prepared = prepareSfx(ctx, this.buses?.[category] ?? graph.sfx, name, atSeconds);
+      return {
+        ...prepared,
+        stop: () => {
+          cancelled = true;
+          prepared.stop();
+          const cancel = cancelDuck;
+          cancelDuck = null;
+          cancel?.();
+        },
+      };
     });
-    if (admitted) this.music?.cue(name, onset);
+    if (admitted && !cancelled) cancelDuck = this.music?.cue(name, onset) ?? null;
     return admitted;
   }
 
   /** Debug/e2e surface; does not create a context or emit sound. */
-  snapshot(): {
-    unlocked: boolean;
-    mode: MusicMode;
-    musicWanted: boolean;
-    desiredState: MusicState;
-    heatTier: number;
-    paused: boolean;
-    timerCount: number;
-    playingMode: MusicMode | null;
-    settings: AudioSettings;
-    liveRuntime: boolean;
-    liveGraph: boolean;
-    activeCues: number;
-    activeVoices: number;
-    voiceCounts: { voice: number; sfx: number };
-    contextState: ReturnType<typeof readContextState>;
-    buses: ReturnType<AudioBuses['snapshot']> | null;
-  } {
+  snapshot() {
     return {
       unlocked: this.unlocked,
       mode: this.mode,
