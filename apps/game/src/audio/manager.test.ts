@@ -280,6 +280,7 @@ describe('voice limits only after opt-in', () => {
         manager.play('coins');
       }
       expect(oscillators).toHaveLength(32);
+      expect(oscillators[30]!.started[0]! - oscillators[28]!.started[0]!).toBeCloseTo(0.12);
       expect(manager.snapshot()).toMatchObject({
         activeCues: 2,
         activeVoices: 2,
@@ -348,6 +349,9 @@ describe('voice limits only after opt-in', () => {
     Object.assign(ctx, { currentTime: 10.19 });
     expect(manager.snapshot().activeCues).toBe(2);
     Object.assign(ctx, { currentTime: 10.21 });
+    expect(manager.snapshot().activeCues).toBe(1);
+    expect(oscillators[2]!.started[0]).toBeCloseTo(10.12);
+    Object.assign(ctx, { currentTime: 10.33 });
     expect(manager.snapshot().activeCues).toBe(0);
     expect(oscillators.every((o) => !o.connections.length)).toBe(true);
   });

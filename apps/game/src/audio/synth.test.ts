@@ -141,6 +141,39 @@ describe('playSfx cue ownership', () => {
     for (const part of [...notes, ...gains]) expect(part.disconnect).toHaveBeenCalledOnce();
   });
 
+  it('spaces first notes on a frozen audio clock even when wall time has moved on', () => {
+    const names: SfxName[] = [
+      'meow',
+      'coins',
+      'ticket',
+      'topping',
+      'click',
+      'boil',
+      'sizzle',
+      'serveOk',
+      'servePerfect',
+      'serveFail',
+    ];
+    for (const cue of names) {
+      const { ctx, bus, notes } = cueContext();
+      let ms = 0;
+      const cues = createCueHandles(
+        () => ms,
+        () => ctx.currentTime,
+      );
+      cues.setLive(true);
+      const play = () => cues.play(cue, (_category, at) => prepareSfx(ctx, bus, cue, at));
+      expect(play()).toBe(true);
+      const n = notes.length;
+      ms = cue === 'meow' ? 1200 : cue === 'coins' ? 120 : 35;
+      expect(play()).toBe(true);
+      expect(notes[n]!.start.mock.calls[0]![0], cue).toBeCloseTo(10 + ms / 1000, 8);
+      cues.stopAll();
+      expect(play()).toBe(true);
+      expect(notes[2 * n]!.start.mock.calls[0]![0]).toBe(10);
+    }
+  });
+
   it('steals the two-note ticket, not one note or the older P0 click', async () => {
     const { ctx, bus, notes, gains } = cueContext();
     let ms = 0;
@@ -149,7 +182,7 @@ describe('playSfx cue ownership', () => {
       () => ctx.currentTime,
     );
     cues.setLive(true);
-    const play = (name: SfxName) => cues.play(name, () => prepareSfx(ctx, bus, name));
+    const play = (name: SfxName) => cues.play(name, (_, at) => prepareSfx(ctx, bus, name, at));
     play('click');
     play('ticket');
     const ticket = notes.slice(1);

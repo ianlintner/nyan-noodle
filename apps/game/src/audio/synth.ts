@@ -290,9 +290,13 @@ export function playSfx(ctx: AudioContextLike, bus: GainLike, name: SfxName): Cu
   return cue;
 }
 
-export function prepareSfx(ctx: AudioContextLike, bus: GainLike, name: SfxName): PreparedCue {
+export function prepareSfx(
+  ctx: AudioContextLike,
+  bus: GainLike,
+  name: SfxName,
+  now = ctx.currentTime,
+): PreparedCue {
   const starts: Array<() => void> = [];
-  const now = ctx.currentTime;
   let endTime = now;
   const notes = new Map<OscillatorLike, GainLike | null>();
   let finish!: () => void;

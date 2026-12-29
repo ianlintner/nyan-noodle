@@ -203,6 +203,19 @@ describe('cue admission', () => {
     expect(pool.snapshot().activeVoices).toBe(2);
   });
 
+  it('blocks nested admission during snapshot expiry', () => {
+    const { request, pool, clock } = rig();
+    const current = request('coins', 1, 120);
+    let nested: symbol | null = null;
+    current.stop.mockImplementation(() => {
+      nested = request('click').token;
+    });
+    clock.ms = 120;
+    expect(pool.snapshot().activeVoices).toBe(0);
+    expect(nested).toBeNull();
+    expect(request('click').token).not.toBeNull();
+  });
+
   it('cannot acquire a new place from inside a stop during teardown', () => {
     const { request, pool } = rig();
     const current = request('coins');

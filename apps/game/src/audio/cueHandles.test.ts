@@ -108,7 +108,7 @@ describe('whole-cue ownership', () => {
         category: cue === 'meow' ? 'voice' : 'sfx',
       });
       expect(cues.play(cue, start)).toBe(true);
-      expect(start).toHaveBeenCalledWith(cue === 'meow' ? 'voice' : 'sfx');
+      expect(start).toHaveBeenCalledWith(cue === 'meow' ? 'voice' : 'sfx', 5);
     }
   });
 

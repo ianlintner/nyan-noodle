@@ -201,8 +201,8 @@ export class AudioManager {
   play(name: SfxName): boolean {
     const { ctx, graph } = this;
     if (!ctx || !graph || this.settings.muted) return false;
-    return this.cues.play(name, (category) =>
-      prepareSfx(ctx, this.buses?.[category] ?? graph.sfx, name),
+    return this.cues.play(name, (category, atSeconds) =>
+      prepareSfx(ctx, this.buses?.[category] ?? graph.sfx, name, atSeconds),
     );
   }
 

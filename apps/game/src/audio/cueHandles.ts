@@ -35,7 +35,10 @@ export function createCueHandles(nowMs: () => number, audioSeconds: () => number
     live = enabled ? createVoiceController(nowMs, () => 1000 * audioSeconds()) : null;
   }
 
-  function play(cue: SfxName, build: (category: Category) => PreparedCue): boolean {
+  function play(
+    cue: SfxName,
+    build: (category: Category, atSeconds: number) => PreparedCue,
+  ): boolean {
     if (busy) return false;
     const session = generation;
     busy = true;
@@ -45,8 +48,8 @@ export function createCueHandles(nowMs: () => number, audioSeconds: () => number
         const policy = cuePolicy(cue);
         const admitted = owner.admit({
           ...policy,
-          start(token) {
-            const handle = build(policy.category);
+          start(token, atMs) {
+            const handle = build(policy.category, atMs / 1000);
             // Capture the owner: a late end after a switch cannot release a newer cue.
             if (!handle.ended || typeof handle.ended.then !== 'function') {
               stop(handle);
@@ -74,7 +77,7 @@ export function createCueHandles(nowMs: () => number, audioSeconds: () => number
       const now = audioSeconds();
       for (const old of classic) if (old.endTime <= now) retire(old);
       if (generation !== session) return false;
-      const handle = build('sfx');
+      const handle = build('sfx', now);
       try {
         void handle.ended.then(
           () => classic.delete(handle),
