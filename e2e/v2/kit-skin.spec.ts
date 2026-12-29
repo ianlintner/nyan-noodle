@@ -3,7 +3,7 @@
  * full interface skin (18 icons, 3 stamps, crest). A screenshot per viewport
  * feeds the gallery-capture vision review. */
 import path from 'node:path';
-import { expect, test, type Browser, type Page, type TestInfo } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { REFERENCE_VIEWPORTS } from './viewports';
 
 const BASE_PATH = process.env.E2E_BASE_PATH ?? '/';
@@ -55,15 +55,7 @@ type Hooks = {
   };
 };
 
-async function openKit(browser: Browser, testInfo: TestInfo, label: string): Promise<Page> {
-  const ref = REFERENCE_VIEWPORTS.find((r) => r.label === label)!;
-  const context = await browser.newContext({
-    baseURL: testInfo.project.use.baseURL,
-    viewport: ref.viewport,
-    deviceScaleFactor: ref.deviceScaleFactor,
-    hasTouch: ref.hasTouch,
-  });
-  const page = await context.newPage();
+async function openKit(page: Page): Promise<Textures> {
   await page.goto(`${BASE_PATH}?v2=1&scene=kit`);
   await page.waitForFunction(
     () =>
@@ -72,7 +64,7 @@ async function openKit(browser: Browser, testInfo: TestInfo, label: string): Pro
     undefined,
     { timeout: 40_000 },
   );
-  return page;
+  return page.evaluate(() => (window as unknown as Hooks).__nyanKit!.textures());
 }
 
 const expectAtlasBacked = (s: Slice, frame: string) => {
@@ -81,13 +73,13 @@ const expectAtlasBacked = (s: Slice, frame: string) => {
   expect(s!.frame, `${frame} frame name`).toBe(frame);
 };
 
-for (const ref of REFERENCE_VIEWPORTS)
-  test(`${ref.label}: every kit widget uses the ui-food-0 atlas (no placeholders)`, async ({
-    browser,
-  }, testInfo) => {
-    const page = await openKit(browser, testInfo, ref.label);
-    try {
-      const t = await page.evaluate(() => (window as unknown as Hooks).__nyanKit!.textures());
+for (const { label, viewport, deviceScaleFactor, hasTouch } of REFERENCE_VIEWPORTS)
+  test.describe(label, () => {
+    // Playwright opens this page and closes it, whatever happens in between.
+    test.use({ viewport, deviceScaleFactor, hasTouch });
+
+    test('every kit widget uses the ui-food-0 atlas (no placeholders)', async ({ page }) => {
+      const t = await openKit(page);
 
       // The atlas itself is loaded.
       expect(t.loadedAtlas).toBe(true);
@@ -116,10 +108,7 @@ for (const ref of REFERENCE_VIEWPORTS)
 
       // Gallery capture for the vision review ("no placeholder rectangles left").
       await page.screenshot({
-        path: path.join('test-results', 'v2-kit-skin', `${ref.label}.png`),
+        path: path.join('test-results', 'v2-kit-skin', `${label}.png`),
       });
-    } finally {
-      // A page that stays open keeps drawing beside every later test.
-      await page.context().close();
-    }
+    });
   });
