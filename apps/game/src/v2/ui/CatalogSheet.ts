@@ -12,11 +12,7 @@ import { TOAST_H, TOAST_W } from './kit/toast';
 export function catalogToastAt(vp: ViewportModel): { x: number; y: number } {
   const { hudTop } = layout(vp);
   const below = Math.max(hudTop.y + hudTop.h, ...morningSlots(vp).map((s) => s.y + s.h)) + 8;
-  const lowest = vp.uiH - vp.uiSafe.bottom - TOAST_H - 8;
-  return {
-    x: Math.round(hudTop.x + (hudTop.w - TOAST_W) / 2),
-    y: Math.max(0, Math.min(below, lowest)),
-  };
+  return { x: Math.round(hudTop.x + (hudTop.w - TOAST_W) / 2), y: Math.max(0, Math.min(below, vp.uiH - vp.uiSafe.bottom - TOAST_H - 8)) };
 }
 import { catalogLayout, CATALOG_TABS, type CatalogLayout, type CatalogTab } from './catalogLayout';
 import {
@@ -47,79 +43,86 @@ type Text = ReturnType<typeof createPixelText>;
 type Labeled = BaseButtonHandle & { relabel(r: Rect, value: string): void; visible: boolean };
 /** Sim-owned unlock prices; no hard-coded economy values in the sheet. */
 const unlockCost = (id: keyof typeof RECIPES): number => RECIPE_UNLOCKS[id]?.cost ?? 0;
-/** Pure card titles/bodies/pips/prices for a tab page, shared with tests. */
+const pips = (level: number, max: number): string =>
+  `${'●'.repeat(level)}${'○'.repeat(max - level)}`;
+type Card = { title: string; body: string; price: string; action: ShopAction; enabled: boolean };
+const card = (
+  title: string,
+  body: string,
+  price: string,
+  action: ShopAction,
+  enabled: boolean,
+): Card => ({
+  title,
+  body,
+  price,
+  action,
+  enabled,
+});
 export function catalogCards(state: SimState, tab: CatalogTab, page: number) {
   const stars = state.economy.reputation;
   if (tab === 'recipes')
     return Object.values(RECIPES)
       .slice(0, 3)
-      .map((r) => {
+      .map((r: (typeof RECIPES)[keyof typeof RECIPES]) => {
         const level = state.mastery[r.id] ?? 0;
         const owned = state.unlockedRecipes.includes(r.id);
-        return {
-          title: r.name,
-          body: `L${level} ${'●'.repeat(level)}${'○'.repeat(MASTERY_MAX - level)}`,
-          price: owned
+        return card(
+          r.name,
+          `L${level} ${pips(level, MASTERY_MAX)}`,
+          owned
             ? level >= MASTERY_MAX
               ? 'MAX'
               : `${masteryCost(level)}c`
             : `${unlockCost(r.id)}c`,
-          action: { kind: owned ? 'train-mastery' : 'unlock-recipe', recipe: r.id } as ShopAction,
-          enabled: owned ? level < MASTERY_MAX : stars >= 1,
-        };
+          { kind: owned ? 'train-mastery' : 'unlock-recipe', recipe: r.id },
+          owned ? level < MASTERY_MAX : stars >= 1,
+        );
       });
   if (tab === 'kitchen')
     return EQUIPMENT.slice(0, 3).map((e) => {
       const level = state.equipment[e.id] ?? 0;
-      return {
-        title: e.name.split(' ')[0]!,
-        body: `L${level} ${'●'.repeat(level)}${'○'.repeat(3 - level)}`,
-        price: level >= e.maxLevel ? 'MAX' : `${e.costs[level] ?? 0}c`,
-        action: { kind: 'buy-equipment', equipment: e.id } as ShopAction,
-        enabled: level < e.maxLevel && stars >= (e.stars[level] ?? 99),
-      };
+      return card(
+        e.name.split(' ')[0]!,
+        `L${level} ${pips(level, 3)}`,
+        level >= e.maxLevel ? 'MAX' : `${e.costs[level] ?? 0}c`,
+        { kind: 'buy-equipment', equipment: e.id },
+        level < e.maxLevel && stars >= (e.stars[level] ?? 99),
+      );
     });
   if (tab === 'staff') {
-    const hired = state.staff.roster.slice(page * 3, page * 3 + 3).map((s) => ({
-      title: s.name,
-      body: `L${s.level} ${'●'.repeat(s.level)}${'○'.repeat(5 - s.level)}`,
-      price: s.level >= 5 ? 'MAX' : `${staffLevelCost(s.level)}c`,
-      action: { kind: 'level-staff', staffId: s.id } as ShopAction,
-      enabled: s.level < 5,
-    }));
+    const hired = state.staff.roster.slice(page * 3, page * 3 + 3).map((s) =>
+      card(
+        s.name,
+        `L${s.level} ${pips(s.level, 5)}`,
+        s.level >= 5 ? 'MAX' : `${staffLevelCost(s.level)}c`,
+        { kind: 'level-staff', staffId: s.id },
+        s.level < 5,
+      ),
+    );
     const next = STAFF_NAMES[state.staff.roster.length];
     if (next && hired.length < 3)
-      hired.push({
-        title: next,
-        body: 'Hire a cat',
-        price: `${STAFF_HIRE_COST}c`,
-        action: { kind: 'hire-staff' },
-        enabled: stars >= 1,
-      });
+      hired.push(
+        card(next, 'Hire a cat', `${STAFF_HIRE_COST}c`, { kind: 'hire-staff' }, stars >= 1),
+      );
     return hired;
   }
   const info = upgradeInfo(state);
   const seat = seatPurchase(state);
-  const cards = [
-    {
-      title: info ? getTier(info.tierId).name : 'Grand Hall',
-      body: info ? `${getTier(state.tierId).seats}->${getTier(info.tierId).seats} seats` : 'MAX',
-      price: info ? `${info.cost}c ${info.reputation}★` : 'MAX',
-      action: { kind: 'upgrade-tier', info: info! } as ShopAction,
-      enabled: !!info && stars >= info.reputation,
-    },
+  const cards: Card[] = [
+    card(
+      info ? getTier(info.tierId).name : 'Grand Hall',
+      info ? `${getTier(state.tierId).seats}->${getTier(info.tierId).seats} seats` : 'MAX',
+      info ? `${info.cost}c ${info.reputation}★` : 'MAX',
+      { kind: 'upgrade-tier', info: info! },
+      !!info && stars >= info.reputation,
+    ),
   ];
-  if (seat.available || seat.label === 'Seats Full')
-    cards.push({
-      title: 'Add Seats',
-      body: 'More stools',
-      price: seat.label,
-      action: { kind: 'furnish-seats' },
-      enabled: seat.available,
-    });
+  // Always show the seats card (disabled when unaffordable or at capacity) so
+  // the price stays visible instead of the card vanishing.
+  cards.push(card('Add Seats', 'More stools', seat.label, { kind: 'furnish-seats' }, seat.available));
   return cards;
 }
-
 const button = (
   scene: Phaser.Scene,
   r: Rect,
@@ -143,16 +146,18 @@ const button = (
     onClick,
   }) as Labeled;
   let shown = true;
-  let text = createPixelText(scene, {
-    id: `${id}.label`,
-    x: r.x + 4,
-    y: r.y + Math.floor(r.h / 2) - 4,
-    text: label,
-    role: 'body',
-    color: 'ink',
-    parentRect: r,
-    capHeightUi: 7,
-  });
+  const mkLabel = (id: string, nr: Rect, value: string): Text =>
+    createPixelText(scene, {
+      id,
+      x: nr.x + 4,
+      y: nr.y + Math.floor(nr.h / 2) - 4,
+      text: value,
+      role: 'body',
+      color: 'ink',
+      parentRect: nr,
+      capHeightUi: 7,
+    });
+  let text = mkLabel(`${id}.label`, r, label);
   const base = h.setVisible.bind(h);
   h.setVisible = (v: boolean) => {
     shown = v;
@@ -162,16 +167,7 @@ const button = (
   Object.defineProperty(h, 'visible', { get: () => shown });
   h.relabel = (nr: Rect, value: string) => {
     destroyPixelText(`${id}.label`, text);
-    text = createPixelText(scene, {
-      id: `${id}.label`,
-      x: nr.x + 4,
-      y: nr.y + Math.floor(nr.h / 2) - 4,
-      text: value,
-      role: 'body',
-      color: 'ink',
-      parentRect: nr,
-      capHeightUi: 7,
-    });
+    text = mkLabel(`${id}.label`, nr, value);
     text.setVisible(shown);
   };
   return h;
@@ -197,6 +193,7 @@ export function createCatalogSheet(
   let open = false;
   let status = '';
   let busy = false;
+  let dirty = true;
   const actions: (ShopAction | undefined)[] = [undefined, undefined, undefined];
   const title = createPixelText(scene, {
     id: 'catalog.title',
@@ -224,19 +221,23 @@ export function createCatalogSheet(
     y: l.close.y,
     zone: 'sheet',
     group: 'catalog',
+    iconKey: 'icon/cross',
     onClick: options.onClose,
   });
   widgets.push(close);
+  const pager = (id: string, label: string, r: Rect, fn: () => void): Labeled =>
+    button(scene, r, id, label, SLICE_SKINS.btn_cream, fn, 'catalog');
   const tabs = CATALOG_TABS.map((tab, i) =>
     button(
       scene,
       l.tabs[i]!,
       `catalog.tab.${i}`,
-      tab.slice(0, 4).toUpperCase(),
+      tab.toUpperCase(),
       SLICE_SKINS.tab_bookmark,
       () => {
         active = tab;
         page = 0;
+        dirty = true;
         render();
       },
       'catalog',
@@ -265,41 +266,36 @@ export function createCatalogSheet(
     ),
   );
   widgets.push(...ctas);
-  const prev = button(
-    scene,
-    l.prev,
-    'catalog.page.prev',
-    'PREV',
-    SLICE_SKINS.btn_cream,
-    () => {
-      page = Math.max(0, page - 1);
-      render();
-    },
-    'catalog',
-  );
-  const next = button(
-    scene,
-    l.next,
-    'catalog.page.next',
-    'NEXT',
-    SLICE_SKINS.btn_cream,
-    () => {
-      page += 1;
-      render();
-    },
-    'catalog',
-  );
+  const prev = pager('catalog.page.prev', 'PREV', l.prev, () => {
+    page = Math.max(0, page - 1);
+    dirty = true;
+    render();
+  });
+  const next = pager('catalog.page.next', 'NEXT', l.next, () => {
+    page += 1;
+    dirty = true;
+    render();
+  });
   widgets.push(prev, next);
   const cards: Phaser.GameObjects.NineSlice[] = l.cards.map((r) =>
     makeSlice(scene, SLICE_SKINS.card_parchment, r.w, r.h).setPosition(r.x, r.y).setVisible(false),
   );
+  // Cards are added after the CTAs; bring CTA visuals back on top of parchment.
+  ctas.forEach((c) => scene.children.bringToTop(c.container));
   const statuses: Text[] = [];
   const cardTitles: Text[] = [];
   const cardCopies: Text[] = [];
-  const setText = (arr: Text[], id: string, x: number, y: number, value: string, r: Rect): void => {
-    const old = arr.find((t) => t.name === id);
-    if (old) destroyPixelText(id, old);
-    const fresh = createPixelText(scene, {
+  const setText = (
+    arr: Text[],
+    i: number,
+    id: string,
+    x: number,
+    y: number,
+    value: string,
+    r: Rect,
+  ): void => {
+    if (arr[i]) destroyPixelText(id, arr[i]!);
+    arr[i] = createPixelText(scene, {
       id,
       x,
       y,
@@ -309,12 +305,10 @@ export function createCatalogSheet(
       parentRect: r,
       capHeightUi: 7,
     });
-    const idx = arr.findIndex((t) => t.name === id);
-    if (idx >= 0) arr[idx] = fresh;
-    else arr.push(fresh);
-    fresh.setVisible(open);
+    arr[i]!.setVisible(open);
   };
   function render(): void {
+    dirty = false;
     const state = options.bridge.getState().save.state;
     const shown = catalogCards(state, active, page);
     for (let i = 0; i < 3; i++) {
@@ -322,21 +316,28 @@ export function createCatalogSheet(
       const c = shown[i];
       cards[i]!.setPosition(r.x, r.y);
       cards[i]!.setVisible(open && !!c);
-      setText(cardTitles, `catalog.card.${i}.title`, r.x + 6, r.y + 4, c?.title ?? '', r);
-      setText(cardCopies, `catalog.card.${i}.body`, r.x + 6, r.y + 20, c?.body ?? '', r);
+      setText(cardTitles, i, `catalog.card.${i}.title`, r.x + 6, r.y + 4, c?.title ?? '', r);
+      setText(cardCopies, i, `catalog.card.${i}.body`, r.x + 6, r.y + 20, c?.body ?? '', r);
       actions[i] = c?.action;
       place(ctas[i]!, l.cardCta[i]!);
       ctas[i]!.relabel(l.cardCta[i]!, c?.price ?? 'BUY');
       ctas[i]!.setVisible(open && !!c);
       ctas[i]!.setState(c?.enabled ? 'default' : 'disabled');
     }
-    setText(statuses, 'catalog.status', l.sheet.x + 6, l.sheet.y + l.sheet.h - 20, status, l.sheet);
+    setText(
+      statuses,
+      0,
+      'catalog.status',
+      l.sheet.x + 6,
+      l.sheet.y + l.sheet.h - 20,
+      status,
+      l.sheet,
+    );
     tabs.forEach((t, i) => t.container.setAlpha(CATALOG_TABS[i] === active ? 1 : 0.8));
     const more = catalogCards(state, active, page + 1).length > 0;
     prev.setVisible(open && page > 0);
     next.setVisible(open && more);
   }
-
   const handle: CatalogSheetHandle = {
     layout: l,
     setOpen(v: boolean): void {
@@ -344,14 +345,16 @@ export function createCatalogSheet(
       container.setVisible(v);
       for (const w of widgets) w.setVisible(v);
       for (const a of [statuses, cardTitles, cardCopies]) for (const t of a) t.setVisible(v);
+      dirty = true;
       if (v) render();
     },
     setStatus(message: string): void {
       status = message;
+      dirty = true;
       if (open) render();
     },
     refresh(): void {
-      if (open) render();
+      if (open && dirty) render();
     },
     sync(nextVp: ViewportModel, nextHudTop: Rect): void {
       l = catalogLayout(nextVp, nextHudTop);
@@ -362,18 +365,23 @@ export function createCatalogSheet(
       place(close, l.close);
       tabs.forEach((t, i) => {
         place(t, l.tabs[i]!);
-        t.relabel(l.tabs[i]!, CATALOG_TABS[i]!.slice(0, 4).toUpperCase());
+        t.relabel(l.tabs[i]!, CATALOG_TABS[i]!.toUpperCase());
       });
       place(prev, l.prev);
       place(next, l.next);
       title.setVisible(open);
-      if (open) render();
+      dirty = true;
+      render();
     },
     destroy(): void {
-      for (const w of widgets) w.destroy();
-      for (const a of [statuses, cardTitles, cardCopies])
-        for (const t of a) destroyPixelText(t.name, t);
-      for (const c of cards) c.destroy();
+      widgets.forEach((w) => w.destroy());
+      const slots: [Text[], (i: number) => string][] = [
+        [statuses, () => 'catalog.status'],
+        [cardTitles, (i) => `catalog.card.${i}.title`],
+        [cardCopies, (i) => `catalog.card.${i}.body`],
+      ];
+      slots.forEach(([a, idFor]) => a.forEach((t, i) => destroyPixelText(idFor(i), t)));
+      cards.forEach((c) => c.destroy());
       container.destroy();
     },
   };
@@ -381,7 +389,6 @@ export function createCatalogSheet(
   handle.setOpen(false);
   return handle;
 }
-
 export type CatalogSheetHandle = {
   readonly layout: CatalogLayout;
   setOpen(v: boolean): void;

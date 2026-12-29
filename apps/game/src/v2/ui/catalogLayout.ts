@@ -58,7 +58,7 @@ export function catalogLayout(vp: ViewportModel, hudTop: Rect): CatalogLayout {
     for (let i = 0; i < 3; i++) {
       const y = sheetY + 82 + i * 50;
       cards.push(rect(sheetX + 6, y, sheetW - 12, 44));
-      cardCta.push(rect(sheetX + sheetW - 64, y + 6, 58, 32));
+      cardCta.push(rect(sheetX + sheetW - 84, y + 6, 78, 32));
     }
   } else {
     for (let i = 0; i < 3; i++) {

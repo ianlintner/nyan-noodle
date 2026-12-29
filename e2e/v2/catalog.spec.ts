@@ -19,8 +19,16 @@ type Snapshot = { targets: Target[]; texts: Array<{ id: string; text: string }> 
 type Hooks = {
   __nyanV2?: {
     sceneStarts?: number;
-    bridgeState?: () => { phase: string };
+    bridgeState?: () => {
+      phase: string;
+      tick: number;
+      served: number;
+      waitingCats: number;
+      waitingSeats: readonly number[];
+    };
+    bridgeAdvance?: (deltaMs: number) => void;
     bridgeWallet?: () => { coins: number };
+    bridgeCommands?: () => Array<{ cmd: { t: string } }>;
     drawnText?: (id: string) => string | undefined;
   };
   __nyanUi?: { snapshot: () => Snapshot };
@@ -53,6 +61,8 @@ async function open(
   browser: Browser,
   info: TestInfo,
   ref: Ref,
+  save: unknown = RICH_SAVE,
+  seedOnce = false,
 ): Promise<{ page: Page; context: BrowserContext }> {
   const context = await browser.newContext({
     baseURL: info.project.use.baseURL,
@@ -60,10 +70,15 @@ async function open(
     deviceScaleFactor: ref.deviceScaleFactor,
     hasTouch: ref.hasTouch,
   });
-  await context.addInitScript((save) => {
-    if (location.protocol.startsWith('http'))
-      localStorage.setItem('nyan-noodle/save-v2', JSON.stringify(save));
-  }, RICH_SAVE);
+  await context.addInitScript((args: { save: unknown; seedOnce: boolean }) => {
+    if (location.protocol.startsWith('http')) {
+      if (args.seedOnce) {
+        if (sessionStorage.getItem('catalog-seeded')) return;
+        sessionStorage.setItem('catalog-seeded', '1');
+      }
+      localStorage.setItem('nyan-noodle/save-v2', JSON.stringify(args.save));
+    }
+  }, { save, seedOnce });
   const page = await context.newPage();
   page.on('dialog', (d) => void d.dismiss());
   await page.goto(`${BASE}?v2=1&seed=42`);

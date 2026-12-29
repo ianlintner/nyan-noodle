@@ -29,7 +29,10 @@ export type MorningSlot = Rect;
 /** Pure 3-in-a-row vs 2+1 grid geometry inside the safe UI area. */
 export function morningSlots(vp: ViewportModel): readonly MorningSlot[] {
   const r = layout(vp);
-  const topY = r.hudTop.y + r.hudTop.h + 8;
+  // Cards start below the Shop entry, never under it: on stacked viewports the
+  // entry sits inside hudTop's lower edge and would otherwise collide with row 1.
+  const entry = catalogLayout(vp, r.hudTop).morningEntry;
+  const topY = Math.max(r.hudTop.y + r.hudTop.h + 8, entry.y + entry.h + 8);
   const bottomY = vp.uiH - vp.uiSafe.bottom - 8;
   const left = Math.max(r.hudTop.x, vp.uiSafe.left);
   const right = vp.uiW - vp.uiSafe.right;

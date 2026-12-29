@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+// MorningTray imports the Phaser kit at module scope; the geometry under test is pure.
+vi.mock('phaser', () => ({ default: {} }));
 import { computeViewport, type Rect, type ViewportModel } from '../boot/viewport';
 import { catalogLayout, overlaps } from './catalogLayout';
+import { morningSlots } from './MorningTray';
 
 const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
 const rows: readonly [string, number, number, number][] = [
@@ -49,4 +52,33 @@ describe('catalog layout (NN-G4.4)', () => {
     expect(landscape.sheet.w).toBe(480);
     expect(landscape.sheet.h).toBe(184);
   });
+
+  // The morning screen shows the Shop entry and three card targets at once. The
+  // entry must never sit on a card (gate1-pack.spec.ts:351,377) and the cards
+  // must never be pushed off screen by the entry (morningSlots drops what does
+  // not fit, which no overlap test would catch).
+  for (const [label, w, h, dpr] of rows) {
+    it(`${label}: morning Shop entry clears all three cards by >= 8 CSS px`, () => {
+      const vp = vpFor(w, h, dpr);
+      const entry = catalogLayout(vp, layout(vp).hudTop).morningEntry;
+      const scale = vp.uiZoom / vp.effDpr;
+      const gap = (a: Rect, b: Rect): number =>
+        Math.max(b.x - a.x - a.w, a.x - b.x - b.w, b.y - a.y - a.h, a.y - b.y - b.h);
+      const slots = morningSlots(vp);
+      expect(slots, `${label}: all three cards stay on screen`).toHaveLength(3);
+      for (const slot of slots) {
+        expect(overlaps(entry, slot), `${label}: entry overlaps card`).toBe(false);
+        expect(gap(entry, slot) * scale, `${label}: entry/card gap`).toBeGreaterThanOrEqual(8);
+        expect(slot.x).toBeGreaterThanOrEqual(0);
+        expect(slot.x + slot.w).toBeLessThanOrEqual(vp.uiW);
+        expect(slot.y + slot.h).toBeLessThanOrEqual(vp.uiH - vp.uiSafe.bottom);
+      }
+      // The entry is a real tap target (>= 32 UI px each way) and stays on screen.
+      expect(entry.w).toBeGreaterThanOrEqual(32);
+      expect(entry.h).toBeGreaterThanOrEqual(32);
+      expect(entry.x).toBeGreaterThanOrEqual(0);
+      expect(entry.x + entry.w).toBeLessThanOrEqual(vp.uiW);
+      expect(entry.y).toBeGreaterThanOrEqual(0);
+    });
+  }
 });
