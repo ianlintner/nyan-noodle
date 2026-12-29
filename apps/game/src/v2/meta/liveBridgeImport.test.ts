@@ -1,6 +1,6 @@
 /** Save import and shop changes on the live bridge (NN-G4.1). */
 import { describe, expect, it } from 'vitest';
-import { createSimState, defaultItems, type ShopTierId } from '@nyan-noodle/sim';
+import { createSimState, defaultItems, live, type ShopTierId } from '@nyan-noodle/sim';
 import {
   DEFAULT_CHOICE,
   LiveBridge,
@@ -99,6 +99,67 @@ describe('importing a save during service', () => {
     expect(() => b.replaceSave(broken)).toThrow(/layout/);
     expect(b.getState().phase).toBe('service');
     expect(b.getState().day!.tick).toBe(tick);
+  });
+
+  it('discards the previous run served and reward timestamps on import', () => {
+    const b = inService();
+    const policy = live.makePolicy('master');
+    for (let i = 0; i < 2000 && b.getState().phase === 'service'; i++) {
+      const { preDayState, day } = b.getState();
+      for (const cmd of policy(preDayState!, day!)) b.enqueue(cmd);
+      b.advance(100);
+    }
+    expect(b.getDebugState().served).toBeGreaterThan(0);
+    expect(b.getDebugState().firstServedAtMs).not.toBeNull();
+    expect(b.getDebugState().firstRewardAtMs).not.toBeNull();
+    const seen: Array<number | null | undefined> = [];
+    b.subscribe((notice) => {
+      if (notice.kind === 'save') seen.push(b.getDebugState().firstServedAtMs);
+      if (notice.kind === 'phase' && notice.phase === 'morning')
+        seen.push(b.getDebugState().firstRewardAtMs);
+    });
+    b.replaceSave(saveAt('ramen-bar'));
+    expect(seen.filter((v) => v !== null && v !== undefined)).toEqual([]);
+    const debug = b.getDebugState();
+    expect(debug.firstServedAtMs).toBeNull();
+    expect(debug.firstRewardAtMs).toBeNull();
+  });
+
+  it('discards timestamps when the bridge is idle in morning or closing', () => {
+    const b = bridge();
+    b.openMorning();
+    const policy = live.makePolicy('master');
+    b.startDay();
+    for (let i = 0; i < 2000 && b.getState().phase === 'service'; i++) {
+      const { preDayState, day } = b.getState();
+      for (const cmd of policy(preDayState!, day!)) b.enqueue(cmd);
+      b.advance(100);
+    }
+    b.nextDay();
+    expect(b.getDebugState().firstServedAtMs).not.toBeNull();
+    expect(b.getDebugState().firstRewardAtMs).not.toBeNull();
+    b.replaceSave(saveAt('ramen-bar'));
+    expect(b.getDebugState().firstServedAtMs).toBeNull();
+    expect(b.getDebugState().firstRewardAtMs).toBeNull();
+  });
+
+  it('keeps both timestamps when the imported save is refused', () => {
+    const b = inService();
+    const policy = live.makePolicy('master');
+    for (let i = 0; i < 2000 && b.getState().phase === 'service'; i++) {
+      const { preDayState, day } = b.getState();
+      for (const cmd of policy(preDayState!, day!)) b.enqueue(cmd);
+      b.advance(100);
+    }
+    const before = b.getDebugState();
+    expect(before.firstServedAtMs).not.toBeNull();
+    expect(before.firstRewardAtMs).not.toBeNull();
+    const broken = saveAt('stall', {
+      state: { ...createSimState(7, 'stall'), items: defaultItems('grand-hall') },
+    });
+    expect(() => b.replaceSave(broken)).toThrow(/layout/);
+    expect(b.getDebugState().firstServedAtMs).toBe(before.firstServedAtMs);
+    expect(b.getDebugState().firstRewardAtMs).toBe(before.firstRewardAtMs);
   });
 });
 

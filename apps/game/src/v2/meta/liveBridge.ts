@@ -213,6 +213,8 @@ export class LiveBridge {
   }
   replaceSave(save: SaveV2File): void {
     const checked = validateSaveV2(save);
+    this.firstServedAtMs = null;
+    this.firstRewardAtMsLocal = null;
     const from = this.state.save.state.tierId;
     const aborted = this.state.phase === 'service';
     this.state.save = checked;
@@ -320,11 +322,10 @@ export class LiveBridge {
     for (const cmd of cmds) this.state.commandLog.push({ tick, cmd });
     const result = live.step(preDayState, day, cmds);
     this.state.day = result.day;
-    for (const e of result.events) {
+    for (const e of result.events)
       if (e.type === 'served') this.firstServedAtMs ??= performance.now();
-      if (e.type === 'served' || e.type === 'tip' || e.type === 'heart')
-        this.firstRewardAtMsLocal ??= performance.now() - this.serviceStartMs;
-    }
+    if (result.events.some((e) => e.type === 'served' || e.type === 'tip' || e.type === 'heart'))
+      this.firstRewardAtMsLocal ??= performance.now() - this.serviceStartMs;
     const userPets: readonly number[] = result.executed
       .filter((cmd: Command) => cmd.t === 'pet' && this.userCmds.has(cmd))
       .map((cmd: Command) => (cmd.t === 'pet' ? cmd.cat : -1))
@@ -385,9 +386,7 @@ export class LiveBridge {
     const oldest = pool.sort((a, b) => a.stateSinceTick - b.stateSinceTick || a.id - b.id)[0];
     if (oldest) this.queuedCmds.unshift({ t: 'focus', cat: oldest.id });
   }
-  private getPace(): '1x' | '1.5x' {
-    return this.paceOverride ?? this.state.save.pace;
-  }
+  private readonly getPace = (): '1x' | '1.5x' => this.paceOverride ?? this.state.save.pace;
   private announceShop(from: ShopTierId): void {
     const { tierId } = this.state.save.state;
     if (tierId === from) return;
