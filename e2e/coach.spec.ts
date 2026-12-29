@@ -1,4 +1,4 @@
-import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { expect, test, type Page, type TestInfo } from './browserTest';
 
 /**
  * First-run coaching: a fresh settings slot shows one callout per scene, and every coached

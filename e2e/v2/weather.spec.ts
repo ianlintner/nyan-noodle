@@ -1,5 +1,5 @@
 /** NN-A2.5: WeatherFx hook proof across all five ToD phases and five weather modes. */
-import { expect, test, type Browser, type Page, type TestInfo } from '@playwright/test';
+import { expect, test, type Browser, type Page, type TestInfo } from '../browserTest';
 
 const BASE = process.env.E2E_BASE_PATH ?? '/';
 

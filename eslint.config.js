@@ -63,5 +63,24 @@ export default tseslint.config(
       'no-console': 'off',
     },
   },
+  {
+    files: ['e2e/**/*.ts'],
+    ignores: ['e2e/browserTest.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: '@playwright/test',
+              importNames: ['test'],
+              message:
+                'Take `test` from e2e/browserTest.ts: it fails a test that leaves a page open.',
+            },
+          ],
+        },
+      ],
+    },
+  },
   prettier,
 );

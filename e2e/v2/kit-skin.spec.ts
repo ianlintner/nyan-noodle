@@ -3,7 +3,7 @@
  * full interface skin (18 icons, 3 stamps, crest). A screenshot per viewport
  * feeds the gallery-capture vision review. */
 import path from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../browserTest';
 import { REFERENCE_VIEWPORTS } from './viewports';
 
 const BASE_PATH = process.env.E2E_BASE_PATH ?? '/';

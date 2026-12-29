@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './browserTest';
 import type { Page } from '@playwright/test';
 import type Phaser from 'phaser';
 import { bypassCoach } from './coachBypass';

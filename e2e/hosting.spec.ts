@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './browserTest';
 
 // The base path under test (set by e2e:subpath); '/' for the SWA/dev suite.
 const BASE_PATH = process.env.E2E_BASE_PATH ?? '/';

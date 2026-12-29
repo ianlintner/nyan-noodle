@@ -6,7 +6,7 @@ import {
   type BrowserContext,
   type Page,
   type TestInfo,
-} from '@playwright/test';
+} from '../browserTest';
 import { REFERENCE_VIEWPORTS } from './viewports';
 import { expectTexturedCartFloor } from './floorPixels';
 import { inflateSync } from 'node:zlib';

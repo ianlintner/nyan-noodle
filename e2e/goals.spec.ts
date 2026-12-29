@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './browserTest';
 import type { Page, TestInfo } from '@playwright/test';
 import { autopilotPrep, autopilotRun, createSimState } from '../packages/sim/src/index';
 import type { SimState } from '../packages/sim/src/index';
