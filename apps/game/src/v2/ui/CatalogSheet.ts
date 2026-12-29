@@ -219,7 +219,9 @@ export function createCatalogSheet(
         goTo(active, page + 1),
       );
     const width = measurePixelText(status, 7).w;
-    const x = l.status.x + Math.max(0, Math.floor((l.status.w - width) / 2));
+    // Centred on the sheet: a long welcome may be wider than the gap between the pagers,
+    // and the only tab that says it has none.
+    const x = l.sheet.x + Math.max(2, Math.floor((l.sheet.w - width) / 2));
     text('catalog.status', x, l.status.y, status, l.sheet);
   }
 

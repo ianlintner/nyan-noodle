@@ -4,6 +4,7 @@ import { createSimState, masteryCost, type SimState } from '@nyan-noodle/sim';
 import {
   ANDROID,
   EARLY,
+  LATE,
   LAPTOP,
   PHONE,
   bridge,
@@ -232,6 +233,28 @@ test.describe('v2 catalogue play (NN-G4.4)', () => {
       expect(after.served).toBeGreaterThan(0);
       expect(after.waitingSeats).not.toContain(2);
     });
+  });
+
+  test('360x640 large: the longest welcome stays on the sheet', async ({ browser }, info) => {
+    const save = saveFile(wallet(LATE, 98765, 5));
+    await play(
+      browser,
+      info,
+      ANDROID,
+      save,
+      async (game) => {
+        const { page } = game;
+        await openShop(game);
+        await tap(game, 'catalog.tab.3');
+        await tap(game, 'catalog.card.0.cta');
+        await expect
+          .poll(() => drawn(page, 'catalog.status'))
+          .toBe('Welcome to Grand Ramen Hall!');
+        await expectCleanSheet(page, 'grand hall welcome');
+        await shot(page, 'android-large--grand-hall');
+      },
+      true,
+    );
   });
 
   const CORRUPT = {
