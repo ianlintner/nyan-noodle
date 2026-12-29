@@ -56,10 +56,7 @@ function rig(capable?: boolean) {
   const gains: FakeGain[] = [];
   const oscillators: ReturnType<typeof makeOsc>[] = [];
   const sources: ReturnType<typeof makeSrc>[] = [];
-  const add = <T>(arr: T[], x: T) => {
-    arr.push(x);
-    return x;
-  };
+  const add = <T>(arr: T[], x: T) => (arr.push(x), x);
   const ctx: AudioContextLike = {
     currentTime: 10,
     sampleRate: 44100,
@@ -73,12 +70,11 @@ function rig(capable?: boolean) {
     }),
     resume: vi.fn(async () => undefined),
   };
-  if (capable) {
+  if (capable)
     Object.assign(ctx, {
       createDynamicsCompressor: () =>
         Object.assign(makeGain(), { threshold: {}, knee: {}, ratio: {}, attack: {}, release: {} }),
     });
-  }
   const clock = { ms: 0 };
   const manager = new AudioManager(() => ctx, capable === undefined ? undefined : () => clock.ms);
   return { ctx, gains, oscillators, sources, clock, manager };

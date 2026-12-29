@@ -8,7 +8,7 @@ import { createCueHandles } from './cueHandles';
 import { AMBIENCE_SCALE, createAudioBuses, type AudioBuses } from './buses';
 import { disconnectNodes, readContextState, supportsDecode } from './runtimeTypes';
 import { resolveLiveManifest } from './assets';
-import { prepareAssetCue } from './assetPlayback';
+import { prepareAssetCue, scaledEnvelope } from './assetPlayback';
 import * as sprites from './sprites';
 
 type ContextFactory = () => AudioContextLike;
@@ -23,51 +23,6 @@ export function browserAudioContext(): AudioContextLike {
   const Ctor = g.AudioContext ?? g.webkitAudioContext;
   if (!Ctor) throw new Error('WebAudio is not available in this browser');
   return new Ctor();
-}
-
-type DuckParam = GainLike['gain'] & { cancelScheduledValues?(time: number): void };
-type Ramp = { from: number; to: number; start: number; end: number };
-const rampAt = (r: Ramp | undefined, t: number) =>
-  !r
-    ? 1
-    : t >= r.end
-      ? r.to
-      : t <= r.start
-        ? r.from
-        : r.from + ((t - r.start) / (r.end - r.start)) * (r.to - r.from);
-
-function scaledEnvelope(param: DuckParam) {
-  const ramps: Ramp[] = [];
-  function apply(now: number, start: number, end: number, to: number, scale: number) {
-    while (ramps.length > 1 && ramps[1]!.start < now) ramps.shift();
-    while (ramps.length && ramps.at(-1)!.start > start) ramps.pop();
-    const from = rampAt(ramps.at(-1), start);
-    if (ramps.at(-1)?.start === start) ramps.pop();
-    param.cancelScheduledValues?.(start);
-    const prior = ramps.at(-1);
-    if (prior && prior.end >= start) {
-      prior.to = rampAt(prior, start);
-      prior.end = start;
-      param.linearRampToValueAtTime(prior.to * scale, start);
-    }
-    if (end > start) {
-      param.setValueAtTime(from * scale, start);
-      param.linearRampToValueAtTime(to * scale, end);
-    } else param.setValueAtTime(to * scale, start);
-    ramps.push({ from, to, start, end });
-  }
-  function rescale(now: number, scale: number) {
-    if (!ramps.length) return param.setValueAtTime(scale, now);
-    while (ramps.length > 1 && ramps[1]!.start <= now) ramps.shift();
-    param.cancelScheduledValues?.(now);
-    param.setValueAtTime(rampAt(ramps[0], now) * scale, now);
-    for (const r of ramps) {
-      if (r.end <= now) continue;
-      if (r.start > now) param.setValueAtTime(r.from * scale, r.start);
-      param.linearRampToValueAtTime(r.to * scale, r.end);
-    }
-  }
-  return { apply, rescale };
 }
 
 type ClassicBuses = Pick<AudioBuses, 'music' | 'sfx' | 'configure' | 'duck' | 'dispose'> & {
@@ -89,7 +44,7 @@ function classicBuses(ctx: AudioContextLike, settings: AudioSettings): ClassicBu
   let disposed = false;
   const now = () =>
     Number.isFinite(ctx.currentTime) && ctx.currentTime >= 0 ? ctx.currentTime : 0;
-  function ensureAmbience(): GainLike {
+  const ensureAmbience = (): GainLike => {
     if (!ambNode) {
       ambNode = ctx.createGain();
       ambNode.connect(master);
@@ -97,8 +52,8 @@ function classicBuses(ctx: AudioContextLike, settings: AudioSettings): ClassicBu
       ambNode.gain.setValueAtTime(channelGain(current, 'music') * AMBIENCE_SCALE, now());
     }
     return ambNode;
-  }
-  function configure(levels: AudioSettings): void {
+  };
+  const configure = (levels: AudioSettings): void => {
     if (disposed) return;
     current = levels;
     const t = now();
@@ -107,7 +62,7 @@ function classicBuses(ctx: AudioContextLike, settings: AudioSettings): ClassicBu
     musicEnv.rescale(t, mScale);
     ambEnv?.rescale(t, mScale * AMBIENCE_SCALE);
     sfx.gain.setValueAtTime(channelGain(levels, 'sfx'), t);
-  }
+  };
   const duck: AudioBuses['duck'] = (gain, atSeconds, rampSeconds = 0, target) => {
     if (disposed) return;
     const t = now();
@@ -171,20 +126,16 @@ export class AudioManager {
   get state(): AudioSettings {
     return this.settings;
   }
-
   /** Legacy diagnostic: context allocated, not necessarily resumed. */
   get unlocked(): boolean {
     return this.ctx !== null;
   }
-
   private get liveRuntime(): boolean {
     return this.intent !== null;
   }
-
   private get buses(): AudioBuses | null {
     return this.graph && 'snapshot' in this.graph ? this.graph : null;
   }
-
   get isLiveGraphRunning(): boolean {
     return this.buses !== null;
   }
@@ -218,13 +169,27 @@ export class AudioManager {
   }
 
   disposeLiveRuntime(): void {
+    const hadMusic = this.loader?.hasMusicEntries() ?? false;
     this.intent = null;
     this.loader?.dispose();
     this.loader = null;
     this.synthFallbacks = 0;
     this.cues.setLive(false);
     if (this.ctx && this.isLiveGraphRunning) this.syncGraph(this.ctx);
-    else this.syncMusic();
+    else if (this.ctx && this.graph && hadMusic) {
+      this.music?.dispose();
+      this.music = this.makeMusic(this.ctx, this.graph, null);
+      this.syncMusic();
+    } else this.syncMusic();
+  }
+
+  private makeMusic(
+    ctx: AudioContextLike,
+    buses: ClassicBuses | AudioBuses,
+    loader: sprites.AudioLoader | null,
+  ) {
+    const lookup = loader?.hasMusicEntries() ? (id: string) => loader.get(id) : undefined;
+    return createMusicRuntime({ ctx, buses, timer: this.timer, lookup });
   }
 
   private ensureLoader(ctx: AudioContextLike): sprites.AudioLoader | null {
@@ -238,7 +203,10 @@ export class AudioManager {
       decode: supportsDecode(ctx) ? (data) => ctx.decodeAudioData(data) : null,
     });
     this.loader = loader;
-    void loader.loadPhase(0);
+    void loader.loadPhase(0).finally(() => {
+      if (this.loader === loader) void loader.loadPhase(1);
+    });
+    if (this.intent?.state) loader.demand(`music/${this.intent.state}/`);
     return loader;
   }
 
@@ -260,8 +228,14 @@ export class AudioManager {
     if (!next) {
       if (this.graph && !this.isLiveGraphRunning) {
         if (this.liveRuntime && this.resumed) {
-          (this.graph as ClassicBuses).ensureAmbience();
-          this.ensureLoader(ctx);
+          const classic = this.graph as ClassicBuses;
+          classic.ensureAmbience();
+          const prev = this.loader;
+          const loader = this.ensureLoader(ctx);
+          if (loader && loader !== prev && loader.hasMusicEntries()) {
+            this.music?.dispose();
+            this.music = this.makeMusic(ctx, classic, loader);
+          }
         }
         this.syncMusic();
         return;
@@ -272,10 +246,8 @@ export class AudioManager {
     }
     this.music?.dispose();
     this.graph?.dispose();
-    const loader = this.ensureLoader(ctx);
     this.graph = next;
-    const lookup = loader?.hasMusicEntries() ? (id: string) => loader.get(id) : undefined;
-    this.music = createMusicRuntime({ ctx, buses: next, timer: this.timer, lookup });
+    this.music = this.makeMusic(ctx, next, this.ensureLoader(ctx));
     this.syncMusic();
   }
 
@@ -286,6 +258,7 @@ export class AudioManager {
   setMusicState(state: MusicState): void {
     if (!this.intent || !isMusicState(state)) return;
     this.intent.state = state;
+    this.loader?.demand(`music/${state}/`);
     this.syncMusic();
   }
 
@@ -344,6 +317,7 @@ export class AudioManager {
   play(name: SfxName): boolean {
     const { ctx, graph } = this;
     if (!ctx || !graph || this.settings.muted) return false;
+    this.loader?.demand(name);
     let onset = ctx.currentTime;
     let cancelDuck: (() => void) | null = null;
     let cancelled = false;

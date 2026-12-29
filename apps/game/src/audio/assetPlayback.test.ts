@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { isPlayableSlice, prepareAssetCue } from './assetPlayback';
+import { AudioManager } from './manager';
 import type { AudioBufferLike, AudioContextLike, AudioNodeLike } from './synth';
 
 function makeRig() {
@@ -77,6 +78,10 @@ describe('assetPlayback', () => {
     expect(isPlayableSlice({ buffer, startSeconds: -0.01, durationSeconds: 0.05 })).toBe(false);
     expect(isPlayableSlice({ buffer, startSeconds: 0, durationSeconds: 0 })).toBe(false);
     expect(isPlayableSlice({ buffer, startSeconds: 0, durationSeconds: 0.25 })).toBe(false);
+    expect(isPlayableSlice({ buffer, startSeconds: 0.2, durationSeconds: 1e-7 })).toBe(false);
+    expect(isPlayableSlice({ buffer, startSeconds: 0.2 + 1e-7, durationSeconds: 1e-7 })).toBe(
+      false,
+    );
     expect(isPlayableSlice({ buffer, startSeconds: Number.NaN, durationSeconds: 0.05 })).toBe(
       false,
     );
@@ -175,5 +180,125 @@ describe('assetPlayback', () => {
     cue.activate();
     expect(onFallback).toHaveBeenCalledWith('click');
     expect(oscillators).toHaveLength(1);
+  });
+
+  it('falls back to synth once when slice offset is at buffer end within epsilon', () => {
+    const { ctx, bus, oscillators, sources } = makeRig();
+    const onFallback = vi.fn();
+    const cue = prepareAssetCue(
+      ctx,
+      bus,
+      'click',
+      { get: () => ({ buffer: makeBuffer(0.2), startSeconds: 0.2, durationSeconds: 1e-7 }) },
+      5,
+      onFallback,
+    );
+    cue.activate();
+    expect(sources).toHaveLength(0);
+    expect(oscillators).toHaveLength(1);
+    expect(onFallback).toHaveBeenCalledWith('click');
+  });
+
+  it('falls back to synth and delegates stop/ended when BufferSource.start throws', async () => {
+    const { ctx, bus, oscillators, sources } = makeRig();
+    const onFallback = vi.fn();
+    const makeSrc = ctx.createBufferSource;
+    vi.spyOn(ctx, 'createBufferSource').mockImplementationOnce(() => {
+      const src = makeSrc.call(ctx);
+      vi.spyOn(src, 'start').mockImplementation(() => {
+        throw new Error('RangeError');
+      });
+      return src;
+    });
+    const cue = prepareAssetCue(
+      ctx,
+      bus,
+      'click',
+      { get: () => ({ buffer: makeBuffer(0.2), startSeconds: 0, durationSeconds: 0.05 }) },
+      5,
+      onFallback,
+    );
+    cue.activate();
+    expect(onFallback).toHaveBeenCalledTimes(1);
+    expect(onFallback).toHaveBeenCalledWith('click');
+    expect(sources[0]?.disconnected).toBe(true);
+    expect(oscillators).toHaveLength(1);
+    expect(oscillators[0]?.started).toEqual([5]);
+    cue.stop();
+    await cue.ended;
+    expect(oscillators[0]?.stopped).toContain(5);
+  });
+});
+
+describe('AudioManager loader integration', () => {
+  const entry = (id: string, phase: 0 | 1 | 2, dur = 0.05) => ({
+    id,
+    phase,
+    webm: `assets/audio/${id}.webm`,
+    m4a: `assets/audio/${id}.m4a`,
+    startSeconds: 0,
+    durationSeconds: dur,
+  });
+
+  it('falls back to exactly one synth cue after dual 404 without retrying', async () => {
+    const { ctx, oscillators, sources } = makeRig();
+    Object.assign(ctx, { decodeAudioData: vi.fn(async () => makeBuffer(4)) });
+    const fetch = vi.fn(async () => new Response('missing', { status: 404 }));
+    const m = new AudioManager(() => ctx, undefined, undefined, {
+      baseUrl: '/nyan-noodle/',
+      fetch,
+      manifest: [entry('coins', 0)],
+    });
+    m.enableLiveRuntime();
+    await m.unlock();
+    await vi.waitFor(() => expect(m.snapshot().loader.failed).toBe(1));
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(m.play('coins')).toBe(true);
+    expect([sources.length, oscillators.length]).toEqual([0, 2]);
+    expect(m.snapshot().loader).toMatchObject({ webmFailed: 1, m4aFailed: 1, synthFallbacks: 1 });
+    m.disposeLiveRuntime();
+  });
+
+  it('chains phase 1 after phase 0, loads phase 2 on demand, and wires stems on classic reuse', async () => {
+    const { ctx, oscillators, sources } = makeRig();
+    Object.assign(ctx, { decodeAudioData: vi.fn(async () => makeBuffer(4)) });
+    const fetched: string[] = [];
+    const fetch = vi.fn(async (url: string) => {
+      fetched.push(url);
+      return new Response(new Uint8Array([1]), { status: 200 });
+    });
+    const timer = { every: vi.fn(() => () => undefined) };
+    const manifest = [
+      entry('coins', 0),
+      entry('music/service/base', 1, 3),
+      entry('music/festival/lead', 2, 3),
+    ];
+    const m = new AudioManager(
+      () => ctx,
+      () => 0,
+      timer,
+      { baseUrl: '/nyan-noodle/', fetch, manifest },
+    );
+    await m.unlock(); // classic unlock first (no compressor -> classic graph reused)
+    m.enableLiveRuntime();
+    await vi.waitFor(() => expect(m.snapshot().loader.loaded).toBe(2));
+    expect(fetched.some((u) => u.includes('festival'))).toBe(false);
+    m.setMusicState('service');
+    m.startMusic();
+    expect(sources.length).toBeGreaterThan(0);
+    expect(oscillators).toHaveLength(0);
+    m.setMusicState('festival');
+    await vi.waitFor(() => expect(m.snapshot().loader.loaded).toBe(3));
+    // Dispose resets intent; re-enabling on the same classic graph reloads p0+p1 and wires stems.
+    const beforeRe = sources.length;
+    m.disposeLiveRuntime();
+    m.enableLiveRuntime();
+    await vi.waitFor(() => expect(m.snapshot().loader.loaded).toBe(2));
+    m.setMusicState('service');
+    m.startMusic();
+    expect(sources.length).toBeGreaterThan(beforeRe);
+    m.setMusicState('festival');
+    await vi.waitFor(() => expect(m.snapshot().loader.loaded).toBe(3));
+    m.disposeLiveRuntime();
   });
 });

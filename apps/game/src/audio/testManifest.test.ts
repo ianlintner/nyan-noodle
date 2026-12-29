@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PRODUCTION_AUDIO_MANIFEST, resolveLiveManifest } from './assets';
+import {
+  PRODUCTION_AUDIO_MANIFEST,
+  isValidAssetId,
+  isValidAssetPath,
+  resolveAssetUrl,
+  resolveLiveManifest,
+} from './assets';
 import { isLoopbackHostname, parseAudioFixtureMode, resolveTestManifest } from './testManifest';
 
 afterEach(() => {
@@ -93,5 +99,59 @@ describe('manifest gating', () => {
     } finally {
       window.history.replaceState({}, '', orig);
     }
+  });
+});
+
+describe('audio manifest validation and URL resolution', () => {
+  it('accepts existing SFX names and exact music/<state>/<stem> IDs only', () => {
+    for (const id of [
+      'coins',
+      'servePerfect',
+      'music/service/base',
+      'music/lastCall/percussion',
+      'music/festival/lead',
+    ])
+      expect(isValidAssetId(id)).toBe(true);
+    for (const id of [
+      'unknown',
+      'music/unknown/base',
+      'music/service/drums',
+      'music/service/base/extra',
+      '__proto__',
+    ])
+      expect(isValidAssetId(id)).toBe(false);
+  });
+
+  it('rejects traversal, absolute, scheme, query, hash, and encoded paths', () => {
+    expect(isValidAssetPath('assets/audio/sfx/coins.webm')).toBe(true);
+    for (const bad of [
+      'assets/audio/',
+      '/assets/audio/coins.webm',
+      'assets/audio/../secret.webm',
+      'assets/audio/%2e%2e/secret.webm',
+      'https://evil.example/assets/audio/coins.webm',
+      '//evil.example/assets/audio/coins.webm',
+      'assets/audio/coins.webm?x=1',
+      'assets/audio/coins.webm#frag',
+      'assets/audio/a\\b.webm',
+    ])
+      expect(isValidAssetPath(bad)).toBe(false);
+  });
+
+  it('preserves /nyan-noodle/ subpath and forbids changing authority', () => {
+    const p = 'assets/audio/sfx/coins.webm';
+    expect(resolveAssetUrl('/nyan-noodle/', p)).toBe(`/nyan-noodle/${p}`);
+    expect(resolveAssetUrl('/nyan-noodle', p)).toBe(`/nyan-noodle/${p}`);
+    expect(resolveAssetUrl('https://host.test/nyan-noodle/', p)).toBe(
+      `https://host.test/nyan-noodle/${p}`,
+    );
+    for (const bad of [
+      '//evil.test/nyan-noodle/',
+      '/.//evil.test/',
+      '/a/..//evil.test/',
+      'https://user:pass@host.test/nyan-noodle/',
+    ])
+      expect(resolveAssetUrl(bad, p)).toBeNull();
+    expect(resolveAssetUrl('/nyan-noodle/', 'assets/audio/../../etc/passwd')).toBeNull();
   });
 });

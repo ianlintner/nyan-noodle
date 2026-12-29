@@ -2,9 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   FETCH_TIMEOUT_MS,
   createAudioLoader,
-  isValidAssetId,
-  isValidAssetPath,
-  resolveAssetUrl,
   type AudioFetchLike,
   type AudioManifestEntry,
 } from './sprites';
@@ -59,48 +56,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('audio manifest validation and URL resolution', () => {
-  it('accepts existing SFX names and exact music/<state>/<stem> IDs only', () => {
-    expect(isValidAssetId('coins')).toBe(true);
-    expect(isValidAssetId('servePerfect')).toBe(true);
-    expect(isValidAssetId('music/service/base')).toBe(true);
-    expect(isValidAssetId('music/lastCall/percussion')).toBe(true);
-    expect(isValidAssetId('music/festival/lead')).toBe(true);
-    expect(isValidAssetId('unknown')).toBe(false);
-    expect(isValidAssetId('music/unknown/base')).toBe(false);
-    expect(isValidAssetId('music/service/drums')).toBe(false);
-    expect(isValidAssetId('music/service/base/extra')).toBe(false);
-    expect(isValidAssetId('__proto__')).toBe(false);
-  });
-
-  it('rejects traversal, absolute, scheme, query, hash, and encoded paths', () => {
-    expect(isValidAssetPath('assets/audio/sfx/coins.webm')).toBe(true);
-    expect(isValidAssetPath('assets/audio/')).toBe(false);
-    expect(isValidAssetPath('/assets/audio/coins.webm')).toBe(false);
-    expect(isValidAssetPath('assets/audio/../secret.webm')).toBe(false);
-    expect(isValidAssetPath('assets/audio/%2e%2e/secret.webm')).toBe(false);
-    expect(isValidAssetPath('https://evil.example/assets/audio/coins.webm')).toBe(false);
-    expect(isValidAssetPath('//evil.example/assets/audio/coins.webm')).toBe(false);
-    expect(isValidAssetPath('assets/audio/coins.webm?x=1')).toBe(false);
-    expect(isValidAssetPath('assets/audio/coins.webm#frag')).toBe(false);
-    expect(isValidAssetPath('assets/audio/a\\b.webm')).toBe(false);
-  });
-
-  it('preserves /nyan-noodle/ subpath and forbids changing authority', () => {
-    expect(resolveAssetUrl('/nyan-noodle/', 'assets/audio/sfx/coins.webm')).toBe(
-      '/nyan-noodle/assets/audio/sfx/coins.webm',
-    );
-    expect(resolveAssetUrl('/nyan-noodle', 'assets/audio/sfx/coins.webm')).toBe(
-      '/nyan-noodle/assets/audio/sfx/coins.webm',
-    );
-    expect(resolveAssetUrl('https://host.test/nyan-noodle/', 'assets/audio/sfx/coins.webm')).toBe(
-      'https://host.test/nyan-noodle/assets/audio/sfx/coins.webm',
-    );
-    expect(resolveAssetUrl('//evil.test/nyan-noodle/', 'assets/audio/sfx/coins.webm')).toBeNull();
-    expect(resolveAssetUrl('/nyan-noodle/', 'assets/audio/../../etc/passwd')).toBeNull();
-  });
-
-  it('rejects duplicate IDs, bad shapes, negative offsets, and non-positive durations before fetch', async () => {
+describe('audio manifest validation', () => {
+  it('rejects duplicate IDs (including malformed twins), bad shapes, negative offsets, and non-positive durations', async () => {
     const fetch = vi.fn<AudioFetchLike>(async () => okRes());
     const decode = vi.fn(async () => buf(1));
     const loader = createAudioLoader({
@@ -110,6 +67,8 @@ describe('audio manifest validation and URL resolution', () => {
       manifest: [
         coins,
         make({ webm: 'assets/audio/sfx/coins-dup.webm' }),
+        make({ id: 'meow' }),
+        { ...make({ id: 'meow' }), extra: 1 } as unknown as AudioManifestEntry,
         make({ ...serviceBase, startSeconds: -0.1 }),
         make({ ...festivalLead, durationSeconds: 0 }),
         { ...make({ id: 'click' }), extra: 1 } as unknown as AudioManifestEntry,
@@ -117,12 +76,10 @@ describe('audio manifest validation and URL resolution', () => {
         make({ id: 'alias-bad' }),
       ],
     });
-    await loader.loadPhase(0);
-    await loader.loadPhase(1);
-    await loader.loadPhase(2);
+    await Promise.all([loader.loadPhase(0), loader.loadPhase(1), loader.loadPhase(2)]);
     expect(fetch).not.toHaveBeenCalled();
     expect(decode).not.toHaveBeenCalled();
-    expect(loader.snapshot()).toMatchObject({ pending: 0, loaded: 0, failed: 7 });
+    expect(loader.snapshot()).toMatchObject({ pending: 0, loaded: 0, failed: 9 });
   });
 });
 
@@ -173,7 +130,7 @@ describe('createAudioLoader behavior', () => {
 
   it('falls back once to M4A when WebM fetch or decode fails', async () => {
     const m4aBuf = buf(0.2);
-    const fetch = vi.fn<AudioFetchLike>(async (url) =>
+    const fetch = vi.fn<AudioFetchLike>(async (url: string) =>
       url.endsWith('.webm') ? notFound() : okRes(2),
     );
     const decode = vi.fn(async () => m4aBuf);
@@ -196,7 +153,6 @@ describe('createAudioLoader behavior', () => {
       selectedFormats: { coins: 'm4a' },
     });
 
-    // Also verify WebM decode rejection falls back once to M4A.
     const fetch2 = vi.fn<AudioFetchLike>(async (url) => okRes(url.endsWith('.webm') ? 1 : 2));
     const decode2 = vi.fn(async (data: ArrayBuffer) => {
       if (new Uint8Array(data)[0] === 1) throw new Error('corrupt webm');
@@ -266,19 +222,62 @@ describe('createAudioLoader behavior', () => {
     });
   });
 
-  it('rejects a decoded slice whose end exceeds the buffer duration', async () => {
+  it('rejects slices past or at the buffer end (even within epsilon)', async () => {
     const fetch = vi.fn<AudioFetchLike>(async () => okRes(1));
     const decode = vi.fn(async () => buf(0.2));
     const loader = createAudioLoader({
       baseUrl: '/nyan-noodle/',
       fetch,
       decode,
-      manifest: [{ ...coins, durationSeconds: 1000 }],
+      manifest: [
+        { ...coins, durationSeconds: 1000 },
+        make({ id: 'click', startSeconds: 0.2, durationSeconds: 1e-7 }),
+      ],
     });
     await loader.loadPhase(0);
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(loader.get('coins')).toBeNull();
-    expect(loader.snapshot()).toMatchObject({ loaded: 0, failed: 1, sliceFailed: 1 });
+    expect(loader.get('click')).toBeNull();
+    expect(loader.snapshot()).toMatchObject({ loaded: 0, failed: 2, sliceFailed: 2 });
+  });
+
+  it('fetches and decodes a shared sprite URL once across cues and phases', async () => {
+    const shared = buf(0.5);
+    const fetch = vi.fn<AudioFetchLike>(async () => okRes(1));
+    const decode = vi.fn(async () => shared);
+    const sprite = { webm: 'assets/audio/sfx/core.webm', m4a: 'assets/audio/sfx/core.m4a' };
+    const loader = createAudioLoader({
+      baseUrl: '/nyan-noodle/',
+      fetch,
+      decode,
+      manifest: [
+        make({ id: 'coins', phase: 0, ...sprite, startSeconds: 0, durationSeconds: 0.05 }),
+        make({ id: 'click', phase: 0, ...sprite, startSeconds: 0.1, durationSeconds: 0.05 }),
+        make({ id: 'boil', phase: 1, ...sprite, startSeconds: 0.2, durationSeconds: 0.05 }),
+      ],
+    });
+    await loader.loadPhase(0);
+    await loader.loadPhase(1);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(decode).toHaveBeenCalledTimes(1);
+    expect(loader.get('coins')?.buffer).toBe(shared);
+    expect(loader.get('click')?.buffer).toBe(shared);
+    expect(loader.get('boil')?.buffer).toBe(shared);
+  });
+
+  it('caches shared failed sprite URLs without retrying per cue', async () => {
+    const fetch = vi.fn<AudioFetchLike>(async () => notFound());
+    const decode = vi.fn(async () => buf(0.2));
+    const sprite = { webm: 'assets/audio/sfx/miss.webm', m4a: 'assets/audio/sfx/miss.m4a' };
+    const loader = createAudioLoader({
+      baseUrl: '/nyan-noodle/',
+      fetch,
+      decode,
+      manifest: [make({ id: 'coins', ...sprite }), make({ id: 'click', ...sprite })],
+    });
+    await loader.loadPhase(0);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(loader.snapshot()).toMatchObject({ loaded: 0, failed: 2, webmFailed: 2, m4aFailed: 2 });
   });
 
   it('orders phase 1 after phase 0 settles and keeps phase 2 on explicit demand', async () => {
