@@ -1,6 +1,6 @@
 /** Save import and shop changes on the live bridge (NN-G4.1). */
 import { describe, expect, it } from 'vitest';
-import { createSimState, defaultItems, type ShopTierId } from '@nyan-noodle/sim';
+import { createSimState, defaultItems, live, type ShopTierId } from '@nyan-noodle/sim';
 import {
   DEFAULT_CHOICE,
   LiveBridge,
@@ -99,6 +99,104 @@ describe('importing a save during service', () => {
     expect(() => b.replaceSave(broken)).toThrow(/layout/);
     expect(b.getState().phase).toBe('service');
     expect(b.getState().day!.tick).toBe(tick);
+  });
+
+  const playWithMasterPolicy = (b: LiveBridge): void => {
+    const policy = live.makePolicy('master');
+    for (let i = 0; i < 2000 && b.getState().phase === 'service'; i++) {
+      const { preDayState, day } = b.getState();
+      for (const cmd of policy(preDayState!, day!)) b.enqueue(cmd);
+      b.advance(100);
+    }
+  };
+  const recordImportCallbacks = (b: LiveBridge) => {
+    const seen: Array<{
+      kind: string;
+      firstServedAtMs: number | null;
+      firstRewardAtMs: number | null;
+    }> = [];
+    b.subscribe((notice) => {
+      const debug = b.getDebugState();
+      seen.push({
+        kind: notice.kind,
+        firstServedAtMs: debug.firstServedAtMs,
+        firstRewardAtMs: debug.firstRewardAtMs,
+      });
+    });
+    return seen;
+  };
+  const expectBothDiscardedInCallbacks = (
+    seen: ReturnType<typeof recordImportCallbacks>,
+    expectedKinds: string[],
+  ): void => {
+    expect(seen.map((s) => s.kind)).toEqual(expectedKinds);
+    expect(seen.length).toBeGreaterThan(0);
+    for (const entry of seen) {
+      expect(entry.firstServedAtMs).toBeNull();
+      expect(entry.firstRewardAtMs).toBeNull();
+    }
+  };
+
+  it.each(['service', 'closing', 'morning'] as const)(
+    'discards both timestamps during every callback and after return when importing in %s',
+    (startingPhase) => {
+      const b = inService();
+      // Step until both debug timestamps are latched, staying in service for
+      // the service case; then drive to closing / morning as needed.
+      const policy = live.makePolicy('master');
+      for (
+        let i = 0;
+        i < 2000 &&
+        (b.getDebugState().firstServedAtMs === null || b.getDebugState().firstRewardAtMs === null);
+        i++
+      ) {
+        if (b.getState().phase !== 'service') break;
+        const { preDayState, day } = b.getState();
+        for (const cmd of policy(preDayState!, day!)) b.enqueue(cmd);
+        b.advance(100);
+      }
+      if (startingPhase !== 'service') playWithMasterPolicy(b);
+      if (startingPhase === 'morning') {
+        expect(b.getState().phase).toBe('closing');
+        b.nextDay();
+      }
+      expect(b.getState().phase).toBe(startingPhase);
+      expect(b.getDebugState().served).toBeGreaterThan(0);
+      expect(b.getDebugState().firstServedAtMs).not.toBeNull();
+      expect(b.getDebugState().firstRewardAtMs).not.toBeNull();
+      const seen = recordImportCallbacks(b);
+      b.replaceSave(saveAt('ramen-bar'));
+      expectBothDiscardedInCallbacks(
+        seen,
+        startingPhase === 'service' ? ['save', 'phase', 'shop'] : ['save', 'shop'],
+      );
+      const debug = b.getDebugState();
+      expect(debug.firstServedAtMs).toBeNull();
+      expect(debug.firstRewardAtMs).toBeNull();
+    },
+  );
+
+  it('keeps both timestamps when the imported save is refused', () => {
+    const b = inService();
+    const policy = live.makePolicy('master');
+    for (let i = 0; i < 2000 && b.getState().phase === 'service'; i++) {
+      const { preDayState, day } = b.getState();
+      for (const cmd of policy(preDayState!, day!)) b.enqueue(cmd);
+      b.advance(100);
+    }
+    const before = b.getDebugState();
+    expect(before.firstServedAtMs).not.toBeNull();
+    expect(before.firstRewardAtMs).not.toBeNull();
+    const notices: BridgeNotice[] = [];
+    b.subscribe((n) => notices.push(n));
+    const broken = saveAt('stall', {
+      state: { ...createSimState(7, 'stall'), items: defaultItems('grand-hall') },
+    });
+    expect(() => b.replaceSave(broken)).toThrow(/layout/);
+    expect(notices).toEqual([]);
+    expect(b.getState().phase).toBe(before.phase);
+    expect(b.getDebugState().firstServedAtMs).toBe(before.firstServedAtMs);
+    expect(b.getDebugState().firstRewardAtMs).toBe(before.firstRewardAtMs);
   });
 });
 
