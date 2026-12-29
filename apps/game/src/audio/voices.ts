@@ -22,7 +22,7 @@ interface Playback {
 
 /** Prepare a silent source first. Activation may only follow retirement of a victim. */
 interface ScheduledRequest extends Policy {
-  start(token: VoiceToken): (Playback & { activate(): void }) | null;
+  start(token: VoiceToken, atMs: number): (Playback & { activate(): void }) | null;
 }
 
 const priorities: Record<SfxName, Priority> = {
@@ -71,7 +71,7 @@ export function createVoiceController(
   stalled?: () => boolean,
 ) {
   const active = new Map<VoiceToken, Active>();
-  const lastStart = new Map<SfxName, number>();
+  const lastStart = new Map<SfxName, { wall: number; audio: number }>();
   let lastMs = 0;
   let lastPlayback = 0;
   let busy = false;
@@ -135,8 +135,15 @@ export function createVoiceController(
       // would start at one frozen timestamp. Reject instead of stacking cues.
       if (stalled?.()) return null;
       const previous = lastStart.get(cue);
-      if (previous !== undefined && lastMs - previous < cooldown(cue, fastForward?.() ?? false))
-        return null;
+      const gap = cooldown(cue, fastForward?.() ?? false);
+      if (previous && lastMs - previous.wall < gap) return null;
+      // Cooldowns govern admission. Also space scheduled starts on the audio timeline:
+      // accepting two coins during a suspension must not stack them on the same sample.
+      const atMs =
+        previous && 'start' in request
+          ? Math.max(lastPlayback, previous.audio + gap)
+          : lastPlayback;
+      if (!Number.isFinite(atMs)) return null;
 
       const entries = [...active.values()];
       const voiceFull =
@@ -160,13 +167,13 @@ export function createVoiceController(
       pending = token;
       const source =
         'start' in request
-          ? request.start(token)
+          ? request.start(token, atMs)
           : { endMs: lastPlayback + request.durationMs, stop: () => request.stop(), activate() {} };
       if (!source || typeof source.stop !== 'function') return null;
       if (
         typeof source.activate !== 'function' ||
         !Number.isFinite(source.endMs) ||
-        source.endMs <= lastPlayback ||
+        source.endMs <= atMs ||
         session !== generation ||
         pending !== token
       ) {
@@ -193,7 +200,7 @@ export function createVoiceController(
         endMs: source.endMs,
         stop: () => source.stop(),
       });
-      lastStart.set(cue, lastMs);
+      lastStart.set(cue, { wall: lastMs, audio: atMs });
       return token;
     } catch {
       // A failed preparation never commits a victim, cooldown or place.

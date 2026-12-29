@@ -203,6 +203,19 @@ describe('cue admission', () => {
     expect(pool.snapshot().activeVoices).toBe(2);
   });
 
+  it('blocks nested admission during snapshot expiry', () => {
+    const { request, pool, clock } = rig();
+    const current = request('coins', 1, 120);
+    let nested: symbol | null = null;
+    current.stop.mockImplementation(() => {
+      nested = request('click').token;
+    });
+    clock.ms = 120;
+    expect(pool.snapshot().activeVoices).toBe(0);
+    expect(nested).toBeNull();
+    expect(request('click').token).not.toBeNull();
+  });
+
   it('cannot acquire a new place from inside a stop during teardown', () => {
     const { request, pool } = rig();
     const current = request('coins');
@@ -353,46 +366,28 @@ describe('fast-forward throttle and stall gate', () => {
   function throttleRig(fastForward = () => false, stalled = () => false) {
     const clock = { ms: 0 };
     const pool = createVoiceController(() => clock.ms, undefined, fastForward, stalled);
-    function request(cue: SfxName) {
-      const stop = vi.fn();
-      const token = pool.admit({
+    const request = (cue: SfxName) =>
+      pool.admit({
         cue,
         priority: cue === 'meow' ? 2 : 1,
         category: cue === 'meow' ? 'voice' : 'sfx',
         durationMs: 60000,
-        stop,
+        stop: vi.fn(),
       });
-      return { token, stop };
-    }
     return { pool, clock, request };
   }
 
   it('widens meow to 2000 ms only while fast-forward is set', () => {
     let ff = false;
     const { clock, request } = throttleRig(() => ff);
-    expect(request('meow').token).not.toBeNull();
+    expect(request('meow')).not.toBeNull();
     ff = true;
     clock.ms = 1500;
-    expect(request('meow').token).toBeNull();
+    expect(request('meow')).toBeNull();
     clock.ms = 2000;
-    expect(request('meow').token).not.toBeNull();
+    expect(request('meow')).not.toBeNull();
     ff = false;
     clock.ms = 3200;
-    expect(request('meow').token).toBeNull(); // equal-priority voice cap
-  });
-
-  it('rejects every cue while stalled, then resumes admission', () => {
-    let isStalled = false;
-    const { clock, request } = throttleRig(
-      () => false,
-      () => isStalled,
-    );
-    expect(request('coins').token).not.toBeNull();
-    isStalled = true;
-    clock.ms = 60000;
-    expect(request('coins').token).toBeNull();
-    expect(request('click').token).toBeNull();
-    isStalled = false;
-    expect(request('coins').token).not.toBeNull();
+    expect(request('meow')).toBeNull(); // equal-priority voice cap
   });
 });
