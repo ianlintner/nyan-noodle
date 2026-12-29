@@ -82,3 +82,42 @@ describe('catalog layout (NN-G4.4)', () => {
     });
   }
 });
+
+describe('catalog layout holds at every checked size, normal and large UI', () => {
+  const sizes: readonly [number, number, number][] = [
+    [1440, 900, 1],
+    [1920, 1080, 1],
+    [1280, 720, 1],
+    [390, 844, 3],
+    [844, 390, 3],
+    [360, 640, 3],
+  ];
+  const gap = (a: Rect, b: Rect): number =>
+    Math.max(b.x - a.x - a.w, a.x - b.x - b.w, b.y - a.y - a.h, a.y - b.y - b.h);
+  for (const [w, h, dpr] of sizes)
+    for (const largeUi of [false, true])
+      it(`${w}x${h}${largeUi ? ' large' : ''}: targets are inside the sheet and apart`, () => {
+        const vp = computeViewport(w, h, dpr, NO_INSETS, { largeUi });
+        const { hudTop, gearBtn } = layout(vp);
+        const l = catalogLayout(vp, hudTop);
+        expect(l.sheet.x).toBeGreaterThanOrEqual(0);
+        expect(l.sheet.x + l.sheet.w).toBeLessThanOrEqual(vp.uiW);
+        expect(l.sheet.y).toBeGreaterThanOrEqual(hudTop.y + hudTop.h);
+        expect(l.sheet.y + l.sheet.h).toBeLessThanOrEqual(vp.uiH);
+        const targets = [l.close, ...l.tabs, ...l.cardCta, l.prev, l.next];
+        for (const [i, a] of targets.entries()) {
+          expect(a.w).toBeGreaterThanOrEqual(32);
+          expect(a.h).toBeGreaterThanOrEqual(32);
+          expect(a.x).toBeGreaterThanOrEqual(l.sheet.x);
+          expect(a.y).toBeGreaterThanOrEqual(l.sheet.y);
+          expect(a.x + a.w).toBeLessThanOrEqual(l.sheet.x + l.sheet.w);
+          expect(a.y + a.h).toBeLessThanOrEqual(l.sheet.y + l.sheet.h);
+          for (const b of targets.slice(i + 1)) expect(gap(a, b)).toBeGreaterThanOrEqual(6);
+        }
+        expect(l.morningEntry.x + l.morningEntry.w).toBeLessThanOrEqual(vp.uiW);
+        expect(gap(l.morningEntry, gearBtn)).toBeGreaterThanOrEqual(6);
+        const slots = morningSlots(vp);
+        expect(slots, 'all three morning cards').toHaveLength(3);
+        for (const slot of slots) expect(gap(l.morningEntry, slot)).toBeGreaterThanOrEqual(4);
+      });
+});

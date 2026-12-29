@@ -1,365 +1,275 @@
-/** NN-G4.4 catalogue acceptance: seats, persistence, tier-up, closing, screenshots. */
-import path from 'node:path';
+/** NN-G4.4 catalogue as a player uses it: money, double taps, rotation, saves, seats. */
+import { expect, test } from '../browserTest';
+import { createSimState, masteryCost, type SimState } from '@nyan-noodle/sim';
 import {
-  expect,
-  test,
-  type Browser,
-  type BrowserContext,
-  type Page,
-  type TestInfo,
-} from '../browserTest';
-import { createSimState } from '@nyan-noodle/sim';
-import { REFERENCE_VIEWPORTS } from './viewports';
+  ANDROID,
+  EARLY,
+  LAPTOP,
+  PHONE,
+  bridge,
+  coins,
+  drawn,
+  expectCleanSheet,
+  ids,
+  openShop,
+  phase,
+  play,
+  press,
+  ready,
+  rectOf,
+  saveFile,
+  shot,
+  tap,
+  waitPhase,
+  wallet,
+  finishDay,
+  type Game,
+} from './catalogHarness';
 
-const BASE = process.env.E2E_BASE_PATH ?? '/';
-type Ref = (typeof REFERENCE_VIEWPORTS)[number];
-type Rect = { x: number; y: number; w: number; h: number };
-type Target = { id: string; group: string; zone: string; uiW: number; uiH: number; cssRect: Rect };
-type Snapshot = { targets: Target[]; texts: Array<{ id: string; text: string }> };
 type Hooks = {
-  __nyanV2?: {
-    sceneStarts?: number;
-    bridgeState?: () => {
-      phase: string;
-      tick: number;
-      served: number;
-      waitingCats: number;
-      waitingSeats: readonly number[];
-    };
-    bridgeAdvance?: (deltaMs: number) => void;
-    bridgeWallet?: () => { coins: number };
-    bridgeCommands?: () => Array<{ cmd: { t: string } }>;
-    drawnText?: (id: string) => string | undefined;
+  __nyanV2: {
+    bridgeState: () => { waitingSeats: readonly number[] };
+    bridgeAdvance: (ms: number) => void;
   };
-  __nyanUi?: { snapshot: () => Snapshot };
-  __nyanScene?: { openCatalog?: () => void };
 };
-const snap = (p: Page): Promise<Snapshot> =>
-  p.evaluate(() => (window as unknown as Hooks).__nyanUi!.snapshot!());
-const openCatalog = (p: Page): Promise<void> =>
-  p.evaluate(() => (window as unknown as Hooks).__nyanScene!.openCatalog!());
-const coins = (p: Page): Promise<number> =>
-  p.evaluate(() => (window as unknown as Hooks).__nyanV2!.bridgeWallet!().coins);
-const drawn = (p: Page, id: string): Promise<string | undefined> =>
-  p.evaluate((key) => (window as unknown as Hooks).__nyanV2!.drawnText!(key), id);
-const RICH_SAVE = (() => {
-  const state = createSimState(42, 'cart');
-  return {
-    format: 'nyan-noodle-save-v2',
-    v2Version: 1,
-    savedAt: '2024-01-01T00:00:00.000Z',
-    ftueDone: true,
-    pace: '1.5x',
-    manualServe: true,
-    state: { ...state, economy: { ...state.economy, fishCoins: 5000 } },
-  };
-})();
+const RICH = saveFile(wallet(EARLY, 5000, 1));
 
-async function open(
-  browser: Browser,
-  info: TestInfo,
-  ref: Ref,
-  save: unknown = RICH_SAVE,
-  seedOnce = false,
-): Promise<{ page: Page; context: BrowserContext }> {
-  const context = await browser.newContext({
-    baseURL: info.project.use.baseURL,
-    viewport: ref.viewport,
-    deviceScaleFactor: ref.deviceScaleFactor,
-    hasTouch: ref.hasTouch,
-  });
-  await context.addInitScript(
-    (args: { save: unknown; seedOnce: boolean }) => {
-      if (location.protocol.startsWith('http')) {
-        if (args.seedOnce) {
-          if (sessionStorage.getItem('catalog-seeded')) return;
-          sessionStorage.setItem('catalog-seeded', '1');
-        }
-        localStorage.setItem('nyan-noodle/save-v2', JSON.stringify(args.save));
-      }
-    },
-    { save, seedOnce },
-  );
-  const page = await context.newPage();
-  page.on('dialog', (d) => void d.dismiss());
-  await page.goto(`${BASE}?v2=1&seed=42`);
-  await page.waitForFunction(
-    () =>
-      (window as unknown as Hooks).__nyanV2?.sceneStarts === 1 &&
-      typeof (window as unknown as Hooks).__nyanScene?.openCatalog === 'function',
-    undefined,
-    { timeout: 40_000 },
-  );
-  return { page, context };
+/**
+ * Two complete presses on the same spot, 90 ms apart. Sent over CDP without waiting for the
+ * game, as a finger would: a slow test machine must not stretch them into two separate taps.
+ */
+async function doubleTap(game: Game, id: string): Promise<void> {
+  const r = await rectOf(game.page, id);
+  const [x, y] = [r.x + r.w / 2, r.y + r.h / 2];
+  const cdp = await game.page.context().newCDPSession(game.page);
+  const once = (): Promise<unknown>[] => {
+    if (game.size.touch)
+      return [
+        cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }),
+        cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }),
+      ];
+    const mouse = { x, y, button: 'left', clickCount: 1 } as const;
+    return [
+      cdp.send('Input.dispatchMouseEvent', { ...mouse, type: 'mousePressed' }),
+      cdp.send('Input.dispatchMouseEvent', { ...mouse, type: 'mouseReleased' }),
+    ];
+  };
+  const first = once();
+  await new Promise((done) => setTimeout(done, 90));
+  await Promise.all([...first, ...once()]);
+  await cdp.detach();
 }
-const tap = async (p: Page, id: string): Promise<void> => {
-  const t = (await snap(p)).targets.find((v) => v.id === id);
-  if (!t) return;
-  await p.mouse.click(t.cssRect.x + t.cssRect.w / 2, t.cssRect.y + t.cssRect.h / 2);
+
+/** Stall with two of its four stools taken out. */
+const shortOfSeats = (fishCoins: number): SimState => {
+  const state = createSimState(42, 'stall');
+  const stools = state.items.filter((i) => i.kind === 'stool').sort((a, b) => a.x - b.x);
+  const drop = new Set(stools.slice(-2).map((i) => i.id));
+  return wallet({ ...state, items: state.items.filter((i) => !drop.has(i.id)) }, fishCoins, 0);
 };
-test.describe('v2 catalogue acceptance (NN-G4.4)', () => {
-  // Seed helpers -----------------------------------------------------------
-  const withEconomy = (state: ReturnType<typeof createSimState>, coins: number, stars: number) => ({
-    format: 'nyan-noodle-save-v2',
-    v2Version: 1,
-    savedAt: '2024-01-01T00:00:00.000Z',
-    ftueDone: true,
-    pace: '1.5x',
-    manualServe: true,
-    state: { ...state, economy: { ...state.economy, fishCoins: coins, reputation: stars } },
-  });
-  const STARRED_SAVE = withEconomy(createSimState(42, 'cart'), 5000, 1);
-  // Stall (4 seats) with the two furthest stools removed and exactly one stool
-  // (20c) in the wallet: Add Seats must buy one of the two missing seats and
-  // then report the next one as unaffordable.
-  const SEAT_SAVE = (() => {
-    const state = createSimState(42, 'stall');
-    const stools = state.items.filter((i) => i.kind === 'stool').sort((a, b) => a.x - b.x);
-    const drop = new Set(stools.slice(-2).map((i) => i.id));
-    return withEconomy({ ...state, items: state.items.filter((i) => !drop.has(i.id)) }, 20, 0);
-  })();
 
-  const waitPhase = async (p: Page, expected: string): Promise<void> => {
-    await p.waitForFunction(
-      (want) => (window as unknown as Hooks).__nyanV2!.bridgeState!().phase === want,
-      expected,
-      { timeout: 20_000 },
-    );
-  };
-  /** Drive the sim deterministically until `expected` phase (no wall clock). */
-  const sweepToPhase = async (p: Page, expected: string): Promise<void> => {
-    await p.evaluate((want) => {
-      const h = window as unknown as Hooks;
-      for (let i = 0; i < 3000 && h.__nyanV2!.bridgeState!().phase !== want; i++)
-        h.__nyanV2!.bridgeAdvance!(500);
-    }, expected);
-    await waitPhase(p, expected);
-  };
-  /** Sweep until a cat is waiting at `seatIndex`; returns whether it happened. */
-  const sweepToSeat = async (p: Page, seatIndex: number): Promise<boolean> =>
-    p.evaluate((want) => {
-      const h = window as unknown as Hooks;
-      for (let i = 0; i < 1600; i++) {
-        const s = h.__nyanV2!.bridgeState!();
-        if (s.phase !== 'service') break;
-        if (s.waitingSeats.includes(want)) return true;
-        h.__nyanV2!.bridgeAdvance!(250);
-      }
-      return h.__nyanV2!.bridgeState!().waitingSeats.includes(want);
-    }, seatIndex);
+test.describe('v2 catalogue play (NN-G4.4)', () => {
+  test.setTimeout(120_000);
 
-  test('phone-portrait: Add Seats buys what fits, then disables, and a cat sits in the new seat', async ({
-    browser,
-  }, info) => {
-    const ref = REFERENCE_VIEWPORTS.find((r) => r.label === 'phone-portrait')!;
-    const { page, context } = await open(browser, info, ref, SEAT_SAVE);
-    try {
-      await tap(page, 'title.play');
-      await waitPhase(page, 'morning');
-      await tap(page, 'morning.catalog');
-      await expect
-        .poll(async () => (await snap(page)).targets.map((t) => t.id))
-        .toContain('sheet.close');
-      await tap(page, 'catalog.tab.3');
-      await expect.poll(() => drawn(page, 'catalog.card.1.title')).toBe('Add Seats');
-      expect(await drawn(page, 'catalog.card.1.cta.label')).toBe('Add Seat 20c');
-      const tierCard = await drawn(page, 'catalog.card.0.title');
-      const before = await coins(page);
-      await tap(page, 'catalog.card.1.cta');
-      await expect.poll(() => drawn(page, 'catalog.status')).toBe('Added +1 seats');
-      expect(await coins(page)).toBe(before - 20);
-      // One seat still missing but the wallet is empty: the same card stays,
-      // now unaffordable and its CTA must not charge again.
-      await expect.poll(() => drawn(page, 'catalog.card.1.cta.label')).toBe('Add Seat 20c');
-      await tap(page, 'catalog.card.1.cta');
-      expect(await coins(page)).toBe(0);
-      expect(await drawn(page, 'catalog.card.0.title')).toBe(tierCard);
-      await tap(page, 'sheet.close');
-      await tap(page, 'morning.card.0');
-      await waitPhase(page, 'service');
-      // The bought stool is the third active seat (index 2); a waiting cat
-      // must be able to sit in it and be focusable by a real tap.
-      expect(await sweepToSeat(page, 2), 'a cat waits at the newly purchased seat').toBe(true);
-      const beforeCmds = await page.evaluate(
-        () => (window as unknown as Hooks).__nyanV2!.bridgeCommands!().length,
-      );
-      await tap(page, 'world.cat.2');
-      await page.evaluate(() => (window as unknown as Hooks).__nyanV2!.bridgeAdvance!(200));
-      const cmds = await page.evaluate(
-        (from) => (window as unknown as Hooks).__nyanV2!.bridgeCommands!().slice(from),
-        beforeCmds,
-      );
-      expect(cmds.some((c) => c.cmd.t === 'focus')).toBe(true);
-    } finally {
-      await context.close();
-    }
-  });
-
-  test('phone-portrait: Add Seats at capacity reads Seats Full and never charges', async ({
-    browser,
-  }, info) => {
-    const ref = REFERENCE_VIEWPORTS.find((r) => r.label === 'phone-portrait')!;
-    const { page, context } = await open(browser, info, ref);
-    try {
-      await tap(page, 'title.play');
-      await waitPhase(page, 'morning');
-      await tap(page, 'morning.catalog');
-      await expect
-        .poll(async () => (await snap(page)).targets.map((t) => t.id))
-        .toContain('sheet.close');
-      await tap(page, 'catalog.tab.3');
-      await expect.poll(() => drawn(page, 'catalog.card.1.title')).toBe('Add Seats');
-      expect(await drawn(page, 'catalog.card.1.cta.label')).toBe('Seats Full');
-      const before = await coins(page);
-      await tap(page, 'catalog.card.1.cta');
-      await page.waitForTimeout(120);
-      expect(await coins(page)).toBe(before);
-    } finally {
-      await context.close();
-    }
-  });
-
-  test('phone-portrait: mastery and staff survive a reload', async ({ browser }, info) => {
-    const ref = REFERENCE_VIEWPORTS.find((r) => r.label === 'phone-portrait')!;
-    const { page, context } = await open(browser, info, ref, STARRED_SAVE, true);
-    try {
-      await tap(page, 'title.play');
-      await waitPhase(page, 'morning');
-      await tap(page, 'morning.catalog');
-      await expect
-        .poll(async () => (await snap(page)).targets.map((t) => t.id))
-        .toContain('sheet.close');
-      await tap(page, 'catalog.card.0.cta');
-      await expect.poll(() => drawn(page, 'catalog.card.0.body')).toBe('L1 ●○○○○');
-      await tap(page, 'catalog.tab.2');
-      const hireTitle = await drawn(page, 'catalog.card.0.title');
-      expect(hireTitle).toBeTruthy();
-      await tap(page, 'catalog.card.0.cta');
-      await expect.poll(() => drawn(page, 'catalog.status')).toBe('New cat hired');
-      await page.reload();
-      await page.waitForFunction(
-        () =>
-          (window as unknown as Hooks).__nyanV2?.sceneStarts === 1 &&
-          typeof (window as unknown as Hooks).__nyanScene?.openCatalog === 'function',
-        undefined,
-        { timeout: 40_000 },
-      );
-      await openCatalog(page);
-      await expect.poll(() => drawn(page, 'catalog.card.0.body')).toBe('L1 ●○○○○');
-      await tap(page, 'catalog.tab.2');
-      await expect.poll(() => drawn(page, 'catalog.card.0.body')).toContain('●○○○○');
-      expect(await drawn(page, 'catalog.card.0.body')).not.toBe('Hire a cat');
-    } finally {
-      await context.close();
-    }
-  });
-
-  test('phone-portrait: tier-up celebrates and the next tier follows', async ({
-    browser,
-  }, info) => {
-    const ref = REFERENCE_VIEWPORTS.find((r) => r.label === 'phone-portrait')!;
-    const { page, context } = await open(browser, info, ref, STARRED_SAVE);
-    try {
-      await tap(page, 'title.play');
-      await waitPhase(page, 'morning');
-      await tap(page, 'morning.catalog');
-      await expect
-        .poll(async () => (await snap(page)).targets.map((t) => t.id))
-        .toContain('sheet.close');
-      await tap(page, 'catalog.tab.3');
-      await expect.poll(() => drawn(page, 'catalog.card.0.title')).toBe('Stall');
-      const before = await coins(page);
-      await tap(page, 'catalog.card.0.cta');
-      await expect.poll(() => coins(page)).toBe(before - 80);
-      await expect.poll(() => drawn(page, 'tier.celebration.body')).toBe('Welcome to Stall!');
-      await page.screenshot({
-        path: path.resolve('test-results', 'phone-portrait--v2-tier-up.png'),
-      });
-      await expect.poll(() => drawn(page, 'catalog.card.0.title')).toBe('Small Shop');
-    } finally {
-      await context.close();
-    }
-  });
-
-  test('phone-portrait: closing report opens the catalogue', async ({ browser }, info) => {
-    const ref = REFERENCE_VIEWPORTS.find((r) => r.label === 'phone-portrait')!;
-    const { page, context } = await open(browser, info, ref);
-    try {
-      await tap(page, 'title.play');
-      await waitPhase(page, 'morning');
-      await tap(page, 'morning.card.0');
-      await waitPhase(page, 'service');
-      await sweepToPhase(page, 'closing');
-      await page.screenshot({
-        path: path.resolve('test-results', 'phone-portrait--v2-closing.png'),
-      });
-      await tap(page, 'closing.catalog');
-      await expect
-        .poll(async () => (await snap(page)).targets.map((t) => t.id))
-        .toContain('sheet.close');
-      expect(await drawn(page, 'catalog.title')).toBe('Catalogue');
-    } finally {
-      await context.close();
-    }
-  });
-
-  test('desktop-1920: mouse opens, switches tabs and closes the sheet', async ({
-    browser,
-  }, info) => {
-    const ref = REFERENCE_VIEWPORTS.find((r) => r.label === 'desktop-1920')!;
-    const { page, context } = await open(browser, info, ref);
-    try {
-      await tap(page, 'title.play');
-      await waitPhase(page, 'morning');
-      await tap(page, 'morning.catalog');
-      await expect
-        .poll(async () => (await snap(page)).targets.map((t) => t.id))
-        .toContain('sheet.close');
-      const recipes = await drawn(page, 'catalog.card.0.title');
-      await tap(page, 'catalog.tab.1');
-      await expect.poll(() => drawn(page, 'catalog.card.0.title')).not.toBe(recipes);
-      await tap(page, 'sheet.close');
-      expect((await snap(page)).targets.some((t) => t.id === 'sheet.close')).toBe(false);
-      await tap(page, 'morning.card.0');
-      await waitPhase(page, 'service');
-    } finally {
-      await context.close();
-    }
-  });
-
-  // Visual proof for Ian: morning, every tab, closing and tier-up at every
-  // reference size. Pull with --pull test-results and inspect one by one.
-  for (const ref of REFERENCE_VIEWPORTS) {
-    test(`${ref.label}: catalogue screenshots`, async ({ browser }, info) => {
-      test.setTimeout(120_000);
-      const { page, context } = await open(browser, info, ref, STARRED_SAVE);
-      const shots = path.resolve('test-results/catalogue-shots');
-      try {
-        await tap(page, 'title.play');
+  for (const size of [PHONE, LAPTOP]) {
+    test(`${size.label}: a double tap buys once, a later tap buys again`, async ({
+      browser,
+    }, info) => {
+      await play(browser, info, size, RICH, async (game) => {
+        const { page } = game;
+        await tap(game, 'title.play');
         await waitPhase(page, 'morning');
-        await page.screenshot({ path: path.join(shots, `${ref.label}--morning.png`) });
-        await tap(page, 'morning.catalog');
-        await expect
-          .poll(async () => (await snap(page)).targets.map((t) => t.id))
-          .toContain('sheet.close');
-        const tabNames = ['recipes', 'kitchen', 'staff', 'expand'];
-        for (let i = 0; i < 4; i++) {
-          if (i > 0) await tap(page, `catalog.tab.${i}`);
-          await page.waitForTimeout(120);
-          await page.screenshot({ path: path.join(shots, `${ref.label}--${tabNames[i]}.png`) });
-        }
-        // Tier-up from the Expand tab (starred save can afford the Stall).
-        await tap(page, 'catalog.card.0.cta');
-        await expect.poll(() => drawn(page, 'tier.celebration.body')).toBe('Welcome to Stall!');
-        await page.screenshot({ path: path.join(shots, `${ref.label}--tier-up.png`) });
-        await tap(page, 'sheet.close');
-        await tap(page, 'morning.card.0');
-        await waitPhase(page, 'service');
-        await sweepToPhase(page, 'closing');
-        await page.screenshot({ path: path.join(shots, `${ref.label}--closing.png`) });
-      } finally {
-        await context.close();
-      }
+        await doubleTap(game, 'morning.catalog');
+        await rectOf(page, 'sheet.close');
+        expect(await coins(page), 'opening the shop buys nothing').toBe(5000);
+        await doubleTap(game, 'catalog.card.0.cta');
+        await page.waitForTimeout(150);
+        expect(await coins(page)).toBe(5000 - masteryCost(0));
+        await page.waitForTimeout(600);
+        await tap(game, 'catalog.card.0.cta');
+        await expect.poll(() => coins(page)).toBe(5000 - masteryCost(0) - masteryCost(1));
+      });
     });
   }
+
+  test('360x640: a double tap on Close starts no day and skips no report', async ({
+    browser,
+  }, info) => {
+    await play(browser, info, ANDROID, RICH, async (game) => {
+      const { page } = game;
+      await openShop(game);
+      await doubleTap(game, 'sheet.close');
+      await page.waitForTimeout(600);
+      expect(await phase(page)).toBe('morning');
+      await tap(game, 'morning.card.0');
+      await waitPhase(page, 'service');
+      await finishDay(page);
+      await tap(game, 'closing.catalog');
+      await doubleTap(game, 'sheet.close');
+      await page.waitForTimeout(600);
+      expect(await phase(page)).toBe('closing');
+    });
+  });
+
+  test('390x844: one coin short does nothing; exact money buys', async ({ browser }, info) => {
+    const price = masteryCost(0);
+    for (const have of [price - 1, price]) {
+      await play(browser, info, PHONE, saveFile(wallet(EARLY, have, 0)), async (game) => {
+        const { page } = game;
+        await openShop(game);
+        expect(await drawn(page, 'catalog.card.0.note')).toBe(
+          have < price ? 'Short 1c' : undefined,
+        );
+        // Miso needs a star first, whatever is in the wallet.
+        expect(await drawn(page, 'catalog.card.1.note')).toBe('Need 1 star');
+        await tap(game, 'catalog.card.1.cta');
+        await tap(game, 'catalog.card.0.cta');
+        await page.waitForTimeout(150);
+        expect(await coins(page)).toBe(have < price ? have : 0);
+      });
+    }
+  });
+
+  test('rotating the phone moves skins and hit zones together', async ({ browser }, info) => {
+    await play(browser, info, PHONE, RICH, async (game) => {
+      const { page } = game;
+      await openShop(game);
+      const tall = await rectOf(page, 'catalog.card.0.cta');
+      await page.setViewportSize({ width: 844, height: 390 });
+      await expect.poll(async () => (await rectOf(page, 'catalog.card.0.cta')).w).not.toBe(tall.w);
+      await expectCleanSheet(page, 'turned to 844x390');
+      await shot(page, 'rotate--844x390');
+      // The very edge of the new button answers.
+      let r = await rectOf(page, 'catalog.card.0.cta');
+      await press(game, r.x + r.w - 3, r.y + r.h - 3);
+      await expect.poll(() => coins(page)).toBe(5000 - masteryCost(0));
+      await tap(game, 'catalog.tab.1');
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect.poll(async () => (await rectOf(page, 'catalog.card.0.cta')).w).toBe(tall.w);
+      await expectCleanSheet(page, 'turned back');
+      expect(await drawn(page, 'catalog.card.0.title'), 'the tab is kept').toBe('Sharp Knives');
+      await shot(page, 'rotate--390x844');
+      r = await rectOf(page, 'catalog.card.0.cta');
+      const before = await coins(page);
+      await press(game, r.x + 3, r.y + 3);
+      await expect.poll(() => coins(page)).toBeLessThan(before);
+    });
+  });
+
+  test('390x844: a bigger shop, seats, a recipe and a hire survive a reload', async ({
+    browser,
+  }, info) => {
+    await play(browser, info, PHONE, RICH, async (game) => {
+      const { page } = game;
+      await openShop(game);
+      await tap(game, 'catalog.card.0.cta');
+      await tap(game, 'catalog.tab.2');
+      await tap(game, 'catalog.card.0.cta');
+      await expect.poll(() => drawn(page, 'catalog.status')).toBe('New cat hired');
+      await tap(game, 'catalog.tab.3');
+      await tap(game, 'catalog.card.0.cta');
+      await expect.poll(() => drawn(page, 'tier.celebration.body')).toBe('Welcome to Stall!');
+      await expect.poll(() => drawn(page, 'catalog.card.0.title')).toBe('Small Shop');
+      await shot(page, 'phone--tier-up');
+      const paid = await coins(page);
+      await page.reload();
+      await ready(page);
+      await openShop(game);
+      expect(await coins(page)).toBe(paid);
+      expect(await drawn(page, 'catalog.card.0.body')).toBe('L1');
+      await tap(game, 'catalog.tab.2');
+      expect(await drawn(page, 'catalog.card.0.title')).toBe('Momo');
+      expect(await drawn(page, 'catalog.card.0.body')).toBe('L1');
+      await tap(game, 'catalog.tab.3');
+      expect(await drawn(page, 'catalog.card.0.title')).toBe('Small Shop');
+    });
+  });
+
+  test('390x844: a new seat in the same shop gets a cat who is served there', async ({
+    browser,
+  }, info) => {
+    await play(browser, info, PHONE, saveFile(shortOfSeats(20)), async (game) => {
+      const { page } = game;
+      await openShop(game);
+      await tap(game, 'catalog.tab.3');
+      await shot(page, 'seat--before');
+      await tap(game, 'catalog.card.1.cta');
+      await expect.poll(() => drawn(page, 'catalog.status')).toBe('Added +1 seats');
+      expect(await coins(page)).toBe(0);
+      // Broke now: the card stays, says why, and charges nothing.
+      expect(await drawn(page, 'catalog.card.1.note')).toBe('Short 20c');
+      await tap(game, 'catalog.card.1.cta');
+      expect(await coins(page)).toBe(0);
+      await tap(game, 'sheet.close');
+      await shot(page, 'seat--after-room');
+      await tap(game, 'morning.card.0');
+      await waitPhase(page, 'service');
+      // Seat index 2 is the one just bought.
+      await page.evaluate(() => {
+        const h = (window as unknown as Hooks).__nyanV2;
+        for (let i = 0; i < 1600 && !h.bridgeState().waitingSeats.includes(2); i++)
+          h.bridgeAdvance(250);
+      });
+      expect((await bridge(page)).waitingSeats).toContain(2);
+      await tap(game, 'world.cat.2');
+      await page.evaluate(() => (window as unknown as Hooks).__nyanV2.bridgeAdvance(200));
+      await shot(page, 'seat--cat-in-new-seat');
+      const pot = await rectOf(page, 'counter.pot');
+      await page.mouse.move(pot.x + pot.w / 2, pot.y + pot.h / 2);
+      await page.mouse.down();
+      await page.waitForTimeout(580);
+      await page.mouse.up();
+      await tap(game, 'counter.basket');
+      const tops = (await ids(page)).filter((id) => id.startsWith('counter.top.'));
+      for (const id of tops) await tap(game, id);
+      // This save serves by hand: send the finished bowl.
+      await page.evaluate(() => (window as unknown as Hooks).__nyanV2.bridgeAdvance(200));
+      await tap(game, 'counter.serve');
+      await page.evaluate(() => {
+        for (let i = 0; i < 20; i++) (window as unknown as Hooks).__nyanV2.bridgeAdvance(100);
+      });
+      const after = await bridge(page);
+      expect(after.served).toBeGreaterThan(0);
+      expect(after.waitingSeats).not.toContain(2);
+    });
+  });
+
+  const CORRUPT = {
+    ...wallet(EARLY, 321, 1),
+    mastery: { shoyu: 99, miso: -4, tonkotsu: 'x' },
+    equipment: { knives: -1, burner: 8, signboard: 1.5 },
+    staff: { roster: [null, { id: 1, name: 'Momo', level: 42 }] },
+  };
+  const everyTab = async (game: Game): Promise<void> => {
+    for (let i = 0; i < 4; i++) {
+      await tap(game, `catalog.tab.${i}`);
+      await expectCleanSheet(game.page, `corrupt tab ${i}`);
+    }
+    await tap(game, 'sheet.close');
+  };
+
+  test('390x844: a damaged stored save opens every tab', async ({ browser }, info) => {
+    await play(browser, info, PHONE, saveFile(CORRUPT as unknown as SimState), async (game) => {
+      await openShop(game);
+      expect(await coins(game.page)).toBe(321);
+      await everyTab(game);
+    });
+  });
+
+  test('1440x900: a damaged import through Settings opens every tab', async ({ browser }, info) => {
+    await play(browser, info, LAPTOP, RICH, async (game) => {
+      const { page } = game;
+      await tap(game, 'title.play');
+      await waitPhase(page, 'morning');
+      await tap(game, 'hud.gear');
+      await tap(game, 'settings.save');
+      await page.locator('textarea').fill(JSON.stringify(saveFile(CORRUPT as unknown as SimState)));
+      await page.getByRole('button', { name: 'Apply' }).click();
+      await expect.poll(() => coins(page)).toBe(321);
+      await tap(game, 'settings.close');
+      await tap(game, 'morning.catalog');
+      await everyTab(game);
+      await expect.poll(() => ids(page)).toContain('morning.catalog');
+    });
+  });
 });

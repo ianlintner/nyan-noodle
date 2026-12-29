@@ -7,7 +7,7 @@ import { live } from '@nyan-noodle/sim';
 import type { Rect, ViewportModel } from '../boot/viewport';
 import { layout } from './layout/table';
 import { createCard, CARD_W, CARD_H } from './kit/card';
-import { createPrimaryButton } from './kit/buttons';
+import { createFitButton } from './fitButton';
 import { catalogLayout } from './catalogLayout';
 import { createPixelText, measurePixelText, setPixelTextPosition, destroyPixelText } from './text';
 import { setTextVisible } from './audit';
@@ -31,8 +31,9 @@ export function morningSlots(vp: ViewportModel): readonly MorningSlot[] {
   const r = layout(vp);
   // Cards start below the Shop entry, never under it: on stacked viewports the
   // entry sits inside hudTop's lower edge and would otherwise collide with row 1.
-  const entry = catalogLayout(vp, r.hudTop).morningEntry;
-  const topY = Math.max(r.hudTop.y + r.hudTop.h + 8, entry.y + entry.h + 8);
+  const { morningEntry: entry, entryBeside } = catalogLayout(vp, r.hudTop);
+  const under = r.hudTop.y + r.hudTop.h + 8;
+  const topY = entryBeside ? under : Math.max(under, entry.y + entry.h + 8);
   const bottomY = vp.uiH - vp.uiSafe.bottom - 8;
   const left = Math.max(r.hudTop.x, vp.uiSafe.left);
   const right = vp.uiW - vp.uiSafe.right;
@@ -118,12 +119,8 @@ export function createMorningTray(
     });
     return { zone, id, detach };
   });
-  const catalog = createPrimaryButton(scene, {
+  const catalog = createFitButton(scene, {
     id: 'morning.catalog',
-    x: 0,
-    y: 0,
-    uiW: 54,
-    uiH: 32,
     label: 'Shop',
     zone: 'sheet',
     group: 'morning',
@@ -134,8 +131,7 @@ export function createMorningTray(
 
   const place = (): void => {
     const entry = catalogLayout(currentVp, layout(currentVp).hudTop).morningEntry;
-    catalog.setPosition(entry.x, entry.y);
-    if (currentVp.family === 'stacked') setTargetBounds('morning.catalog', entry);
+    catalog.fit(entry);
     catalog.setVisible(visible);
     const slots = morningSlots(currentVp);
     for (let i = 0; i < cards.length; i++) {

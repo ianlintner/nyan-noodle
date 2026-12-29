@@ -23,6 +23,7 @@ import { createCoasterModal, type CoasterModalHandle } from './CoasterModal';
 import { createSettingsModal, type SettingsModalHandle } from './SettingsModal';
 import { catalogToastAt, createCatalogSheet, type CatalogSheetHandle } from './CatalogSheet';
 import { applyShopAction, type ShopAction } from '../meta/shopActions';
+import { createModalOwner } from './modalOwner';
 import { createFtueGuide, type FtueGuideHandle } from './FtueGuide';
 import { createLiveAudio, musicModeForPhase, type LiveAudioHandle } from '../audio/liveAudio';
 
@@ -35,18 +36,22 @@ export class UiScene extends Phaser.Scene {
   private bubbles: OrderBubbleHandle[] = [];
   private hud?: HudOverlayHandle;
   private counter?: CounterDockHandle;
-  private title?: TitleOverlayHandle;
-  private morning?: MorningTrayHandle;
-  private coaster?: CoasterModalHandle;
-  private settings?: SettingsModalHandle;
-  private catalog?: CatalogSheetHandle;
-  private catalogOpen = false;
+  title?: TitleOverlayHandle;
+  morning?: MorningTrayHandle;
+  coaster?: CoasterModalHandle;
+  settings?: SettingsModalHandle;
+  catalog?: CatalogSheetHandle;
+  private readonly modal = createModalOwner(
+    () => this,
+    () => this.bridge!.getState().phase,
+  );
   private ftue?: FtueGuideHandle;
   private liveAudio?: LiveAudioHandle;
   private unsubscribe?: () => void;
   private lastPhase = '';
   private newShop?: ShopTierId;
   private tierToast?: ReturnType<typeof createToast>;
+  private toastTier?: ShopTierId;
   private toastUntil = 0;
 
   constructor() {
@@ -66,11 +71,7 @@ export class UiScene extends Phaser.Scene {
     const r = layout(vp);
     this.makeRect('hudTop', r.hudTop, PALETTE_V2.woodUmber, false);
     this.makeRect('counterDock', r.counterDock, PALETTE_V2.woodDark, false);
-    this.hud = createHudOverlay(this, () => {
-      this.catalog?.setOpen(false);
-      this.catalogOpen = false;
-      this.settings?.toggle();
-    });
+    this.hud = createHudOverlay(this, () => this.modal.toggleSettings());
     if (!this.bridge) return;
     const bridge = this.bridge;
     this.counter = createCounterDock(this, bridge, { ...r.counterDock });
@@ -86,29 +87,23 @@ export class UiScene extends Phaser.Scene {
       this.liveAudio?.setMusicMode(musicModeForPhase(bridge.getState().phase));
     });
     this.title = createTitleOverlay(this, V2_UI_ATLAS_KEY, () => bridge.openMorning());
-    this.morning = createMorningTray(this, bridge, () => this.setCatalogOpen(true));
+    this.morning = createMorningTray(this, bridge, () => this.modal.openCatalog());
     if (!bridge.getState().save.ftueDone) this.ftue = this.makeFtue(bridge);
     this.coaster = createCoasterModal(
       this,
       bridge,
-      () => this.settings?.toggle(),
-      () => this.setCatalogOpen(true),
+      () => this.modal.toggleSettings(),
+      () => this.modal.openCatalog(),
     );
     this.settings = createSettingsModal(this, bridge, this.liveAudio);
-    if (vp)
-      this.catalog = createCatalogSheet(this, vp, layout(vp).hudTop, {
-        bridge,
-        onAction: (a: ShopAction) => {
-          const result = applyShopAction(bridge, a);
-          this.catalog?.setStatus(result.ok ? (result.message ?? 'Bought') : result.reason);
-          this.catalog?.refresh();
-        },
-        onClose: () => this.setCatalogOpen(false),
-        onToast: (m: string) => this.catalog?.setStatus(m),
-      });
-    (window as unknown as { __nyanScene: { openCatalog?: () => void } }).__nyanScene ??= {};
-    (window as unknown as { __nyanScene: { openCatalog?: () => void } }).__nyanScene.openCatalog =
-      () => this.setCatalogOpen(true);
+    this.catalog = createCatalogSheet(this, vp, layout(vp).hudTop, {
+      bridge,
+      onAction: (a: ShopAction) => {
+        const result = applyShopAction(bridge, a);
+        this.catalog?.setStatus(result.ok ? (result.message ?? 'Bought') : result.reason);
+      },
+      onClose: () => this.modal.closeCatalog(),
+    });
     this.unsubscribe = bridge.subscribe((notice) => {
       if (notice.kind === 'phase') {
         this.liveAudio?.setMusicMode(musicModeForPhase(notice.phase));
@@ -172,13 +167,6 @@ export class UiScene extends Phaser.Scene {
     this.counter?.destroy();
   }
 
-  private setCatalogOpen(v: boolean): void {
-    this.catalogOpen = v;
-    this.catalog?.setOpen(v);
-    if (v) this.settings?.setVisible(false);
-    this.syncUi();
-  }
-
   private showTierToast(vp: ViewportModel, tierId: ShopTierId): void {
     this.tierToast?.destroy();
     this.tierToast = createToast(this, {
@@ -186,6 +174,7 @@ export class UiScene extends Phaser.Scene {
       ...catalogToastAt(vp),
       body: `Welcome to ${getTier(tierId).name}!`,
     });
+    this.toastTier = tierId;
     this.toastUntil = this.time.now + 2500;
   }
 
@@ -284,18 +273,15 @@ export class UiScene extends Phaser.Scene {
     const service = phase === 'service' && !!state.day && !bridge.paused;
     const day = state.day;
     this.hud?.sync(vp, bridge);
-    if (this.catalogOpen && phase === 'service') this.setCatalogOpen(false);
     if (phase !== this.lastPhase) {
       this.lastPhase = phase;
-      this.title?.setVisible(phase === 'title');
-      this.morning?.setVisible(phase === 'morning' && !this.catalogOpen);
-      this.coaster?.setVisible(phase === 'closing' && !this.catalogOpen);
       if (phase !== 'service') this.settings?.setVisible(false);
       if (phase === 'morning' || phase === 'closing') {
         this.morning?.sync(vp, state.save.state.seed, state.save.state.clock.day);
         this.coaster?.sync(vp, state.lastReport, day?.tally.perfects ?? 0);
       }
     }
+    this.modal.sync();
     const opts: CounterLayoutOpts = counterOptsFor(
       { manualServe: state.save.manualServe, day, tick: day?.tick ?? 0 },
       live.isGoldRimOrder,
@@ -319,12 +305,12 @@ export class UiScene extends Phaser.Scene {
     this.title?.sync(vp);
     const save = this.bridge?.getState().save.state;
     this.morning?.sync(vp, save?.seed ?? 0, save?.clock.day ?? 1);
-    const toast = catalogToastAt(vp);
-    this.tierToast?.setPosition(toast.x, toast.y);
-    this.coaster?.sync(vp, this.bridge?.getState().lastReport ?? null, 0);
+    const perfects = this.bridge?.getState().day?.tally.perfects ?? 0;
+    this.coaster?.sync(vp, this.bridge?.getState().lastReport ?? null, perfects);
     this.settings?.sync(vp);
     this.catalog?.sync(vp, layout(vp).hudTop);
-    this.catalog?.refresh();
+    // The rebuilt sheet is newer than a showing toast: draw the toast again on top.
+    if (this.tierToast && this.toastTier) this.showTierToast(vp, this.toastTier);
     this.counter?.onViewportChange({ ...r.counterDock });
     this.hud?.sync(vp, this.bridge!);
     this.syncUi();

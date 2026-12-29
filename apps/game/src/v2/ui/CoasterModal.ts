@@ -7,6 +7,7 @@ import type { Rect, ViewportModel } from '../boot/viewport';
 import { layout } from './layout/table';
 import { SLICE_SKINS, makeSlice } from './kit/nineSlice';
 import { createPrimaryButton, createToolButton } from './kit/buttons';
+import { createFitButton } from './fitButton';
 import { createStamp, type StampHandle } from './kit/stamp';
 import { registerTarget, setTargetBounds, setTargetVisible, unregisterTarget } from './hit';
 import { attachTap } from './gesture';
@@ -22,21 +23,26 @@ export function coasterLayout(vp: ViewportModel): CoasterLayout {
   const r = layout(vp);
   const availW = vp.uiW - vp.uiSafe.left - vp.uiSafe.right;
   const availH = vp.uiH - vp.uiSafe.bottom - (r.hudTop.y + r.hudTop.h + 8);
-  const w = Math.min(320, Math.max(200, availW - 16));
+  const w = Math.min(320, availW, Math.max(200, availW - 16));
   const h = Math.min(220, Math.max(125, availH));
   const x = Math.floor((vp.uiW - w) / 2);
   const y = r.hudTop.y + r.hudTop.h + 8;
   const rowY = y + h - 42;
-  const rowW = 190;
+  // A very narrow phone (large UI) cannot take the full row: Shop gives up the difference.
+  const shopW = availW < 192 ? 40 : 54;
+  const rowW = 136 + shopW;
   const rowX = x + Math.floor((w - rowW) / 2);
   return {
     panel: { x, y, w, h },
     stamp: { x: x + w - 72, y: y + 8, w: 64, h: 30 },
     next: { x: rowX, y: rowY, w: 92, h: 32 },
-    catalog: { x: rowX + 98, y: rowY, w: 54, h: 32 },
-    settings: { x: rowX + 158, y: rowY, w: 32, h: 32 },
+    catalog: { x: rowX + 98, y: rowY, w: shopW, h: 32 },
+    settings: { x: rowX + 104 + shopW, y: rowY, w: 32, h: 32 },
   };
 }
+
+/** Spacing of the report lines: they close up so the last one stays above the buttons. */
+export const reportStep = (panel: Rect): number => Math.min(18, Math.floor((panel.h - 66) / 6));
 
 export const stampFor = (report: DayReport, perfects: number): string => {
   if (report.stockLeft === 0) return 'SOLD OUT';
@@ -92,7 +98,7 @@ export function createCoasterModal(
     createPixelText(scene, {
       id: `closing.${field}`,
       x: at.panel.x + 12,
-      y: at.panel.y + 16 + i * 18,
+      y: at.panel.y + 16 + i * reportStep(at.panel),
       text: `${REPORT_LABELS[field]}: 0`,
       role: 'body',
       color: 'ink',
@@ -122,17 +128,14 @@ export function createCoasterModal(
     words: 1,
   });
   const detachAlias = attachTap(alias, () => bridge.nextDay());
-  const catalog = createPrimaryButton(scene, {
+  const catalog = createFitButton(scene, {
     id: 'closing.catalog',
-    x: at.catalog.x,
-    y: at.catalog.y,
-    uiW: 54,
-    uiH: 32,
     label: 'Shop',
     zone: 'counter',
     group: 'closing',
     onClick: onCatalog,
   });
+  catalog.fit(at.catalog);
   const settings = createToolButton(scene, {
     id: 'closing.settings',
     x: at.settings.x,
@@ -180,7 +183,7 @@ export function createCoasterModal(
         stamp.setPosition(r.stamp.x, r.stamp.y);
       }
       next.setPosition(r.next.x, r.next.y);
-      catalog.setPosition(r.catalog.x, r.catalog.y);
+      catalog.fit(r.catalog);
       settings.setPosition(r.settings.x, r.settings.y);
       alias.setPosition(r.next.x, r.next.y);
       setTargetBounds('counter.primary', r.next);
@@ -191,7 +194,7 @@ export function createCoasterModal(
           texts[i]!,
           `closing.${field}`,
           r.panel.x + 12,
-          r.panel.y + 16 + i * 18,
+          r.panel.y + 16 + i * reportStep(r.panel),
           r.panel,
           `${REPORT_LABELS[field]}: ${value}`,
           7,
