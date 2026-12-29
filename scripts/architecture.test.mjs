@@ -43,4 +43,15 @@ describe('architecture rules', () => {
       .map((f) => relative(ROOT, f));
     expect(leaks).toEqual([]);
   });
+
+  it('closes every browser context that a browser test opens', () => {
+    // GitHub runs all browser tests in one browser. A context that stays open keeps its game
+    // running beside every later test: seven of them once slowed down half of the run.
+    const count = (f, call) => readFileSync(f, 'utf8').split(call).length - 1;
+    const open = files
+      .filter((f) => relative(ROOT, f).startsWith('e2e/') && f.endsWith('.spec.ts'))
+      .filter((f) => count(f, '.newContext(') > count(f, '.close()'))
+      .map((f) => relative(ROOT, f));
+    expect(open).toEqual([]);
+  });
 });

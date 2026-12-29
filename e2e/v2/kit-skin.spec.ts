@@ -86,31 +86,40 @@ for (const ref of REFERENCE_VIEWPORTS)
     browser,
   }, testInfo) => {
     const page = await openKit(browser, testInfo, ref.label);
-    const t = await page.evaluate(() => (window as unknown as Hooks).__nyanKit!.textures());
+    try {
+      const t = await page.evaluate(() => (window as unknown as Hooks).__nyanKit!.textures());
 
-    // The atlas itself is loaded.
-    expect(t.loadedAtlas).toBe(true);
+      // The atlas itself is loaded.
+      expect(t.loadedAtlas).toBe(true);
 
-    // Every nine-slice widget is drawn from the packed frame, not a placeholder.
-    expectAtlasBacked(t.primary, 'ui/btn_hero');
-    expectAtlasBacked(t.tool, 'ui/btn_cream');
-    expectAtlasBacked(t.pill, 'ui/pill_hud');
-    expectAtlasBacked(t.card, 'ui/card_parchment');
-    expectAtlasBacked(t.toast, 'ui/toast_lantern');
-    expectAtlasBacked(t.bubble, 'ui/bubble_cream');
-    expectAtlasBacked(t.sheet, 'ui/sheet_oak');
-    expectAtlasBacked(t.modal, 'ui/modal_frame');
-    expectAtlasBacked(t.tray, 'ui/tray_wood');
-    expectAtlasBacked(t.tabs, 'ui/tab_bookmark');
-    expectAtlasBacked(t.stamp, 'ui/tab_bookmark');
+      // Every nine-slice widget is drawn from the packed frame, not a placeholder.
+      expectAtlasBacked(t.primary, 'ui/btn_hero');
+      expectAtlasBacked(t.tool, 'ui/btn_cream');
+      expectAtlasBacked(t.pill, 'ui/pill_hud');
+      expectAtlasBacked(t.card, 'ui/card_parchment');
+      expectAtlasBacked(t.toast, 'ui/toast_lantern');
+      expectAtlasBacked(t.bubble, 'ui/bubble_cream');
+      expectAtlasBacked(t.sheet, 'ui/sheet_oak');
+      expectAtlasBacked(t.modal, 'ui/modal_frame');
+      expectAtlasBacked(t.tray, 'ui/tray_wood');
+      expectAtlasBacked(t.tabs, 'ui/tab_bookmark');
+      expectAtlasBacked(t.stamp, 'ui/tab_bookmark');
 
-    // The full interface skin is packed: all 18 icons, 3 stamps and the crest.
-    expect(t.iconFrames).toEqual(ICON_IDS.map((id) => `icon/${id}`));
-    expect(t.stampFrames).toEqual(['ui/stamp_purrfect', 'ui/stamp_sold_out', 'ui/stamp_goal_met']);
-    expect(t.crest).toBe(true);
+      // The full interface skin is packed: all 18 icons, 3 stamps and the crest.
+      expect(t.iconFrames).toEqual(ICON_IDS.map((id) => `icon/${id}`));
+      expect(t.stampFrames).toEqual([
+        'ui/stamp_purrfect',
+        'ui/stamp_sold_out',
+        'ui/stamp_goal_met',
+      ]);
+      expect(t.crest).toBe(true);
 
-    // Gallery capture for the vision review ("no placeholder rectangles left").
-    await page.screenshot({
-      path: path.join('test-results', 'v2-kit-skin', `${ref.label}.png`),
-    });
+      // Gallery capture for the vision review ("no placeholder rectangles left").
+      await page.screenshot({
+        path: path.join('test-results', 'v2-kit-skin', `${ref.label}.png`),
+      });
+    } finally {
+      // A page that stays open keeps drawing beside every later test.
+      await page.context().close();
+    }
   });
