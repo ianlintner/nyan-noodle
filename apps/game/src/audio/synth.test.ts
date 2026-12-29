@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AudioContextLike, GainLike, OscillatorLike } from './synth';
+import type { AudioContextLike, GainLike, OscillatorLike, SfxName } from './synth';
+import { createCueHandles } from './cueHandles';
 import { playSfx, shapeEnvelope } from './synth';
 
 interface Call {
@@ -138,6 +139,58 @@ describe('playSfx cue ownership', () => {
       expect(note.stop).toHaveBeenLastCalledWith(ctx.currentTime);
     }
     for (const part of [...notes, ...gains]) expect(part.disconnect).toHaveBeenCalledOnce();
+  });
+
+  it('steals the two-note ticket, not one note or the older P0 click', async () => {
+    const { ctx, bus, notes, gains } = cueContext();
+    let ms = 0;
+    const cues = createCueHandles(
+      () => ms,
+      () => ctx.currentTime,
+    );
+    cues.setLive(true);
+    const play = (name: SfxName) => cues.play(name, () => playSfx(ctx, bus, name));
+    play('click');
+    play('ticket');
+    const ticket = notes.slice(1);
+    const envelopes = gains.slice(1);
+    expect(ticket[1]!.start).toHaveBeenCalledWith(10.08);
+    for (let i = 0; i < 10; i++) {
+      ms += 35;
+      play('click');
+    }
+    expect(play('servePerfect')).toBe(true);
+    for (const note of ticket) expect(note.stop).toHaveBeenLastCalledWith(10);
+    for (const node of [...ticket, ...envelopes]) expect(node.disconnect).toHaveBeenCalledOnce();
+    expect(notes[0]!.disconnect).not.toHaveBeenCalled();
+    await Promise.resolve();
+    expect(cues.snapshot().activeCues).toBe(12);
+    expect(play('boil')).toBe(false);
+    expect(notes).toHaveLength(16);
+    cues.stopAll();
+    for (const part of [...notes, ...gains]) expect(part.disconnect).toHaveBeenCalledOnce();
+  });
+
+  it('rolls back failed synth construction without charging the next attempt', () => {
+    const { ctx, bus, notes } = cueContext();
+    const cues = createCueHandles(
+      () => 0,
+      () => ctx.currentTime,
+    );
+    cues.setLive(true);
+    const make = ctx.createOscillator;
+    vi.spyOn(ctx, 'createOscillator')
+      .mockImplementationOnce(make)
+      .mockImplementationOnce(() => {
+        throw new Error('device busy');
+      });
+    const play = () => cues.play('coins', () => playSfx(ctx, bus, 'coins'));
+    expect(play()).toBe(false);
+    expect(cues.snapshot().activeCues).toBe(0);
+    expect(notes[0]!.disconnect).toHaveBeenCalledOnce();
+    expect(play()).toBe(true);
+    expect(play()).toBe(false);
+    expect(notes).toHaveLength(3);
   });
 
   it('rolls back a partially scheduled cue on failure', () => {
