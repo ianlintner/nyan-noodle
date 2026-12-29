@@ -1,3 +1,5 @@
+import { disconnectNodes, setOnEnded } from './runtimeTypes';
+
 /**
  * Minimal WebAudio surface used by the synth. Keeping it structural lets unit tests supply a
  * fake AudioContext without loading a browser or producing sound.
@@ -268,23 +270,70 @@ const SFX: Record<SfxName, readonly NoteSpec[]> = {
   click: [{ frequency: 980, duration: 0.035, level: 0.08 }],
 };
 
+/** One admission/stop per cue, not per note. endTime is in AudioContext seconds. */
+export interface CueHandle {
+  readonly endTime: number;
+  /** Settles on natural completion of all notes or on an early stop. */
+  readonly ended: Promise<void>;
+  stop(): void;
+}
+
 /** One-shot synthesized sound effects. No samples, no network, no paid assets. */
-export function playSfx(ctx: AudioContextLike, bus: GainLike, name: SfxName): void {
+export function playSfx(ctx: AudioContextLike, bus: GainLike, name: SfxName): CueHandle {
   const now = ctx.currentTime;
-  for (const note of SFX[name]) {
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    const at = now + (note.delay ?? 0);
-    osc.type = note.type ?? 'sine';
-    osc.frequency.setValueAtTime(note.frequency, at);
-    if (note.endFrequency !== undefined) {
-      // Ramp across the audible duration, not at the end where the note is already faded out.
-      osc.frequency.linearRampToValueAtTime(note.endFrequency, at + note.duration * 0.9);
-    }
-    shapeEnvelope(gain.gain, note.level ?? 0.1, at, at + note.duration);
-    osc.connect(gain);
-    gain.connect(bus);
-    osc.start(at);
-    osc.stop(at + note.duration + 0.01);
+  let endTime = now;
+  const notes = new Map<OscillatorLike, GainLike | null>();
+  let finish!: () => void;
+  const ended = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+
+  function release(osc: OscillatorLike): void {
+    const gain = notes.get(osc);
+    if (gain === undefined) return;
+    notes.delete(osc);
+    setOnEnded(osc, null);
+    disconnectNodes(gain ? [osc, gain] : [osc]);
+    if (!notes.size) finish();
   }
+
+  function stop(): void {
+    const at = ctx.currentTime;
+    for (const osc of notes.keys()) {
+      try {
+        osc.stop(at);
+      } catch {
+        // Already ended, or construction failed before start().
+      }
+      release(osc);
+    }
+  }
+
+  try {
+    for (const note of SFX[name]) {
+      const osc = ctx.createOscillator();
+      notes.set(osc, null);
+      const gain = ctx.createGain();
+      notes.set(osc, gain);
+      setOnEnded(osc, () => release(osc));
+      const at = now + (note.delay ?? 0);
+      osc.type = note.type ?? 'sine';
+      osc.frequency.setValueAtTime(note.frequency, at);
+      if (note.endFrequency !== undefined) {
+        // Ramp across the audible duration, not at the end where the note is already faded out.
+        osc.frequency.linearRampToValueAtTime(note.endFrequency, at + note.duration * 0.9);
+      }
+      shapeEnvelope(gain.gain, note.level ?? 0.1, at, at + note.duration);
+      osc.connect(gain);
+      gain.connect(bus);
+      osc.start(at);
+      const end = at + note.duration + 0.01;
+      osc.stop(end);
+      endTime = Math.max(endTime, end);
+    }
+  } catch (error) {
+    stop();
+    throw error;
+  }
+  return { endTime, ended, stop };
 }
