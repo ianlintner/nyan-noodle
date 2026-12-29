@@ -1,4 +1,3 @@
-/** G3.2 live sim bridge: accumulator, command queue, phase and notices. No Phaser import. */
 import {
   SHOP_TIERS,
   createSimState,
@@ -47,7 +46,6 @@ export type BridgeNotice =
   | { readonly kind: 'save'; readonly savedAt: string | null; readonly warning: string | null }
   | { readonly kind: 'settings'; readonly pace: '1x' | '1.5x'; readonly manualServe: boolean }
   | {
-      /** The shop is a different one from now on; `tierUpgraded` means a bigger one. */
       readonly kind: 'shop';
       readonly tierId: ShopTierId;
       readonly tierUpgraded: boolean;
@@ -59,12 +57,12 @@ export type BridgeDebugState = {
   readonly livePhase: LivePhase | null;
   readonly tally: DayTally | null;
   readonly served: number;
+  readonly firstServedAtMs: number | null;
   readonly firstRewardAtMs: number | null;
   readonly ftueDone: boolean;
   readonly pace: '1x' | '1.5x';
   readonly manualServe: boolean;
   readonly waitingCats: number;
-  /** Which seats they sit on, in order. */
   readonly waitingSeats: readonly number[];
   readonly stations: readonly Pick<Station, 'staffId' | 'pepUntilTick' | 'pepCooldownUntilTick'>[];
   readonly sceneFlags: { readonly seed: number; readonly pace: '1x' | '1.5x' | null };
@@ -84,6 +82,7 @@ type State = {
   commandLog: Stamped[];
   lastReport: DayReport | null;
 };
+const tierRank = (id: ShopTierId): number => SHOP_TIERS.findIndex((t) => t.id === id);
 export const STEP_MS = 100;
 export const MAX_DELTA_MS = 500;
 export const DEFAULT_TICK_BUDGET = 5;
@@ -97,11 +96,9 @@ const makeSave = (seed: number, pace: '1x' | '1.5x', manualServe: boolean): Save
   state: createSimState(seed, 'cart'),
 });
 export const V2_SAVE_KEY = 'nyan-noodle/save-v2';
-/** Validation helpers live in saveV2Validate.ts; re-exported for compatibility. */
 import { validateSaveV2 } from './saveV2Validate';
 export { MAX_SAVE_CHARS, validateSaveV2 } from './saveV2Validate';
 export { checkReport } from './saveV2Validate';
-/** Backwards-compatible re-export: the implementation lives in saveV2.ts. */
 export { createLocalSaveV2Store } from './saveV2';
 export const DEFAULT_CHOICE: MorningChoice = { specialId: 'extra-chashu', weather: 'clear' };
 export class LiveBridge {
@@ -114,6 +111,7 @@ export class LiveBridge {
   private accMs = 0;
   private tickBudget = DEFAULT_TICK_BUDGET;
   private serviceStartMs = 0;
+  private firstServedAtMs: number | null = null;
   private firstRewardAtMsLocal: number | null = null;
   private _paused = false;
   private paceOverride: '1x' | '1.5x' | undefined; // runtime-only URL override
@@ -122,11 +120,11 @@ export class LiveBridge {
     private readonly flags: V2Flags = { v2: false } as V2Flags,
     opts?: { readonly previewRoom?: ShopTierId },
   ) {
+    this.previewMode = !!opts?.previewRoom;
+    const previewRoom = opts?.previewRoom;
     const seed = flags.seed ?? Date.now() >>> 0;
     const pace = flags.pace ?? '1x';
     this.paceOverride = flags.pace;
-    this.previewMode = !!opts?.previewRoom;
-    const previewRoom = opts?.previewRoom;
     const state = previewRoom
       ? (() => {
           const base = createSimState(seed, previewRoom);
@@ -183,6 +181,7 @@ export class LiveBridge {
       livePhase: day?.phase ?? null,
       tally: day?.tally ?? null,
       served: day?.tally.served ?? lastReport?.customersServed ?? 0,
+      firstServedAtMs: this.firstServedAtMs,
       firstRewardAtMs: this.firstRewardAtMsLocal,
       ftueDone: save.ftueDone,
       pace: this.getPace(),
@@ -197,7 +196,6 @@ export class LiveBridge {
       sceneFlags: { seed: save.state.seed, pace: this.flags.pace ?? null },
     };
   }
-  /** Test/UI escape hatch: swap in a persisted save before boot completes. */
   async attachStore(store: SaveV2Store): Promise<void> {
     if (this.previewMode) return; // ephemeral ?room= preview never touches storage
     this.store = store;
@@ -213,11 +211,6 @@ export class LiveBridge {
     this.state.lastReport = save.state.lastReport;
     if (warning) this.emit({ kind: 'save', savedAt: save.savedAt, warning });
   }
-  /**
-   * Import a save. An import during service ends that day unsettled and lands on
-   * the morning screen of the imported shop, unpaused: the old day can never be
-   * settled over the new save, and the player picks the next special as usual.
-   */
   replaceSave(save: SaveV2File): void {
     const checked = validateSaveV2(save);
     const from = this.state.save.state.tierId;
@@ -271,6 +264,7 @@ export class LiveBridge {
     this.state.phase = 'service';
     this.queuedCmds = [];
     this.accMs = 0;
+    this.firstServedAtMs = null;
     this.firstRewardAtMsLocal = null;
     this.manualFocusCatId = null;
     this.serviceStartMs = performance.now();
@@ -280,8 +274,8 @@ export class LiveBridge {
     if (this.state.phase !== 'closing') return;
     this.state.phase = 'morning';
     this.state.day = null;
-    this.state.preDayState = this.state.save.state;
     this.state.choice = null;
+    this.state.preDayState = this.state.save.state;
     this.state.commandLog = [];
     this.state.lastReport = this.state.save.state.lastReport;
     this.emit({ kind: 'phase', phase: 'morning', day: null });
@@ -292,12 +286,31 @@ export class LiveBridge {
   }
   enqueueUser(cmd: Command): void {
     if (this.state.phase !== 'service') return;
-    // A player focus tap outranks autoFocus for as long as its cat waits.
     if (cmd.t === 'focus') this.manualFocusCatId = cmd.cat;
     this.userCmds.add(cmd);
     this.queuedCmds.push(cmd);
   }
-  /** Execute one 100 ms sim tick, stamping commands with the PRE-step tick. */
+  commitShopState(nextState: SimState, meta?: { readonly tierUpgraded?: boolean }): boolean {
+    const { phase, save } = this.state;
+    if (phase !== 'morning' && phase !== 'closing') return false;
+    const from = save.state.tierId;
+    const up = Boolean(meta?.tierUpgraded) || tierRank(nextState.tierId) > tierRank(from);
+    if (tierRank(nextState.tierId) < tierRank(from)) return false;
+    const candidate = { ...save, savedAt: new Date().toISOString(), state: nextState };
+    if (!candidate.state || !Number.isFinite(candidate.state.economy.fishCoins)) return false;
+    this.state.save = candidate;
+    this.state.preDayState = nextState;
+    this.writeSave();
+    this.emit({ kind: 'shop', tierId: nextState.tierId, tierUpgraded: up });
+    return true;
+  }
+  private writeSave(): void {
+    const savedAt = this.state.save.savedAt;
+    void this.store?.write(this.state.save).then(
+      () => this.emit({ kind: 'save', savedAt, warning: null }),
+      () => this.emit({ kind: 'save', savedAt, warning: this.store?.lastWarning ?? 'save failed' }),
+    );
+  }
   private tick(): void {
     const { day, preDayState } = this.state;
     if (!day || !preDayState) return;
@@ -307,16 +320,15 @@ export class LiveBridge {
     for (const cmd of cmds) this.state.commandLog.push({ tick, cmd });
     const result = live.step(preDayState, day, cmds);
     this.state.day = result.day;
+    for (const e of result.events) {
+      if (e.type === 'served') this.firstServedAtMs ??= performance.now();
+      if (e.type === 'served' || e.type === 'tip' || e.type === 'heart')
+        this.firstRewardAtMsLocal ??= performance.now() - this.serviceStartMs;
+    }
     const userPets: readonly number[] = result.executed
       .filter((cmd: Command) => cmd.t === 'pet' && this.userCmds.has(cmd))
       .map((cmd: Command) => (cmd.t === 'pet' ? cmd.cat : -1))
       .filter((cat: number) => cat >= 0);
-    if (
-      this.firstRewardAtMsLocal === null &&
-      result.events.some((e) => e.type === 'served' || e.type === 'tip' || e.type === 'heart')
-    ) {
-      this.firstRewardAtMsLocal = performance.now() - this.serviceStartMs;
-    }
     if (result.events.length > 0 || userPets.length > 0)
       this.emit({ kind: 'events', events: result.events, userPets });
     if (result.day.phase === 'closed') this.closeDay();
@@ -332,15 +344,7 @@ export class LiveBridge {
     };
     this.state.lastReport = settled.report;
     this.state.phase = 'closing';
-    void this.store?.write(this.state.save).then(
-      () => this.emit({ kind: 'save', savedAt: this.state.save.savedAt, warning: null }),
-      () =>
-        this.emit({
-          kind: 'save',
-          savedAt: this.state.save.savedAt,
-          warning: this.store?.lastWarning ?? 'save failed',
-        }),
-    );
+    this.writeSave();
     this.emit({ kind: 'phase', phase: 'closing', day });
     this.announceShop(preDayState.tierId);
   }
@@ -358,7 +362,6 @@ export class LiveBridge {
         if (this.state.phase !== 'service') break;
         this.tick();
       }
-      // Hitch/tab resume: drop overflow so no burst leaks into later frames.
       this.accMs = 0;
       return;
     }
@@ -366,7 +369,6 @@ export class LiveBridge {
       if (this.state.phase !== 'service') break;
       this.tick();
     }
-    // Preserve the fractional remainder (< STEP_MS): no stall, no drift.
     this.accMs -= rawTicks * STEP_MS;
   }
   private autoFocus(): void {
@@ -377,7 +379,6 @@ export class LiveBridge {
     const staff = day.stations.length > 0;
     const writing = day.cats.filter((c) => c.state === 'waiting' && !c.served);
     const gold = staff ? writing.filter((c) => live.isGoldRimOrder(c, true)) : [];
-    // A player tap holds focus; an auto routine focus yields to a gold-rim bowl.
     const keep = this.manualFocusCatId === f?.id || (!!f && live.isGoldRimOrder(f, staff));
     if (f && f.state === 'waiting' && !f.served && (keep || gold.length === 0)) return;
     const pool = gold.length > 0 ? gold : writing;
@@ -387,7 +388,6 @@ export class LiveBridge {
   private getPace(): '1x' | '1.5x' {
     return this.paceOverride ?? this.state.save.pace;
   }
-  /** Called after every step that can move the player to another shop. */
   private announceShop(from: ShopTierId): void {
     const { tierId } = this.state.save.state;
     if (tierId === from) return;

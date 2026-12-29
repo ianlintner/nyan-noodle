@@ -41,6 +41,7 @@ export {
 } from './regulars';
 export type { AffectionPerk, Regular } from './regulars';
 
+export { STAFF_NAMES } from './progression';
 export { createStaff, createStaffModel, dailyWages, stationCapacity } from './staff';
 export type { StaffMember, StaffModel, StaffRoster } from './staff';
 

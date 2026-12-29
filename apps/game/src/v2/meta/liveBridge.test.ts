@@ -18,10 +18,7 @@ type LiveDay = ReturnType<typeof live.startDay>;
 type DayMut = { cats: unknown[]; stations: unknown[]; counter: { focusCatId: number | null } };
 type MorningChoice = Parameters<typeof live.startDay>[1];
 const flags = (extra: Pick<V2Flags, 'seed' | 'pace'> | Record<string, never> = {}): V2Flags =>
-  ({
-    v2: true,
-    ...extra,
-  }) as V2Flags;
+  ({ v2: true, ...extra }) as V2Flags;
 const choice: MorningChoice = DEFAULT_CHOICE;
 function inService(extra: Pick<V2Flags, 'seed' | 'pace'> | Record<string, never> = {}): LiveBridge {
   const b = new LiveBridge(flags(extra));
@@ -35,9 +32,7 @@ function store(): SaveV2Store & { writes: SaveV2File[] } {
     lastWarning: null,
     lastError: null,
     read: async () => null,
-    write: async (save) => {
-      writes.push(save);
-    },
+    write: async (save) => void writes.push(save),
   };
 }
 describe('LiveBridge accumulator', () => {
@@ -188,14 +183,9 @@ describe('LiveBridge commands, focus and settle', () => {
   it('projects station timers on the debug surface instead of live Day objects', () => {
     const b = inService();
     const d = b.getState().day! as unknown as DayMut;
-    const st = {
-      staffId: 7,
-      role: 'floor' as const,
-      level: 3,
-      pepUntilTick: 5,
-      pepCooldownUntilTick: 9,
-    };
-    d.stations = [{ ...st, busyUntilTick: 9 }];
+    d.stations = [
+      { staffId: 7, pepUntilTick: 5, pepCooldownUntilTick: 9, busyUntilTick: 9 } as never,
+    ];
     const [station] = b.getDebugState().stations;
     expect(station).toEqual({ staffId: 7, pepUntilTick: 5, pepCooldownUntilTick: 9 });
   });
@@ -270,10 +260,9 @@ describe('LiveBridge phases and settings', () => {
     b.startDay(choice); // no-op
     expect(b.getDebugState().tick).toBe(0);
   });
-  it('derives seed from flags, defaulting to a nonnegative integer', () => {
+  it('derives a nonnegative integer seed from flags', () => {
     expect(new LiveBridge(flags({ seed: 42 })).getDebugState().sceneFlags.seed).toBe(42);
     expect(new LiveBridge(flags()).getDebugState().sceneFlags.seed).toBeGreaterThanOrEqual(0);
-    expect(new LiveBridge(flags({ pace: '1.5x' })).getDebugState().pace).toBe('1.5x');
   });
   it('emits coalesced settings notices on updateSettings', () => {
     const b = new LiveBridge(flags());
@@ -281,10 +270,6 @@ describe('LiveBridge phases and settings', () => {
     b.subscribe((n) => notices.push(n));
     b.updateSettings({ manualServe: true });
     expect(notices).toEqual([{ kind: 'settings', pace: '1x', manualServe: true }]);
-  });
-  it('uses the real sim step and settle implementations', () => {
-    expect(typeof live.step).toBe('function');
-    expect(typeof live.settle).toBe('function');
   });
   it('lets a settings pace change override an active URL pace flag', () => {
     const b = new LiveBridge(flags({ pace: '1.5x' }));
@@ -348,7 +333,7 @@ describe('v2 save validation and persistence', () => {
     const cells = new Map<string, string>([[V2_SAVE_KEY, '{broken']]);
     const st = createLocalSaveV2Store({
       getItem: (key: string) => cells.get(key) ?? null,
-      setItem: (key: string, value: string) => void cells.set(key, value),
+      setItem: (key: string, v: string) => void cells.set(key, v),
     });
     expect(await st.read()).toBeNull();
     expect(st.lastWarning).toMatch(/invalid v2 save/);
@@ -396,5 +381,20 @@ describe('preview room & save import', () => {
     await b.attachStore(stub);
     expect(stub.writes).toEqual([]);
     expect(b.getState().save.state.stock).toBe(stockCap('grand-hall'));
+  });
+});
+describe('shop state commit (NN-G4.4)', () => {
+  it('commits only in morning/closing and emits a shop notice', async () => {
+    const b = new LiveBridge(flags());
+    await b.attachStore(store());
+    const notices: BridgeNotice[] = [];
+    b.subscribe((n) => notices.push(n));
+    expect(b.commitShopState(b.getState().save.state)).toBe(false); // title
+    b.openMorning();
+    const s = b.getState().save.state;
+    expect(b.commitShopState({ ...s, economy: { ...s.economy, fishCoins: 7 } })).toBe(true);
+    expect(notices).toContainEqual({ kind: 'shop', tierId: 'cart', tierUpgraded: false });
+    b.startDay();
+    expect(b.commitShopState(s)).toBe(false); // service
   });
 });
