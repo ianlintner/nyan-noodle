@@ -376,3 +376,25 @@ it('cancels a stolen queued meow ambience duck while keeping un-stolen ones', as
   expect(await run(true)).toEqual({ cancelled: true, futureRamp: false });
   expect((await run(false)).cancelled).toBe(false);
 });
+
+it('loads live fixture only after unlock and aborts on dispose', async () => {
+  const { ctx, oscillators, sources } = rig(true);
+  const b = { duration: 0.2, getChannelData: () => new Float32Array(1) };
+  Object.assign(ctx, { decodeAudioData: vi.fn(async () => b) });
+  const w = 'assets/audio/__fixture__/probe.webm';
+  const m = 'assets/audio/__fixture__/probe.m4a';
+  const manifest = [
+    { id: 'coins', phase: 0 as const, webm: w, m4a: m, startSeconds: 0, durationSeconds: 0.05 },
+  ];
+  const fetch = vi.fn(async () => new Response(new Uint8Array([1]), { status: 200 }));
+  const opts = { baseUrl: '/nyan-noodle/', fetch, manifest };
+  const manager = new AudioManager(() => ctx, undefined, undefined, opts);
+  manager.enableLiveRuntime();
+  expect(fetch).not.toHaveBeenCalled();
+  await manager.unlock();
+  await vi.waitFor(() => expect(manager.snapshot().loader.loaded).toBe(1));
+  expect(manager.play('coins')).toBe(true);
+  expect([sources.length, oscillators.length]).toEqual([1, 0]);
+  manager.disposeLiveRuntime();
+  expect(manager.snapshot().loader).toMatchObject({ pending: 0, loaded: 0, synthFallbacks: 0 });
+});

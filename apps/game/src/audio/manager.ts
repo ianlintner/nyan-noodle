@@ -6,7 +6,10 @@ import { isMusicState, type MusicState, type TimerAdapter } from './scheduler';
 import type { AudioContextLike, GainLike, MusicMode, SfxName } from './synth';
 import { createCueHandles } from './cueHandles';
 import { AMBIENCE_SCALE, createAudioBuses, type AudioBuses } from './buses';
-import { disconnectNodes, readContextState } from './runtimeTypes';
+import { disconnectNodes, readContextState, supportsDecode } from './runtimeTypes';
+import { resolveLiveManifest } from './assets';
+import { prepareAssetCue } from './assetPlayback';
+import * as sprites from './sprites';
 
 type ContextFactory = () => AudioContextLike;
 type GlobalAudio = {
@@ -149,6 +152,8 @@ export class AudioManager {
   private readonly cues: ReturnType<typeof createCueHandles>;
   private music: ReturnType<typeof createMusicRuntime> | null = null;
   private intent: LiveIntent | null = null;
+  private loader: sprites.AudioLoader | null = null;
+  private synthFallbacks = 0;
   private mode: MusicMode = 'prep';
   private musicWanted = false;
 
@@ -156,6 +161,9 @@ export class AudioManager {
     private readonly createContext: ContextFactory = browserAudioContext,
     nowMs: () => number = () => performance.now(),
     private readonly timer?: TimerAdapter,
+    private readonly loaderOpts?: Partial<
+      Pick<sprites.AudioLoaderOptions, 'baseUrl' | 'fetch' | 'manifest'>
+    >,
   ) {
     this.cues = createCueHandles(nowMs, () => this.ctx?.currentTime ?? 0);
   }
@@ -211,9 +219,31 @@ export class AudioManager {
 
   disposeLiveRuntime(): void {
     this.intent = null;
+    this.loader?.dispose();
+    this.loader = null;
+    this.synthFallbacks = 0;
     this.cues.setLive(false);
     if (this.ctx && this.isLiveGraphRunning) this.syncGraph(this.ctx);
     else this.syncMusic();
+  }
+
+  private ensureLoader(ctx: AudioContextLike): sprites.AudioLoader | null {
+    if (!this.liveRuntime || !this.resumed) return null;
+    if (this.loader) return this.loader;
+    this.synthFallbacks = 0;
+    const loader = sprites.createAudioLoader({
+      baseUrl: this.loaderOpts?.baseUrl ?? import.meta.env.BASE_URL ?? '/',
+      fetch: this.loaderOpts?.fetch,
+      manifest: this.loaderOpts?.manifest ?? resolveLiveManifest(),
+      decode: supportsDecode(ctx) ? (data) => ctx.decodeAudioData(data) : null,
+    });
+    this.loader = loader;
+    void loader.loadPhase(0);
+    return loader;
+  }
+
+  loadAudioPhase(phase: sprites.AudioPhase): Promise<void> {
+    return this.loader ? this.loader.loadPhase(phase) : Promise.resolve();
   }
 
   private syncGraph(ctx: AudioContextLike): void {
@@ -229,7 +259,10 @@ export class AudioManager {
     }
     if (!next) {
       if (this.graph && !this.isLiveGraphRunning) {
-        if (this.liveRuntime && this.resumed) (this.graph as ClassicBuses).ensureAmbience();
+        if (this.liveRuntime && this.resumed) {
+          (this.graph as ClassicBuses).ensureAmbience();
+          this.ensureLoader(ctx);
+        }
         this.syncMusic();
         return;
       }
@@ -239,8 +272,10 @@ export class AudioManager {
     }
     this.music?.dispose();
     this.graph?.dispose();
+    const loader = this.ensureLoader(ctx);
     this.graph = next;
-    this.music = createMusicRuntime({ ctx, buses: next, timer: this.timer });
+    const lookup = loader?.hasMusicEntries() ? (id: string) => loader.get(id) : undefined;
+    this.music = createMusicRuntime({ ctx, buses: next, timer: this.timer, lookup });
     this.syncMusic();
   }
 
@@ -314,7 +349,11 @@ export class AudioManager {
     let cancelled = false;
     const admitted = this.cues.play(name, (category, atSeconds) => {
       onset = atSeconds;
-      const prepared = prepareSfx(ctx, this.buses?.[category] ?? graph.sfx, name, atSeconds);
+      const bus = this.buses?.[category] ?? graph.sfx;
+      const onFb = (cue: SfxName) => this.loader?.hasEntry(cue) && this.synthFallbacks++;
+      const prepared = this.loader
+        ? prepareAssetCue(ctx, bus, name, this.loader, atSeconds, onFb)
+        : prepareSfx(ctx, bus, name, atSeconds);
       return {
         ...prepared,
         stop: () => {
@@ -345,6 +384,10 @@ export class AudioManager {
       ...this.cues.snapshot(),
       contextState: readContextState(this.ctx),
       buses: this.buses?.snapshot() ?? null,
+      loader: {
+        ...(this.loader?.snapshot() ?? sprites.emptyLoaderSnapshot()),
+        synthFallbacks: this.synthFallbacks,
+      },
     };
   }
 }
