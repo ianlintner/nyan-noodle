@@ -1,6 +1,6 @@
 import { channelGain } from './volume';
 import { DEFAULT_AUDIO_SETTINGS, type AudioSettings } from './settings';
-import { MusicSynth, playSfx } from './synth';
+import { MusicSynth, prepareSfx } from './synth';
 import type { AudioContextLike, MusicMode, SfxName } from './synth';
 import { createCueHandles } from './cueHandles';
 import { createAudioBuses, type AudioBuses } from './buses';
@@ -202,7 +202,7 @@ export class AudioManager {
     const { ctx, graph } = this;
     if (!ctx || !graph || this.settings.muted) return false;
     return this.cues.play(name, (category) =>
-      playSfx(ctx, this.buses?.[category] ?? graph.sfx, name),
+      prepareSfx(ctx, this.buses?.[category] ?? graph.sfx, name),
     );
   }
 

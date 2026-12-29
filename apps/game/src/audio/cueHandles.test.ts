@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createCueHandles } from './cueHandles';
 import { cuePolicy } from './voices';
-import type { CueHandle, SfxName } from './synth';
+import type { PreparedCue, SfxName } from './synth';
 
 function rig() {
   const clock = { ms: 0, audio: 5 };
@@ -16,7 +16,7 @@ function rig() {
       end = resolve;
     });
     const stop = vi.fn(() => end());
-    const handle: CueHandle = { stop, ended, endTime };
+    const handle: PreparedCue = { stop, ended, endTime, activate: vi.fn() };
     const start = vi.fn(() => handle);
     return { start, stop, end };
   }
@@ -24,6 +24,68 @@ function rig() {
 }
 
 describe('whole-cue ownership', () => {
+  it('discards a classic build interrupted even by a same-route teardown', () => {
+    const { cues, build } = rig();
+    cues.setLive(false);
+    const late = build();
+    expect(
+      cues.play('coins', () => {
+        cues.stopAll();
+        return late.start();
+      }),
+    ).toBe(false);
+    expect(late.stop).toHaveBeenCalledOnce();
+    expect(cues.snapshot().activeCues).toBe(0);
+  });
+
+  it('drains every classic cue despite a throwing stop or attempted restart', () => {
+    const { cues, build } = rig();
+    cues.setLive(false);
+    const first = build(),
+      second = build(),
+      extra = build();
+    first.stop.mockImplementation(() => {
+      cues.play('coins', extra.start);
+      throw new Error('source already ended');
+    });
+    cues.play('coins', first.start);
+    cues.play('coins', second.start);
+    cues.stopAll();
+    expect(second.stop).toHaveBeenCalledOnce();
+    expect(extra.start).not.toHaveBeenCalled();
+    expect(cues.snapshot().activeCues).toBe(0);
+  });
+
+  it('releases classic ownership before a reentrant expiry callback', () => {
+    const { cues, clock, build } = rig();
+    cues.setLive(false);
+    const first = build(6);
+    first.stop.mockImplementationOnce(() => {
+      cues.play('click', build().start);
+    });
+    cues.play('coins', first.start);
+    clock.audio = 7;
+    cues.play('ticket', build().start);
+    expect(first.stop).toHaveBeenCalledOnce();
+    cues.stopAll();
+  });
+
+  it.each([false, true])(
+    'consumes a rejected end and forgets its owner (live=%s)',
+    async (live) => {
+      const { cues, build } = rig();
+      cues.setLive(live);
+      const failed = build();
+      expect(
+        cues.play('click', () => ({ ...failed.start(), ended: Promise.reject(new Error('end')) })),
+      ).toBe(true);
+      await Promise.resolve();
+      expect(cues.snapshot().activeCues).toBe(0);
+      cues.stopAll();
+      expect(failed.stop).toHaveBeenCalledOnce();
+    },
+  );
+
   it('uses the contract defaults for every synth cue', () => {
     const priorities: Record<SfxName, number> = {
       click: 0,
@@ -130,6 +192,55 @@ describe('whole-cue ownership', () => {
     cues.setLive(true);
     expect(cues.play('coins', build().start)).toBe(true);
   });
+
+  it('keeps peak playback at twelve even as a replacement starts', () => {
+    const { cues, clock, build } = rig();
+    let playing = 0,
+      peak = 0;
+    function source() {
+      const next = build();
+      return {
+        ...next.start(),
+        stop: () => {
+          playing--;
+          next.stop();
+        },
+        activate: () => {
+          peak = Math.max(peak, ++playing);
+        },
+      };
+    }
+    cues.play('meow', source);
+    for (let i = 0; i < 11; i++) {
+      clock.ms += 35;
+      cues.play('click', source);
+    }
+    expect(cues.play('sizzle', source)).toBe(true);
+    expect(playing).toBe(12);
+    expect(peak).toBe(12);
+    cues.stopAll();
+    expect(playing).toBe(0);
+  });
+
+  it.each([false, true])(
+    'cleans up a failed activation once without a cooldown (live=%s)',
+    (live) => {
+      const { cues, build } = rig();
+      cues.setLive(live);
+      const bad = build();
+      expect(
+        cues.play('coins', () => ({
+          ...bad.start(),
+          activate: () => {
+            throw new Error('busy');
+          },
+        })),
+      ).toBe(false);
+      expect(bad.stop).toHaveBeenCalledOnce();
+      expect(cues.snapshot().activeCues).toBe(0);
+      expect(cues.play('coins', build().start)).toBe(true);
+    },
+  );
 
   it('does not lose a still-scheduled cue to a frozen, invalid or reversed playback clock', () => {
     const { cues, clock, build } = rig();

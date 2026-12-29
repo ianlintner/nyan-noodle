@@ -298,6 +298,24 @@ describe('voice limits only after opt-in', () => {
     },
   );
 
+  it('does not keep a thirteenth cue when classic opts in mid-build on a shared bus', async () => {
+    const { manager, clock, ctx, oscillators } = voiceRig(false);
+    await manager.unlock();
+    const make = ctx.createOscillator;
+    vi.spyOn(ctx, 'createOscillator').mockImplementationOnce(() => {
+      manager.enableLiveRuntime();
+      return make();
+    });
+    const stale = manager.play('meow');
+    for (let i = 0; i < 12; i++) {
+      clock.ms += 35;
+      manager.play('click');
+    }
+    expect(oscillators.filter((o) => o.connections.length)).toHaveLength(12);
+    expect(stale).toBe(false);
+    expect(oscillators[0]!.connections).toHaveLength(0);
+  });
+
   it('routes meow through voice and keeps muted requests out of the policy', async () => {
     const { manager, gains, oscillators } = voiceRig();
     manager.enableLiveRuntime();

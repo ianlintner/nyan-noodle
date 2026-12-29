@@ -20,9 +20,9 @@ interface Playback {
   stop(): void;
 }
 
-/** A real source knows its absolute deadline only after scheduling succeeds. */
+/** Prepare a silent source first. Activation may only follow retirement of a victim. */
 interface ScheduledRequest extends Policy {
-  start(token: VoiceToken): Playback | null;
+  start(token: VoiceToken): (Playback & { activate(): void }) | null;
 }
 
 const priorities: Record<SfxName, Priority> = {
@@ -71,8 +71,13 @@ export function createVoiceController(nowMs: () => number, playbackMs?: () => nu
   let busy = false;
   let generation = 0;
 
-  function ended(token: VoiceToken): void {
-    active.delete(token);
+  let pending: VoiceToken | null = null;
+
+  function ended(token: VoiceToken, failed = false): void {
+    if (token === pending) pending = null;
+    const entry = active.get(token);
+    if (failed && entry) retire(entry);
+    else active.delete(token);
   }
 
   function retire(entry: Active): void {
@@ -107,6 +112,7 @@ export function createVoiceController(nowMs: () => number, playbackMs?: () => nu
     const { cue, priority, category } = request;
     if (
       busy ||
+      ('start' in request && typeof request.start !== 'function') ||
       typeof cue !== 'string' ||
       !Object.hasOwn(priorities, cue) ||
       cuePolicy(cue).category !== category ||
@@ -141,18 +147,31 @@ export function createVoiceController(nowMs: () => number, playbackMs?: () => nu
 
       // Build only after preflight, before charging a cooldown or evicting the victim.
       const token = Symbol(cue);
+      pending = token;
       const source =
         'start' in request
           ? request.start(token)
-          : { endMs: lastPlayback + request.durationMs, stop: () => request.stop() };
-      if (!source) return null;
-      if (!Number.isFinite(source.endMs) || source.endMs <= lastPlayback) {
+          : { endMs: lastPlayback + request.durationMs, stop: () => request.stop(), activate() {} };
+      if (!source || typeof source.stop !== 'function') return null;
+      if (
+        typeof source.activate !== 'function' ||
+        !Number.isFinite(source.endMs) ||
+        source.endMs <= lastPlayback ||
+        session !== generation ||
+        pending !== token
+      ) {
         stop(source);
         return null;
       }
       if (victim) retire(victim);
-      // A start or stop callback can tear down this runtime before returning.
-      if (generation !== session) {
+      try {
+        if (session === generation && pending === token) source.activate();
+      } catch {
+        stop(source);
+        return null;
+      }
+      // Teardown or completion can also happen inside stop() or activate().
+      if (session !== generation || pending !== token) {
         stop(source);
         return null;
       }
@@ -166,7 +185,11 @@ export function createVoiceController(nowMs: () => number, playbackMs?: () => nu
       });
       lastStart.set(cue, lastMs);
       return token;
+    } catch {
+      // A failed preparation never commits a victim, cooldown or place.
+      return null;
     } finally {
+      pending = null;
       busy = false;
     }
   }

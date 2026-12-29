@@ -116,6 +116,44 @@ describe('cue admission', () => {
     expect(later.stop).not.toHaveBeenCalled();
   });
 
+  it('does not book an end that arrives during preparation or activation', () => {
+    for (const early of [true, false]) {
+      const { pool, request } = rig();
+      const result = pool.admit({
+        cue: 'coins',
+        priority: 1,
+        category: 'sfx',
+        start(token) {
+          if (early) pool.ended(token);
+          return { endMs: 200, stop: vi.fn(), activate: () => pool.ended(token) };
+        },
+      });
+      expect(result).toBeNull();
+      expect(pool.snapshot().activeVoices).toBe(0);
+      expect(request('coins').token).not.toBeNull();
+    }
+  });
+
+  it.each([
+    null,
+    () => ({ endMs: 2000 }),
+    () => {
+      throw new Error('device');
+    },
+  ])('rejects a broken scheduled start %s without stealing or charging', (start) => {
+    const { pool, clock, request } = rig();
+    const victim = request('meow', 2);
+    for (let i = 0; i < 11; i++) {
+      clock.ms += 35;
+      request('click');
+    }
+    const input = { cue: 'coins', priority: 1, category: 'sfx', start };
+    expect(pool.admit(input as unknown as Parameters<typeof pool.admit>[0])).toBeNull();
+    expect(victim.stop).not.toHaveBeenCalled();
+    expect(request('coins', 1).token).not.toBeNull();
+    expect(victim.stop).toHaveBeenCalledOnce();
+  });
+
   it('rejects malformed requests and overflow without a token or cooldown', () => {
     const { clock, pool, request } = rig();
     const stop = vi.fn();

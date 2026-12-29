@@ -1,15 +1,32 @@
-import type { CueHandle, SfxName } from './synth';
+import type { PreparedCue, SfxName } from './synth';
 import { createVoiceController, cuePolicy, type Category } from './voices';
+
+function stop(handle: PreparedCue): void {
+  try {
+    handle.stop();
+  } catch {
+    // One broken source must never strand the rest of a graph.
+  }
+}
 
 /** Own each cue once. Classic remains unlimited; live uses the same handle for synth or sample. */
 export function createCueHandles(nowMs: () => number, audioSeconds: () => number) {
-  const classic = new Set<CueHandle>();
+  const classic = new Set<PreparedCue>();
   let live: ReturnType<typeof createVoiceController> | null = null;
+  let generation = 0;
+  let busy = false;
+
+  function retire(handle: PreparedCue): void {
+    if (classic.delete(handle)) stop(handle);
+  }
 
   function stopAll(): void {
+    generation++;
+    const wasBusy = busy;
+    busy = true;
     live?.stopAll();
-    for (const handle of classic) handle.stop();
-    classic.clear();
+    for (const handle of classic) retire(handle);
+    busy = wasBusy;
   }
 
   function setLive(enabled: boolean): void {
@@ -18,7 +35,10 @@ export function createCueHandles(nowMs: () => number, audioSeconds: () => number
     live = enabled ? createVoiceController(nowMs, () => 1000 * audioSeconds()) : null;
   }
 
-  function play(cue: SfxName, build: (category: Category) => CueHandle): boolean {
+  function play(cue: SfxName, build: (category: Category) => PreparedCue): boolean {
+    if (busy) return false;
+    const session = generation;
+    busy = true;
     try {
       const owner = live;
       if (owner) {
@@ -28,8 +48,23 @@ export function createCueHandles(nowMs: () => number, audioSeconds: () => number
           start(token) {
             const handle = build(policy.category);
             // Capture the owner: a late end after a switch cannot release a newer cue.
-            void handle.ended.then(() => owner.ended(token));
-            return { endMs: 1000 * handle.endTime, stop: () => handle.stop() };
+            if (!handle.ended || typeof handle.ended.then !== 'function') {
+              stop(handle);
+              return null;
+            }
+            void handle.ended.then(
+              () => owner.ended(token),
+              () => owner.ended(token, true),
+            );
+            if (typeof handle.stop !== 'function' || typeof handle.activate !== 'function') {
+              stop(handle);
+              return null;
+            }
+            return {
+              endMs: 1000 * handle.endTime,
+              stop: () => handle.stop(),
+              activate: () => handle.activate(),
+            };
           },
         });
         return admitted !== null;
@@ -37,19 +72,26 @@ export function createCueHandles(nowMs: () => number, audioSeconds: () => number
 
       // Older sources can omit ended. Keep the original play-time sweep for classic.
       const now = audioSeconds();
-      for (const old of classic) {
-        if (old.endTime <= now) {
-          old.stop();
-          classic.delete(old);
-        }
-      }
+      for (const old of classic) if (old.endTime <= now) retire(old);
+      if (generation !== session) return false;
       const handle = build('sfx');
-      classic.add(handle);
-      void handle.ended.then(() => classic.delete(handle));
-      return true;
+      try {
+        void handle.ended.then(
+          () => classic.delete(handle),
+          () => retire(handle),
+        );
+        if (session === generation) handle.activate();
+        if (session !== generation) return false;
+        classic.add(handle);
+        return true;
+      } finally {
+        if (!classic.has(handle)) stop(handle);
+      }
     } catch {
-      // playSfx rolls back partial construction. No successful start means no admission.
+      // The factory rolls back partial construction; no start means no admission.
       return false;
+    } finally {
+      busy = false;
     }
   }
 

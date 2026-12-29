@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AudioContextLike, GainLike, OscillatorLike, SfxName } from './synth';
 import { createCueHandles } from './cueHandles';
-import { playSfx, shapeEnvelope } from './synth';
+import { playSfx, prepareSfx, shapeEnvelope } from './synth';
 
 interface Call {
   readonly method: 'setValueAtTime' | 'linearRampToValueAtTime';
@@ -149,7 +149,7 @@ describe('playSfx cue ownership', () => {
       () => ctx.currentTime,
     );
     cues.setLive(true);
-    const play = (name: SfxName) => cues.play(name, () => playSfx(ctx, bus, name));
+    const play = (name: SfxName) => cues.play(name, () => prepareSfx(ctx, bus, name));
     play('click');
     play('ticket');
     const ticket = notes.slice(1);
@@ -160,6 +160,10 @@ describe('playSfx cue ownership', () => {
       play('click');
     }
     expect(play('servePerfect')).toBe(true);
+    // Not even briefly 13 playing handles: retire BOTH notes before the first new start.
+    const firstStart = notes.at(-3)!.start.mock.invocationCallOrder[0]!;
+    for (const note of ticket)
+      expect(note.disconnect.mock.invocationCallOrder[0]).toBeLessThan(firstStart);
     for (const note of ticket) expect(note.stop).toHaveBeenLastCalledWith(10);
     for (const node of [...ticket, ...envelopes]) expect(node.disconnect).toHaveBeenCalledOnce();
     expect(notes[0]!.disconnect).not.toHaveBeenCalled();
@@ -168,6 +172,20 @@ describe('playSfx cue ownership', () => {
     expect(play('boil')).toBe(false);
     expect(notes).toHaveLength(16);
     cues.stopAll();
+    for (const part of [...notes, ...gains]) expect(part.disconnect).toHaveBeenCalledOnce();
+  });
+
+  it('prepares silently, starts once, and unwinds a failure partway through activation', async () => {
+    const { ctx, bus, notes, gains } = cueContext();
+    const next = prepareSfx(ctx, bus, 'coins');
+    for (const note of notes) expect(note.start).not.toHaveBeenCalled();
+    notes[1]!.start.mockImplementationOnce(() => {
+      throw new Error('busy');
+    });
+    expect(next.activate).toThrow('busy');
+    await next.ended;
+    next.activate();
+    for (const note of notes) expect(note.start).toHaveBeenCalledOnce();
     for (const part of [...notes, ...gains]) expect(part.disconnect).toHaveBeenCalledOnce();
   });
 
@@ -184,7 +202,7 @@ describe('playSfx cue ownership', () => {
       .mockImplementationOnce(() => {
         throw new Error('device busy');
       });
-    const play = () => cues.play('coins', () => playSfx(ctx, bus, 'coins'));
+    const play = () => cues.play('coins', () => prepareSfx(ctx, bus, 'coins'));
     expect(play()).toBe(false);
     expect(cues.snapshot().activeCues).toBe(0);
     expect(notes[0]!.disconnect).toHaveBeenCalledOnce();
