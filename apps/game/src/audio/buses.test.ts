@@ -181,6 +181,21 @@ describe('createAudioBuses', () => {
     expect(buses.snapshot().master).toBe(0.5);
   });
 
+  it('disconnects the entire graph if setting the initial levels fails', () => {
+    const { ctx, gains, compressors } = fakeContext(true);
+    const make = ctx.createGain;
+    ctx.createGain = () => {
+      const node = make();
+      node.gain.setValueAtTime = () => {
+        throw new Error('gain failed');
+      };
+      return node;
+    };
+    expect(() => createAudioBuses(ctx)).toThrow('gain failed');
+    expect(gains.every((g) => !g.connections.length)).toBe(true);
+    expect(compressors[0]!.connections).toHaveLength(0);
+  });
+
   it('refuses a context without compressor support instead of throwing inside callers', () => {
     const fake = fakeContext(false);
     expect(() => createAudioBuses(fake.ctx)).toThrow(/compression/i);
