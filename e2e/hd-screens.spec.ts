@@ -12,12 +12,7 @@ interface TextLike {
   visible: boolean;
   scaleX: number;
   cameraFilter: number;
-  x?: number;
-  y?: number;
-  width?: number;
-  height?: number;
-  originX?: number;
-  originY?: number;
+  getBounds?(): { left: number; right: number; top: number; bottom: number };
   list?: TextLike[];
   style?: { fontSize: string };
 }
@@ -181,15 +176,10 @@ async function toppingLabelOverlaps(page: Page): Promise<string[]> {
       if (!o.visible) return;
       o.list?.forEach(visit);
       if (o.type !== 'Text' || !o.text || !names.has(o.text)) return;
-      const w = o.width ?? 0;
-      const h = o.height ?? 0;
-      texts.push({
-        name: o.text,
-        left: (o.x ?? 0) - (o.originX ?? 0) * w,
-        right: (o.x ?? 0) + (1 - (o.originX ?? 0)) * w,
-        top: (o.y ?? 0) - (o.originY ?? 0) * h,
-        bottom: (o.y ?? 0) + (1 - (o.originY ?? 0)) * h,
-      });
+      // Where it is on the screen: x and y count from the corner of its ticket, and two guests
+      // may both be called Nori.
+      const { left, right, top, bottom } = o.getBounds!();
+      texts.push({ name: o.text, left, right, top, bottom });
     };
     for (const scene of (window as unknown as HdWindow).__nyan.scene.getScenes(true))
       scene.children.list.forEach(visit);
