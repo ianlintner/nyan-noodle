@@ -1,11 +1,18 @@
 /** NN-G4.4 self-contained tabbed catalogue sheet; no kit/sheet.ts or kit/tabs.ts. */
 import type Phaser from 'phaser';
 import type { Rect, ViewportModel } from '../boot/viewport';
-import { buildHandle, createToolButton, type BaseButtonHandle } from './kit/buttons';
+import {
+  buildHandle,
+  createToolButton,
+  isPrimaryButtonEvent,
+  type BaseButtonHandle,
+} from './kit/buttons';
 import { SLICE_SKINS, makeSlice, sliceColor } from './kit/nineSlice';
 import { createPixelText, destroyPixelText, measurePixelText } from './text';
 import { registerCopy, setTextVisible, unregisterCopy } from './audit';
 import { layout } from './layout/table';
+import { coasterLayout } from './CoasterModal';
+import { isTap } from './gesture';
 import { morningSlots } from './MorningTray';
 import { TOAST_H, TOAST_W } from './kit/toast';
 import { catalogLayout, CATALOG_TABS, type CatalogLayout, type CatalogTab } from './catalogLayout';
@@ -13,7 +20,7 @@ import { catalogCards, catalogPages, type CatalogCard } from './catalogCards';
 import type { SimState } from '@nyan-noodle/sim';
 import type { ShopAction } from '../meta/shopActions';
 
-/** A second press on the same buy button this soon after a purchase is a double tap. */
+/** Treat consecutive presses this close together at the same target as one gesture. */
 export const DOUBLE_TAP_MS = 500;
 
 const TAB_SHORT: Record<CatalogTab, string> = {
@@ -33,7 +40,7 @@ export function catalogToastAt(vp: ViewportModel): { x: number; y: number } {
 }
 
 export type CatalogSheetOptions = {
-  readonly bridge: { getState(): { save: { state: SimState } } };
+  readonly bridge: { getState(): { phase?: string; save: { state: SimState } } };
   readonly onAction: (action: ShopAction) => void;
   readonly onClose: () => void;
 };
@@ -61,8 +68,27 @@ export function createCatalogSheet(
   let page = 0;
   let open = false;
   let status = '';
-  /** Press time of the last purchase per slot; survives rebuilds (rotation). */
-  const boughtAt = [-Infinity, -Infinity, -Infinity];
+  // Keep the old Shop footprint in CSS pixels across rebuilds. A different price, or even
+  // the exposed part of the same price away from Shop, is usable immediately.
+  let entry: Rect = l.morningEntry;
+  let origin = { x: 0, y: 0 };
+  let openedAt = -Infinity;
+  const lastPress = [-Infinity, -Infinity, -Infinity];
+
+  const repeated = (p: Phaser.Input.Pointer, i: number): boolean => {
+    const x = p.downX / vp.effDpr;
+    const y = p.downY / vp.effDpr;
+    const onShop = x >= entry.x && x <= entry.x + entry.w && y >= entry.y && y <= entry.y + entry.h;
+    // Compare down to the preceding release, even if the second press was held. Extend
+    // the guard on every repeat so a burst cannot buy as the original timeout expires.
+    if (p.downTime - openedAt < DOUBLE_TAP_MS && (onShop || isTap(x - origin.x, y - origin.y))) {
+      openedAt = p.upTime;
+      return true;
+    }
+    const again = p.downTime - lastPress[i]! < DOUBLE_TAP_MS;
+    lastPress[i] = p.upTime;
+    return again;
+  };
   /** Everything on screen is rebuilt on each change, so skins and hit boxes always match. */
   let undo: (() => void)[] = [];
 
@@ -149,28 +175,34 @@ export function createCatalogSheet(
     text(`catalog.card.${i}.info`, x, line(2), c.info, r);
     text(`catalog.card.${i}.note`, x, line(3), c.note, r);
 
-    let pressedAt = 0;
+    let press: Phaser.Input.Pointer | undefined;
     const cta = button(
       `catalog.card.${i}.cta`,
       l.cardCta[i]!,
       fit(c.price, l.narrow),
       SLICE_SKINS.btn_hero,
       () => {
-        if (pressedAt - boughtAt[i]! < DOUBLE_TAP_MS) return;
-        boughtAt[i] = pressedAt;
+        if (!press || repeated(press, i)) return;
         options.onAction(c.action);
       },
     );
-    // The DOM event time of the press, so a slow frame cannot stretch a double tap apart.
-    cta.hitTarget.on('pointerdown', (p: Phaser.Input.Pointer) => (pressedAt = p.downTime));
+    // The kit accepts only the first pointer; a second finger must not replace its times.
+    cta.hitTarget.on('pointerdown', (p: Phaser.Input.Pointer) => {
+      if (!press?.isDown && isPrimaryButtonEvent(p)) press = p;
+    });
+    cta.hitTarget.on('pointerout', (p: Phaser.Input.Pointer) => {
+      if (press === p) press = undefined;
+    });
     cta.setState(c.enabled ? 'default' : 'disabled');
   };
 
   const goTo = (tab: CatalogTab, nextPage: number): void => {
+    // A deliberate tab/page change ends the opening gesture, even at the same price slot.
+    if (active !== tab || page !== nextPage) openedAt = -Infinity;
     active = tab;
     page = nextPage;
     status = '';
-    boughtAt.fill(-Infinity);
+    lastPress.fill(-Infinity);
     render();
   };
 
@@ -231,6 +263,15 @@ export function createCatalogSheet(
     },
     setOpen(v: boolean): void {
       if (v === open) return;
+      if (v) {
+        const closing = options.bridge.getState().phase === 'closing';
+        const r = closing ? coasterLayout(vp).catalog : l.morningEntry;
+        const scale = vp.uiZoom / vp.effDpr;
+        entry = { x: r.x * scale, y: r.y * scale, w: r.w * scale, h: r.h * scale };
+        const p = scene.input.activePointer;
+        origin = { x: p.upX / vp.effDpr, y: p.upY / vp.effDpr };
+        openedAt = Math.max(p.upTime, performance.now());
+      }
       open = v;
       status = '';
       render();
@@ -240,6 +281,7 @@ export function createCatalogSheet(
       render();
     },
     sync(nextVp: ViewportModel, nextHudTop: Rect): void {
+      vp = nextVp;
       l = catalogLayout(nextVp, nextHudTop);
       render();
     },
