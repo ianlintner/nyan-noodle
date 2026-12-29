@@ -3,7 +3,7 @@ import type Phaser from 'phaser';
 import type { Rect, ViewportModel } from '../boot/viewport';
 import { buildHandle, createToolButton, type BaseButtonHandle } from './kit/buttons';
 import { SLICE_SKINS, makeSlice } from './kit/nineSlice';
-import { createPixelText, destroyPixelText } from './text';
+import { createPixelText, destroyPixelText, measurePixelText } from './text';
 import { registerCopy, setCopyVisible, unregisterCopy } from './audit';
 import { setTargetBounds } from './hit';
 import { layout } from './layout/table';
@@ -12,7 +12,10 @@ import { TOAST_H, TOAST_W } from './kit/toast';
 export function catalogToastAt(vp: ViewportModel): { x: number; y: number } {
   const { hudTop } = layout(vp);
   const below = Math.max(hudTop.y + hudTop.h, ...morningSlots(vp).map((s) => s.y + s.h)) + 8;
-  return { x: Math.round(hudTop.x + (hudTop.w - TOAST_W) / 2), y: Math.max(0, Math.min(below, vp.uiH - vp.uiSafe.bottom - TOAST_H - 8)) };
+  return {
+    x: Math.round(hudTop.x + (hudTop.w - TOAST_W) / 2),
+    y: Math.max(0, Math.min(below, vp.uiH - vp.uiSafe.bottom - TOAST_H - 8)),
+  };
 }
 import { catalogLayout, CATALOG_TABS, type CatalogLayout, type CatalogTab } from './catalogLayout';
 import {
@@ -91,15 +94,17 @@ export function catalogCards(state: SimState, tab: CatalogTab, page: number) {
       );
     });
   if (tab === 'staff') {
-    const hired = state.staff.roster.slice(page * 3, page * 3 + 3).map((s) =>
-      card(
-        s.name,
-        `L${s.level} ${pips(s.level, 5)}`,
-        s.level >= 5 ? 'MAX' : `${staffLevelCost(s.level)}c`,
-        { kind: 'level-staff', staffId: s.id },
-        s.level < 5,
-      ),
-    );
+    const hired = state.staff.roster
+      .slice(page * 3, page * 3 + 3)
+      .map((s) =>
+        card(
+          s.name,
+          `L${s.level} ${pips(s.level, 5)}`,
+          s.level >= 5 ? 'MAX' : `${staffLevelCost(s.level)}c`,
+          { kind: 'level-staff', staffId: s.id },
+          s.level < 5,
+        ),
+      );
     const next = STAFF_NAMES[state.staff.roster.length];
     if (next && hired.length < 3)
       hired.push(
@@ -120,7 +125,9 @@ export function catalogCards(state: SimState, tab: CatalogTab, page: number) {
   ];
   // Always show the seats card (disabled when unaffordable or at capacity) so
   // the price stays visible instead of the card vanishing.
-  cards.push(card('Add Seats', 'More stools', seat.label, { kind: 'furnish-seats' }, seat.available));
+  cards.push(
+    card('Add Seats', 'More stools', seat.label, { kind: 'furnish-seats' }, seat.available),
+  );
   return cards;
 }
 const button = (
@@ -149,11 +156,10 @@ const button = (
   const mkLabel = (id: string, nr: Rect, value: string): Text =>
     createPixelText(scene, {
       id,
-      x: nr.x + 4,
+      x: nr.x + Math.max(2, Math.floor((nr.w - measurePixelText(value, 7).w) / 2)),
       y: nr.y + Math.floor(nr.h / 2) - 4,
       text: value,
       role: 'body',
-      color: 'ink',
       parentRect: nr,
       capHeightUi: 7,
     });
@@ -188,12 +194,12 @@ export function createCatalogSheet(
   const bg = makeSlice(scene, SLICE_SKINS.sheet_oak, l.sheet.w, l.sheet.h);
   container.add(bg);
   const widgets: Widget[] = [];
-  let active: CatalogTab = 'recipes';
-  let page = 0;
-  let open = false;
-  let status = '';
-  let busy = false;
-  let dirty = true;
+  let active: CatalogTab = 'recipes',
+    page = 0,
+    open = false;
+  let status = '',
+    busy = false,
+    dirty = true;
   const actions: (ShopAction | undefined)[] = [undefined, undefined, undefined];
   const title = createPixelText(scene, {
     id: 'catalog.title',
@@ -201,19 +207,12 @@ export function createCatalogSheet(
     y: l.sheet.y + 12,
     text: 'Catalogue',
     role: 'title',
-    color: 'ink',
     parentRect: l.sheet,
   });
   registerCopy('catalog.sheet', 'card', 2, l.sheet);
   widgets.push({
-    setVisible: (v) => {
-      title.setVisible(v);
-      setCopyVisible('catalog.sheet', v);
-    },
-    destroy: () => {
-      destroyPixelText('catalog.title', title);
-      unregisterCopy('catalog.sheet');
-    },
+    setVisible: (v) => (title.setVisible(v), setCopyVisible('catalog.sheet', v)),
+    destroy: () => (destroyPixelText('catalog.title', title), unregisterCopy('catalog.sheet')),
   });
   const close = createToolButton(scene, {
     id: 'sheet.close',

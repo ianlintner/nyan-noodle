@@ -7,7 +7,7 @@ import {
   type BrowserContext,
   type Page,
   type TestInfo,
-} from '@playwright/test';
+} from '../browserTest';
 import { createSimState } from '@nyan-noodle/sim';
 import { REFERENCE_VIEWPORTS } from './viewports';
 
@@ -68,15 +68,18 @@ async function open(
     deviceScaleFactor: ref.deviceScaleFactor,
     hasTouch: ref.hasTouch,
   });
-  await context.addInitScript((args: { save: unknown; seedOnce: boolean }) => {
-    if (location.protocol.startsWith('http')) {
-      if (args.seedOnce) {
-        if (sessionStorage.getItem('catalog-seeded')) return;
-        sessionStorage.setItem('catalog-seeded', '1');
+  await context.addInitScript(
+    (args: { save: unknown; seedOnce: boolean }) => {
+      if (location.protocol.startsWith('http')) {
+        if (args.seedOnce) {
+          if (sessionStorage.getItem('catalog-seeded')) return;
+          sessionStorage.setItem('catalog-seeded', '1');
+        }
+        localStorage.setItem('nyan-noodle/save-v2', JSON.stringify(args.save));
       }
-      localStorage.setItem('nyan-noodle/save-v2', JSON.stringify(args.save));
-    }
-  }, { save, seedOnce });
+    },
+    { save, seedOnce },
+  );
   const page = await context.newPage();
   page.on('dialog', (d) => void d.dismiss());
   await page.goto(`${BASE}?v2=1&seed=42`);
@@ -111,9 +114,7 @@ test.describe('v2 catalogue acceptance (NN-G4.4)', () => {
   // then report the next one as unaffordable.
   const SEAT_SAVE = (() => {
     const state = createSimState(42, 'stall');
-    const stools = state.items
-      .filter((i) => i.kind === 'stool')
-      .sort((a, b) => a.x - b.x);
+    const stools = state.items.filter((i) => i.kind === 'stool').sort((a, b) => a.x - b.x);
     const drop = new Set(stools.slice(-2).map((i) => i.id));
     return withEconomy({ ...state, items: state.items.filter((i) => !drop.has(i.id)) }, 20, 0);
   })();
@@ -147,9 +148,7 @@ test.describe('v2 catalogue acceptance (NN-G4.4)', () => {
       return h.__nyanV2!.bridgeState!().waitingSeats.includes(want);
     }, seatIndex);
 
-  test(
-    'phone-portrait: Add Seats buys what fits, then disables, and a cat sits in the new seat',
-    async ({
+  test('phone-portrait: Add Seats buys what fits, then disables, and a cat sits in the new seat', async ({
     browser,
   }, info) => {
     const ref = REFERENCE_VIEWPORTS.find((r) => r.label === 'phone-portrait')!;
@@ -181,8 +180,8 @@ test.describe('v2 catalogue acceptance (NN-G4.4)', () => {
       // The bought stool is the third active seat (index 2); a waiting cat
       // must be able to sit in it and be focusable by a real tap.
       expect(await sweepToSeat(page, 2), 'a cat waits at the newly purchased seat').toBe(true);
-      const beforeCmds = await page.evaluate(() =>
-        (window as unknown as Hooks).__nyanV2!.bridgeCommands!().length,
+      const beforeCmds = await page.evaluate(
+        () => (window as unknown as Hooks).__nyanV2!.bridgeCommands!().length,
       );
       await tap(page, 'world.cat.2');
       await page.evaluate(() => (window as unknown as Hooks).__nyanV2!.bridgeAdvance!(200));
@@ -220,11 +219,7 @@ test.describe('v2 catalogue acceptance (NN-G4.4)', () => {
     }
   });
 
-  test(
-
-    'phone-portrait: mastery and staff survive a reload',
-
-    async ({ browser }, info) => {
+  test('phone-portrait: mastery and staff survive a reload', async ({ browser }, info) => {
     const ref = REFERENCE_VIEWPORTS.find((r) => r.label === 'phone-portrait')!;
     const { page, context } = await open(browser, info, ref, STARRED_SAVE, true);
     try {
@@ -240,9 +235,7 @@ test.describe('v2 catalogue acceptance (NN-G4.4)', () => {
       const hireTitle = await drawn(page, 'catalog.card.0.title');
       expect(hireTitle).toBeTruthy();
       await tap(page, 'catalog.card.0.cta');
-      await expect
-        .poll(() => drawn(page, 'catalog.status'))
-        .toBe('New cat hired');
+      await expect.poll(() => drawn(page, 'catalog.status')).toBe('New cat hired');
       await page.reload();
       await page.waitForFunction(
         () =>
@@ -261,11 +254,9 @@ test.describe('v2 catalogue acceptance (NN-G4.4)', () => {
     }
   });
 
-  test(
-
-    'phone-portrait: tier-up celebrates and the next tier follows',
-
-    async ({ browser }, info) => {
+  test('phone-portrait: tier-up celebrates and the next tier follows', async ({
+    browser,
+  }, info) => {
     const ref = REFERENCE_VIEWPORTS.find((r) => r.label === 'phone-portrait')!;
     const { page, context } = await open(browser, info, ref, STARRED_SAVE);
     try {
@@ -280,9 +271,7 @@ test.describe('v2 catalogue acceptance (NN-G4.4)', () => {
       const before = await coins(page);
       await tap(page, 'catalog.card.0.cta');
       await expect.poll(() => coins(page)).toBe(before - 80);
-      await expect
-        .poll(() => drawn(page, 'tier.celebration.body'))
-        .toBe('Welcome to Stall!');
+      await expect.poll(() => drawn(page, 'tier.celebration.body')).toBe('Welcome to Stall!');
       await page.screenshot({
         path: path.resolve('test-results', 'phone-portrait--v2-tier-up.png'),
       });
@@ -292,11 +281,7 @@ test.describe('v2 catalogue acceptance (NN-G4.4)', () => {
     }
   });
 
-  test(
-
-    'phone-portrait: closing report opens the catalogue',
-
-    async ({ browser }, info) => {
+  test('phone-portrait: closing report opens the catalogue', async ({ browser }, info) => {
     const ref = REFERENCE_VIEWPORTS.find((r) => r.label === 'phone-portrait')!;
     const { page, context } = await open(browser, info, ref);
     try {
@@ -318,11 +303,9 @@ test.describe('v2 catalogue acceptance (NN-G4.4)', () => {
     }
   });
 
-  test(
-
-    'desktop-1920: mouse opens, switches tabs and closes the sheet',
-
-    async ({ browser }, info) => {
+  test('desktop-1920: mouse opens, switches tabs and closes the sheet', async ({
+    browser,
+  }, info) => {
     const ref = REFERENCE_VIEWPORTS.find((r) => r.label === 'desktop-1920')!;
     const { page, context } = await open(browser, info, ref);
     try {
@@ -367,9 +350,7 @@ test.describe('v2 catalogue acceptance (NN-G4.4)', () => {
         }
         // Tier-up from the Expand tab (starred save can afford the Stall).
         await tap(page, 'catalog.card.0.cta');
-        await expect
-          .poll(() => drawn(page, 'tier.celebration.body'))
-          .toBe('Welcome to Stall!');
+        await expect.poll(() => drawn(page, 'tier.celebration.body')).toBe('Welcome to Stall!');
         await page.screenshot({ path: path.join(shots, `${ref.label}--tier-up.png`) });
         await tap(page, 'sheet.close');
         await tap(page, 'morning.card.0');

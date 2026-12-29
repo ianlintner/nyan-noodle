@@ -6,9 +6,7 @@ import { catalogCards } from './CatalogSheet';
 /** Stall with the two furthest stools removed and the given wallet. */
 const seatShortState = (coins: number): SimState => {
   const state = createSimState(42, 'stall');
-  const stools = state.items
-    .filter((i) => i.kind === 'stool')
-    .sort((a, b) => a.x - b.x);
+  const stools = state.items.filter((i) => i.kind === 'stool').sort((a, b) => a.x - b.x);
   const drop = new Set(stools.slice(-2).map((i) => i.id));
   return {
     ...state,

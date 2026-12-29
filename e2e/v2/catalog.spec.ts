@@ -7,7 +7,7 @@ import {
   type BrowserContext,
   type Page,
   type TestInfo,
-} from '@playwright/test';
+} from '../browserTest';
 import { createSimState, masteryCost } from '@nyan-noodle/sim';
 import { REFERENCE_VIEWPORTS } from './viewports';
 
@@ -70,15 +70,18 @@ async function open(
     deviceScaleFactor: ref.deviceScaleFactor,
     hasTouch: ref.hasTouch,
   });
-  await context.addInitScript((args: { save: unknown; seedOnce: boolean }) => {
-    if (location.protocol.startsWith('http')) {
-      if (args.seedOnce) {
-        if (sessionStorage.getItem('catalog-seeded')) return;
-        sessionStorage.setItem('catalog-seeded', '1');
+  await context.addInitScript(
+    (args: { save: unknown; seedOnce: boolean }) => {
+      if (location.protocol.startsWith('http')) {
+        if (args.seedOnce) {
+          if (sessionStorage.getItem('catalog-seeded')) return;
+          sessionStorage.setItem('catalog-seeded', '1');
+        }
+        localStorage.setItem('nyan-noodle/save-v2', JSON.stringify(args.save));
       }
-      localStorage.setItem('nyan-noodle/save-v2', JSON.stringify(args.save));
-    }
-  }, { save, seedOnce });
+    },
+    { save, seedOnce },
+  );
   const page = await context.newPage();
   page.on('dialog', (d) => void d.dismiss());
   await page.goto(`${BASE}?v2=1&seed=42`);
