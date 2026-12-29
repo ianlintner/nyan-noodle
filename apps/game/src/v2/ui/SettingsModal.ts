@@ -1,7 +1,7 @@
 /**
  * G3.4 settings sheet. Ten 32x32 controls in a 4/5-column adaptive grid.
- * Opening pauses the bridge; the DOM textarea export/import is destroyed on
- * close and resize, so no keyboard-jargon audit text and no stale overlay.
+ * Opening pauses the bridge. A native save dialog owns input until the
+ * player dismisses it, imports successfully, or the sheet goes away.
  */
 import type Phaser from 'phaser';
 import type { Rect, ViewportModel } from '../boot/viewport';
@@ -16,6 +16,7 @@ import type { LiveBridge } from '../meta/liveBridge';
 import { exportSaveV2, importSaveV2 } from '../meta/saveV2';
 import type { LiveAudioHandle } from '../audio/liveAudio';
 import { fullscreenAvailable, toggleFullscreen } from './fullscreen';
+import './saveEditor.css';
 
 export type SettingsLayout = { panel: Rect; status: Rect; controls: readonly Rect[] };
 
@@ -70,8 +71,6 @@ export type SettingsModalHandle = {
   destroy(): void;
 };
 
-type DomOverlay = { textarea: HTMLTextAreaElement; close: () => void };
-
 export function createSettingsModal(
   scene: Phaser.Scene,
   bridge: LiveBridge,
@@ -97,54 +96,64 @@ export function createSettingsModal(
     body: 'Takes effect tomorrow',
   });
   toast.setVisible(false);
-  let dom: DomOverlay | null = null;
-  const closeDom = (): void => {
-    dom?.close();
-    dom = null;
+  let editor: HTMLDialogElement | null = null;
+  const closeEditor = (): void => {
+    editor?.close();
+    editor?.remove();
+    editor = null;
   };
 
   const showSaveOverlay = (): void => {
-    closeDom();
-    const host = document.createElement('div');
-    Object.assign(host.style, {
-      position: 'fixed',
-      inset: '25% 10%',
-      zIndex: '9999',
-      background: '#171b36',
-      color: '#f4e9d8',
-      display: 'flex',
-      flexDirection: 'column',
-      gap: '8px',
-      padding: '12px',
+    if (editor) return;
+    const dialog = document.createElement('dialog');
+    dialog.className = 'save-editor';
+    dialog.setAttribute('aria-label', 'Save data');
+    // Phaser also listens on window for events outside the canvas. A tap can
+    // otherwise open Save again underneath Apply, replacing the pasted text.
+    // Keep native selection, scrolling and the subsequent button click intact.
+    for (const event of ['touchstart', 'touchend', 'touchcancel', 'mousedown', 'mouseup']) {
+      dialog.addEventListener(event, (e) => e.stopPropagation());
+    }
+    dialog.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      closeEditor();
     });
+    const label = document.createElement('label');
+    label.textContent = 'Save data';
     const area = document.createElement('textarea');
+    area.id = 'save-data';
+    label.htmlFor = area.id;
+    area.spellcheck = false;
+    area.autocapitalize = 'off';
     area.value = exportSaveV2(bridge.getState().save).json;
-    Object.assign(area.style, { flex: '1', width: '100%' });
+    const message = document.createElement('div');
+    message.setAttribute('role', 'alert');
+    area.addEventListener('input', () => {
+      message.textContent = '';
+      area.removeAttribute('aria-invalid');
+    });
     const row = document.createElement('div');
-    row.style.display = 'flex';
-    row.style.gap = '8px';
     const apply = document.createElement('button');
     apply.textContent = 'Apply';
     const dismiss = document.createElement('button');
     dismiss.textContent = 'Close';
+    // Do not bring up a phone keyboard before the player chooses to edit.
+    dismiss.autofocus = true;
     apply.addEventListener('click', () => {
       try {
         bridge.replaceSave(importSaveV2(area.value));
-        closeDom();
+        closeEditor();
       } catch (error) {
-        area.value = error instanceof Error ? error.message : String(error);
+        message.textContent = error instanceof Error ? error.message : String(error);
+        area.setAttribute('aria-invalid', 'true');
       }
     });
-    dismiss.addEventListener('click', closeDom);
+    dismiss.addEventListener('click', closeEditor);
     row.append(apply, dismiss);
-    host.append(area, row);
-    document.body.appendChild(host);
-    dom = {
-      textarea: area,
-      close: () => {
-        host.remove();
-      },
-    };
+    dialog.append(label, area, message, row);
+    document.body.appendChild(dialog);
+    editor = dialog;
+    dialog.showModal();
   };
 
   const controls = new Map<SettingsId, BaseButtonHandle>();
@@ -258,7 +267,7 @@ export function createSettingsModal(
       if (visible === v) return;
       visible = v;
       bridge.setPaused(v);
-      if (!v) closeDom();
+      if (!v) closeEditor();
       panel.setVisible(v);
       statusText.setVisible(v);
       setTextVisible('settings.status', v);
@@ -287,7 +296,7 @@ export function createSettingsModal(
       toast.setPosition(Math.floor((nextVp.uiW - 200) / 2), next.panel.y + 44);
     },
     destroy() {
-      closeDom();
+      closeEditor();
       panel.destroy();
       destroyPixelText('settings.status', statusText);
       toast.destroy();

@@ -268,10 +268,8 @@ async function exportSave(page: Page): Promise<SaveFile> {
   const json = await area.inputValue();
   await page.getByRole('button', { name: 'Close' }).click();
   await expect(area).toHaveCount(0);
-  // The DOM overlay's Close may also dismiss the sheet on small viewports;
-  // unpause only when its tap target is still visible.
-  const t = (await snap(page)).targets.find((x) => x.id === 'settings.close');
-  if (t) await page.mouse.click(t.cssRect.x + t.cssRect.w / 2, t.cssRect.y + t.cssRect.h / 2);
+  // Closing the DOM editor returns to the paused settings sheet.
+  await tap(page, 'settings.close');
   const save = JSON.parse(json) as SaveFile;
   expect(save.format).toBe('nyan-noodle-save-v2');
   return save;

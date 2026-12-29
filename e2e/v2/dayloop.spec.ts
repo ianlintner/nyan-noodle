@@ -72,14 +72,17 @@ async function open(
 const state = (page: Page): Promise<BridgeState> =>
   page.evaluate(() => (window as unknown as Hooks).__nyanV2!.bridgeState!());
 
-async function tap(page: Page, id: string): Promise<void> {
+async function tap(page: Page, id: string, touch = false): Promise<void> {
   const rect = await page.evaluate((targetId) => {
     const snap = (window as unknown as Hooks).__nyanUi!.snapshot();
     const target = snap.targets.find((t) => t.id === targetId);
     return target && target.visible !== false ? target.cssRect : null;
   }, id);
   expect(rect, `${id} is a visible tap target`).not.toBeNull();
-  await page.mouse.click(rect!.x + rect!.w / 2, rect!.y + rect!.h / 2);
+  const x = rect!.x + rect!.w / 2;
+  const y = rect!.y + rect!.h / 2;
+  if (touch) await page.touchscreen.tap(x, y);
+  else await page.mouse.click(x, y);
 }
 
 async function waitPhase(page: Page, phase: string): Promise<void> {
@@ -308,3 +311,53 @@ test.describe('v2 three-day loop', () => {
     }
   });
 });
+
+// At 360×640 the save editor sits over live Phaser controls. A single tap
+// used to reopen Save and apply the fresh export instead of the pasted text.
+for (const input of ['touch', 'mouse'] as const) {
+  test(`save editor owns ${input} input at 360x640`, async ({ browser }, info) => {
+    test.setTimeout(90_000);
+    const phone = REFERENCE_VIEWPORTS.find((ref) => ref.label === 'phone-android')!;
+    const { page, context } = await open(browser, info, phone);
+    const press = (id: string) => tap(page, id, input === 'touch');
+    const button = (name: string) => {
+      const el = page.getByRole('button', { name, exact: true });
+      return input === 'touch' ? el.tap() : el.click();
+    };
+    try {
+      await press('title.play');
+      await waitPhase(page, 'morning');
+      await press('morning.card.0');
+      await waitPhase(page, 'service');
+      await press('hud.gear');
+      await press('settings.save');
+      const area = page.locator('textarea');
+      const saved = await area.inputValue();
+      const paused = await state(page);
+      await area.fill('{}');
+      await button('Apply');
+      expect(await state(page)).toEqual(paused);
+      await expect(area).toHaveValue('{}');
+      await expect(page.getByRole('alert')).toContainText(/invalid save/i);
+
+      // Editing over the pace control must not change it. Closing the editor
+      // returns to the paused sheet, not to a running or restarted day.
+      await press('settings.pace');
+      await button('Close');
+      await expect(area).toHaveCount(0);
+      expect(await visibleSettings(page)).toBeGreaterThan(0);
+      expect(await state(page)).toEqual(paused);
+      await press('settings.save');
+      const edited = JSON.parse(saved) as { manualServe: boolean };
+      edited.manualServe = !paused.manualServe;
+      await area.fill(JSON.stringify(edited));
+      await button('Apply');
+      await expect(area).toHaveCount(0);
+      await waitPhase(page, 'morning');
+      expect((await state(page)).manualServe).toBe(edited.manualServe);
+      expect(await visibleSettings(page)).toBe(0);
+    } finally {
+      await context.close();
+    }
+  });
+}
