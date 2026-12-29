@@ -23,7 +23,12 @@ type Stamped = { tick: number; cmd: { t: string } };
 type Hooks = {
   __nyanV2?: {
     sceneStarts?: number;
-    bridgeState?: () => { phase: string; tick: number; served: number; waitingCats: number };
+    bridgeState?: () => {
+      phase: string;
+      served: number;
+      waitingCats: number;
+      firstServedAtMs: number | null;
+    };
     bridgeCommands?: () => Stamped[];
     bridgeAdvance?: (ms: number) => void;
   };
@@ -59,12 +64,10 @@ async function open(
 async function touchVerb(
   page: Page,
   cdp: CDPSession,
-  id: string,
+  r: Rect,
   holdMs = 0,
   hasTouch = true,
 ): Promise<void> {
-  const r = await rectOf(page, id);
-  if (!r) return;
   const x = r.x + r.w / 2;
   const y = r.y + r.h / 2;
   if (holdMs) {
@@ -138,7 +141,7 @@ const overlap = (a: Rect, b: Rect): boolean =>
 const gap = (a: Rect, b: Rect): number =>
   Math.max(b.x - a.x - a.w, a.x - b.x - b.w, b.y - a.y - a.h, a.y - b.y - b.h);
 
-async function expectNoUxViolations(page: Page): Promise<void> {
+async function expectNoUxViolations(page: Page): Promise<Target[]> {
   const snap = await page.evaluate(() => (window as unknown as Hooks).__nyanUi!.snapshot());
   const visible = snap.targets.filter((t) => t.visible !== false);
   expect(visible.length).toBeGreaterThan(0);
@@ -157,6 +160,7 @@ async function expectNoUxViolations(page: Page): Promise<void> {
       expect(gap(visible[i]!.cssRect, visible[j]!.cssRect)).toBeGreaterThanOrEqual(8);
     }
   }
+  return visible;
 }
 
 test.describe('v2 counter dock', () => {
@@ -173,35 +177,41 @@ test.describe('v2 counter dock', () => {
           { timeout: 30_000 },
         );
         expect(await rectOf(page, 'counter.primary')).toBeNull();
-        await expectNoUxViolations(page); // service: counter + world + gear
+        // Pot and basket occupy fixed slots for this order. Reuse their audited
+        // rects so the driver isn't querying layout between every gesture.
+        const targets = await expectNoUxViolations(page); // service: counter + world + gear
+        const pot = targets.find((t) => t.id === 'counter.pot');
+        const basket = targets.find((t) => t.id === 'counter.basket');
+        expect(pot).toBeDefined();
+        expect(basket).toBeDefined();
         // Ladle: hold >= 220ms (target the perfect broth band).
-        await touchVerb(page, cdp, 'counter.pot', 580, ref.hasTouch);
+        await touchVerb(page, cdp, pot!.cssRect, 580, ref.hasTouch);
         // Basket: tap to stop the oscillating noodle meter.
-        await touchVerb(page, cdp, 'counter.basket', 0, ref.hasTouch);
+        await touchVerb(page, cdp, basket!.cssRect, 0, ref.hasTouch);
         // Toppings: required-only slots, tap each once.
         const tops = await page.evaluate(() =>
           (window as unknown as Hooks)
             .__nyanUi!.snapshot()
-            .targets.filter((t) => t.id.startsWith('counter.top.') && t.visible !== false)
-            .map((t) => t.id),
+            .targets.filter((t) => t.id.startsWith('counter.top.') && t.visible !== false),
         );
-        for (const id of tops) {
-          await touchVerb(page, cdp, id, 0, ref.hasTouch);
-        }
-        // Flush queued commands through the sim with the G3.2 test hook so a
-        // busy CI runner cannot inflate the gesture-to-serve measurement.
-        await page.evaluate(() => {
-          for (let i = 0; i < 12; i++) (window as unknown as Hooks).__nyanV2!.bridgeAdvance!(100);
+        expect(tops.length).toBeGreaterThan(0);
+        for (const top of tops) await touchVerb(page, cdp, top.cssRect, 0, ref.hasTouch);
+        // Let the game serve on its own tick. Polling only synchronizes the read:
+        // both endpoints are performance.now() stamps from the game, not the driver.
+        await page.waitForFunction(
+          () => (window as unknown as Hooks).__nyanV2!.bridgeState!().served > 0,
+          undefined,
+          { timeout: 6_000 },
+        );
+        const done = await page.evaluate(() => {
+          const w = window as unknown as Hooks;
+          const { served, firstServedAtMs } = w.__nyanV2!.bridgeState!();
+          return { served, firstServedAtMs, first: w.__nyanCounter?.firstGestureAtMs ?? 0 };
         });
-        await page.waitForTimeout(40);
-        const done = await page.evaluate(() => ({
-          served: (window as unknown as Hooks).__nyanV2!.bridgeState!().served,
-          t: performance.now(),
-          first: (window as unknown as Hooks).__nyanCounter?.firstGestureAtMs ?? 0,
-        }));
         expect(done.served).toBeGreaterThan(0);
         expect(done.first).toBeGreaterThan(0);
-        const elapsed = done.t - done.first;
+        expect(done.firstServedAtMs).toBeGreaterThan(done.first);
+        const elapsed = done.firstServedAtMs! - done.first;
         expect(elapsed).toBeLessThan(6_000);
         const commands = await page.evaluate(() =>
           (window as unknown as Hooks).__nyanV2!.bridgeCommands!().map((s) => s.cmd.t),
@@ -214,10 +224,8 @@ test.describe('v2 counter dock', () => {
         expect(firstNoodles).toBeGreaterThan(firstLadle);
         expect(commands.filter((t) => t === 'ladle')).toHaveLength(1);
         expect(commands.filter((t) => t === 'noodles')).toHaveLength(1);
-        if (tops.length) {
-          expect(commands.filter((t) => t === 'topping').length).toBeGreaterThanOrEqual(1);
-          expect(commands.indexOf('topping')).toBeGreaterThan(firstNoodles);
-        }
+        expect(commands.filter((t) => t === 'topping').length).toBeGreaterThanOrEqual(1);
+        expect(commands.indexOf('topping')).toBeGreaterThan(firstNoodles);
         await expectNoUxViolations(page);
       } finally {
         await context.close();

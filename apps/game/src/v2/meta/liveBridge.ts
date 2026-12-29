@@ -57,6 +57,7 @@ export type BridgeDebugState = {
   readonly livePhase: LivePhase | null;
   readonly tally: DayTally | null;
   readonly served: number;
+  readonly firstServedAtMs: number | null;
   readonly firstRewardAtMs: number | null;
   readonly ftueDone: boolean;
   readonly pace: '1x' | '1.5x';
@@ -110,6 +111,7 @@ export class LiveBridge {
   private accMs = 0;
   private tickBudget = DEFAULT_TICK_BUDGET;
   private serviceStartMs = 0;
+  private firstServedAtMs: number | null = null;
   private firstRewardAtMsLocal: number | null = null;
   private _paused = false;
   private paceOverride: '1x' | '1.5x' | undefined; // runtime-only URL override
@@ -179,6 +181,7 @@ export class LiveBridge {
       livePhase: day?.phase ?? null,
       tally: day?.tally ?? null,
       served: day?.tally.served ?? lastReport?.customersServed ?? 0,
+      firstServedAtMs: this.firstServedAtMs,
       firstRewardAtMs: this.firstRewardAtMsLocal,
       ftueDone: save.ftueDone,
       pace: this.getPace(),
@@ -261,6 +264,7 @@ export class LiveBridge {
     this.state.phase = 'service';
     this.queuedCmds = [];
     this.accMs = 0;
+    this.firstServedAtMs = null;
     this.firstRewardAtMsLocal = null;
     this.manualFocusCatId = null;
     this.serviceStartMs = performance.now();
@@ -316,16 +320,15 @@ export class LiveBridge {
     for (const cmd of cmds) this.state.commandLog.push({ tick, cmd });
     const result = live.step(preDayState, day, cmds);
     this.state.day = result.day;
+    for (const e of result.events) {
+      if (e.type === 'served') this.firstServedAtMs ??= performance.now();
+      if (e.type === 'served' || e.type === 'tip' || e.type === 'heart')
+        this.firstRewardAtMsLocal ??= performance.now() - this.serviceStartMs;
+    }
     const userPets: readonly number[] = result.executed
       .filter((cmd: Command) => cmd.t === 'pet' && this.userCmds.has(cmd))
       .map((cmd: Command) => (cmd.t === 'pet' ? cmd.cat : -1))
       .filter((cat: number) => cat >= 0);
-    if (
-      this.firstRewardAtMsLocal === null &&
-      result.events.some((e) => e.type === 'served' || e.type === 'tip' || e.type === 'heart')
-    ) {
-      this.firstRewardAtMsLocal = performance.now() - this.serviceStartMs;
-    }
     if (result.events.length > 0 || userPets.length > 0)
       this.emit({ kind: 'events', events: result.events, userPets });
     if (result.day.phase === 'closed') this.closeDay();
