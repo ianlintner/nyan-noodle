@@ -42,7 +42,11 @@ export interface AudioBuses {
   readonly voice: GainLike;
   readonly master: GainLike;
   configure(levels: BusLevels): void;
-  /** Omit target to schedule both. Each bus holds its own envelope until superseded. */
+  /**
+   * Omit target to schedule both. Each bus has its own envelope. With cancelScheduledValues,
+   * a replacement preserves the curve up to its start and supersedes all later events.
+   * Without it, use non-overlapping ramps in order: old endpoints can still take effect.
+   */
   duck(gain: number, atSeconds?: number, rampSeconds?: number, target?: 'music' | 'ambience'): void;
   dispose(): void;
   snapshot(): BusSnapshot;

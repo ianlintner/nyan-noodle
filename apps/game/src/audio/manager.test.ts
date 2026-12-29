@@ -242,3 +242,117 @@ describe('AudioManager', () => {
     manager.play('meow');
   });
 });
+
+function voiceRig(capable = true) {
+  const fake = fakeContext();
+  if (capable) {
+    Object.assign(fake.ctx, {
+      createDynamicsCompressor: () =>
+        Object.assign(new FakeGain(), {
+          threshold: {},
+          knee: {},
+          ratio: {},
+          attack: {},
+          release: {},
+        }),
+    });
+  }
+  const clock = { ms: 0 };
+  const manager = new AudioManager(
+    () => fake.ctx,
+    () => clock.ms,
+  );
+  return { ...fake, manager, clock };
+}
+
+describe('voice limits only after opt-in', () => {
+  it.each([true, false])(
+    'bounds bursts even on a fallback route (compressor=%s)',
+    async (capable) => {
+      const { manager, oscillators, clock } = voiceRig(capable);
+      await manager.unlock();
+      for (let i = 0; i < 14; i++) manager.play('coins');
+      expect(oscillators).toHaveLength(28);
+      manager.enableLiveRuntime();
+      expect(oscillators.every((o) => !o.connections.length)).toBe(true);
+      for (const ms of [0, 119, 120]) {
+        clock.ms = ms;
+        manager.play('coins');
+      }
+      expect(oscillators).toHaveLength(32);
+      expect(oscillators[30]!.started[0]! - oscillators[28]!.started[0]!).toBeCloseTo(0.12);
+      expect(manager.snapshot()).toMatchObject({
+        activeCues: 2,
+        activeVoices: 2,
+        voiceCounts: { sfx: 2, voice: 0 },
+      });
+      manager.disposeLiveRuntime();
+      expect(oscillators.every((o) => !o.connections.length)).toBe(true);
+      manager.play('coins');
+      manager.play('coins');
+      expect(oscillators).toHaveLength(36);
+      manager.enableLiveRuntime();
+      manager.play('coins');
+      await Promise.resolve();
+      expect(oscillators).toHaveLength(38);
+      expect(manager.snapshot().activeCues).toBe(1);
+    },
+  );
+
+  it('does not keep a thirteenth cue when classic opts in mid-build on a shared bus', async () => {
+    const { manager, clock, ctx, oscillators } = voiceRig(false);
+    await manager.unlock();
+    const make = ctx.createOscillator;
+    vi.spyOn(ctx, 'createOscillator').mockImplementationOnce(() => {
+      manager.enableLiveRuntime();
+      return make();
+    });
+    const stale = manager.play('meow');
+    for (let i = 0; i < 12; i++) {
+      clock.ms += 35;
+      manager.play('click');
+    }
+    expect(oscillators.filter((o) => o.connections.length)).toHaveLength(12);
+    expect(stale).toBe(false);
+    expect(oscillators[0]!.connections).toHaveLength(0);
+  });
+
+  it('routes meow through voice and keeps muted requests out of the policy', async () => {
+    const { manager, gains, oscillators } = voiceRig();
+    manager.enableLiveRuntime();
+    await manager.unlock();
+    manager.setMuted(true);
+    manager.play('meow');
+    expect(oscillators).toHaveLength(0);
+    expect(manager.snapshot().activeCues).toBe(0);
+    manager.setMuted(false);
+    manager.play('meow');
+    manager.play('servePerfect');
+    const inputs = oscillators.map((o) => (o.connections[0] as FakeGain).connections[0]);
+    expect(inputs[0]).toBe(gains[3]);
+    for (const entry of inputs.slice(1)) expect(entry).toBe(gains[2]);
+    expect(manager.snapshot().voiceCounts).toEqual({ sfx: 1, voice: 1 });
+    expect(manager.play('servePerfect')).toBe(false);
+    expect(manager.play('meow')).toBe(false);
+    expect(oscillators).toHaveLength(4);
+  });
+
+  it('expires missing ends by audio time, not elapsed suspension or real cooldown', async () => {
+    const { manager, clock, ctx, oscillators } = voiceRig();
+    manager.enableLiveRuntime();
+    await manager.unlock();
+    manager.play('coins');
+    clock.ms = 60000;
+    manager.play('coins');
+    expect(manager.snapshot().activeCues).toBe(2);
+    expect(oscillators.every((o) => o.connections.length)).toBe(true);
+    Object.assign(ctx, { currentTime: 10.19 });
+    expect(manager.snapshot().activeCues).toBe(2);
+    Object.assign(ctx, { currentTime: 10.21 });
+    expect(manager.snapshot().activeCues).toBe(1);
+    expect(oscillators[2]!.started[0]).toBeCloseTo(10.12);
+    Object.assign(ctx, { currentTime: 10.33 });
+    expect(manager.snapshot().activeCues).toBe(0);
+    expect(oscillators.every((o) => !o.connections.length)).toBe(true);
+  });
+});
