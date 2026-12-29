@@ -278,8 +278,20 @@ export interface CueHandle {
   stop(): void;
 }
 
+export interface PreparedCue extends CueHandle {
+  /** Start an already built cue once, after any displaced cue has stopped. */
+  activate(): void;
+}
+
 /** One-shot synthesized sound effects. No samples, no network, no paid assets. */
 export function playSfx(ctx: AudioContextLike, bus: GainLike, name: SfxName): CueHandle {
+  const cue = prepareSfx(ctx, bus, name);
+  cue.activate();
+  return cue;
+}
+
+export function prepareSfx(ctx: AudioContextLike, bus: GainLike, name: SfxName): PreparedCue {
+  const starts: Array<() => void> = [];
   const now = ctx.currentTime;
   let endTime = now;
   const notes = new Map<OscillatorLike, GainLike | null>();
@@ -297,7 +309,17 @@ export function playSfx(ctx: AudioContextLike, bus: GainLike, name: SfxName): Cu
     if (!notes.size) finish();
   }
 
+  function activate(): void {
+    try {
+      for (const start of starts.splice(0)) start();
+    } catch (error) {
+      stop();
+      throw error;
+    }
+  }
+
   function stop(): void {
+    starts.length = 0;
     const at = ctx.currentTime;
     for (const osc of notes.keys()) {
       try {
@@ -326,14 +348,16 @@ export function playSfx(ctx: AudioContextLike, bus: GainLike, name: SfxName): Cu
       shapeEnvelope(gain.gain, note.level ?? 0.1, at, at + note.duration);
       osc.connect(gain);
       gain.connect(bus);
-      osc.start(at);
       const end = at + note.duration + 0.01;
-      osc.stop(end);
+      starts.push(() => {
+        osc.start(at);
+        osc.stop(end);
+      });
       endTime = Math.max(endTime, end);
     }
   } catch (error) {
     stop();
     throw error;
   }
-  return { endTime, ended, stop };
+  return { endTime, ended, stop, activate };
 }
