@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   COMPRESSOR_SETTINGS,
+  disconnectNodes,
   hasCompressorSupport,
   readContextState,
   setOnEnded,
@@ -140,6 +141,18 @@ describe('runtimeTypes', () => {
     expect(suspendContext(throwing)).toBe(false);
   });
 
+  it('detaches remaining nodes if a disconnect fails', () => {
+    const ctx = minimalContext();
+    const node = ctx.createGain();
+    const next = ctx.createGain();
+    vi.spyOn(node, 'disconnect').mockImplementation(() => {
+      throw new Error('detached');
+    });
+    const disconnect = vi.spyOn(next, 'disconnect');
+    disconnectNodes([node, next]);
+    expect(disconnect).toHaveBeenCalledOnce();
+  });
+
   it('assigns optional ended callbacks without requiring them on old sources', () => {
     const plain = {};
     const handler = vi.fn();
@@ -147,6 +160,7 @@ describe('runtimeTypes', () => {
     expect((plain as { onended?: (() => void) | null }).onended).toBe(handler);
     expect(setOnEnded(plain, null)).toBe(true);
     expect(setOnEnded(null, handler)).toBe(false);
+    expect(setOnEnded(Object.freeze({}), handler)).toBe(false);
     expect(setOnEnded('nope', handler)).toBe(false);
   });
 });

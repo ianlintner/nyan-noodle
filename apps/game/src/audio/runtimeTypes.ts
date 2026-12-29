@@ -96,6 +96,17 @@ export function suspendContext(ctx: AudioContextLike | null): boolean {
   }
 }
 
+/** Disconnect every owned node even if one has already been detached. */
+export function disconnectNodes(nodes: Iterable<AudioNodeLike>): void {
+  for (const node of nodes) {
+    try {
+      node.disconnect();
+    } catch {
+      // A single failed disconnect must not strand the remaining nodes.
+    }
+  }
+}
+
 /** Structural guard for optional ended callbacks on live sources. */
 export function setOnEnded(source: unknown, handler: (() => void) | null): boolean {
   if (typeof source !== 'object' || source === null) return false;
