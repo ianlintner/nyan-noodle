@@ -1,111 +1,98 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AudioManager } from './manager';
-import type {
-  AudioBufferLike,
-  AudioContextLike,
-  AudioNodeLike,
-  BufferSourceLike,
-  GainLike,
-  OscillatorLike,
-} from './synth';
+import type { AudioBufferLike, AudioContextLike, AudioNodeLike } from './synth';
 import { DEFAULT_AUDIO_SETTINGS } from './settings';
 
-interface Fake {
-  ctx: AudioContextLike;
-  gains: FakeGain[];
-  oscillators: FakeOscillator[];
-  sources: FakeBufferSource[];
-}
-
-class FakeGain implements GainLike {
-  gain = {
-    value: 1,
-    setValueAtTime: vi.fn((value: number) => (this.gain.value = value)),
-    linearRampToValueAtTime: vi.fn((value: number) => (this.gain.value = value)),
+function makeParam(initial: number) {
+  const p = {
+    value: initial,
+    setValueAtTime: vi.fn((v: number, _when: number) => (p.value = v)),
+    linearRampToValueAtTime: vi.fn((v: number, _when: number) => (p.value = v)),
+    cancelScheduledValues: vi.fn((_when: number) => undefined),
   };
-  connections: AudioNodeLike[] = [];
-  connect(node: AudioNodeLike): void {
-    this.connections.push(node);
-  }
-  disconnect(): void {
-    this.connections = [];
-  }
+  return p;
 }
-
-class FakeOscillator implements OscillatorLike {
-  type: OscillatorType = 'sine';
-  frequency = {
-    value: 0,
-    setValueAtTime: vi.fn((value: number) => (this.frequency.value = value)),
-    linearRampToValueAtTime: vi.fn((value: number) => (this.frequency.value = value)),
+function makeGain() {
+  const connections: AudioNodeLike[] = [];
+  return {
+    gain: makeParam(1),
+    connections,
+    connect: (n: AudioNodeLike) => connections.push(n),
+    disconnect: () => (connections.length = 0),
   };
-  started: number[] = [];
-  stopped: number[] = [];
-  connections: AudioNodeLike[] = [];
-  connect(node: AudioNodeLike): void {
-    this.connections.push(node);
-  }
-  disconnect(): void {
-    this.connections = [];
-  }
-  start(when = 0): void {
-    this.started.push(when);
-  }
-  stop(when = 0): void {
-    this.stopped.push(when);
-  }
 }
-
-class FakeBufferSource implements BufferSourceLike {
-  buffer: AudioBufferLike | null = null;
-  loop = false;
-  started = 0;
-  stopped = 0;
-  connect(): void {}
-  disconnect(): void {}
-  start(when = 0): void {
-    this.started = when;
-  }
-  stop(when = 0): void {
-    this.stopped = when;
-  }
+function makeOsc() {
+  const connections: AudioNodeLike[] = [];
+  const started: number[] = [];
+  const stopped: number[] = [];
+  return {
+    type: 'sine' as OscillatorType,
+    frequency: makeParam(0),
+    started,
+    stopped,
+    connections,
+    onended: null as null | (() => void),
+    connect: (n: AudioNodeLike) => connections.push(n),
+    disconnect: () => (connections.length = 0),
+    start: (w = 0) => started.push(w),
+    stop: (w = 0) => stopped.push(w),
+  };
 }
-
-function fakeContext(): Fake {
+function makeSrc() {
+  const src = {
+    buffer: null as AudioBufferLike | null,
+    loop: false,
+    started: 0,
+    stopped: 0,
+    connect() {},
+    disconnect() {},
+    start: (w = 0) => (src.started = w),
+    stop: (w = 0) => (src.stopped = w),
+  };
+  return src;
+}
+type FakeGain = ReturnType<typeof makeGain>;
+function rig(capable?: boolean) {
   const gains: FakeGain[] = [];
-  const oscillators: FakeOscillator[] = [];
-  const sources: FakeBufferSource[] = [];
+  const oscillators: ReturnType<typeof makeOsc>[] = [];
+  const sources: ReturnType<typeof makeSrc>[] = [];
+  const add = <T>(arr: T[], x: T) => {
+    arr.push(x);
+    return x;
+  };
   const ctx: AudioContextLike = {
     currentTime: 10,
     sampleRate: 44100,
-    destination: { connect(): void {}, disconnect(): void {} },
-    createGain: () => {
-      const g = new FakeGain();
-      gains.push(g);
-      return g;
-    },
-    createOscillator: () => {
-      const o = new FakeOscillator();
-      oscillators.push(o);
-      return o;
-    },
-    createBufferSource: () => {
-      const s = new FakeBufferSource();
-      sources.push(s);
-      return s;
-    },
-    createBuffer: (_channels, length, sampleRate) => ({
-      duration: length / sampleRate,
+    destination: { connect() {}, disconnect() {} },
+    createGain: () => add(gains, makeGain()),
+    createOscillator: () => add(oscillators, makeOsc()),
+    createBufferSource: () => add(sources, makeSrc()),
+    createBuffer: (_c, length, rate) => ({
+      duration: length / rate,
       getChannelData: () => new Float32Array(length),
     }),
     resume: vi.fn(async () => undefined),
   };
-  return { ctx, gains, oscillators, sources };
+  if (capable) {
+    Object.assign(ctx, {
+      createDynamicsCompressor: () =>
+        Object.assign(makeGain(), { threshold: {}, knee: {}, ratio: {}, attack: {}, release: {} }),
+    });
+  }
+  const clock = { ms: 0 };
+  const manager = new AudioManager(() => ctx, capable === undefined ? undefined : () => clock.ms);
+  return { ctx, gains, oscillators, sources, clock, manager };
+}
+async function unlockedRig(capable?: boolean, optIn = false) {
+  const r = rig(capable);
+  if (optIn) r.manager.enableLiveRuntime();
+  await r.manager.unlock();
+  return r;
 }
 
 describe('AudioManager', () => {
   it('does not create a context before a user gesture', async () => {
-    const factory = vi.fn(() => fakeContext().ctx);
+    const factory = vi.fn(() => rig().ctx);
     const manager = new AudioManager(factory);
     expect(manager.unlocked).toBe(false);
     expect(manager.snapshot().settings).toEqual(DEFAULT_AUDIO_SETTINGS);
@@ -119,10 +106,8 @@ describe('AudioManager', () => {
   });
 
   it('applies master/music/sfx and mute to the bus gains', async () => {
-    const fake = fakeContext();
-    const manager = new AudioManager(() => fake.ctx);
-    await manager.unlock();
-    const [master, music, sfx] = fake.gains;
+    const { manager, gains } = await unlockedRig();
+    const [master, music, sfx] = gains;
     manager.configure({ master: 0.5, music: 0.4, sfx: 0.8, muted: false });
     expect(manager.effectiveGain('music')).toBeCloseTo(0.2);
     expect(manager.effectiveGain('sfx')).toBeCloseTo(0.4);
@@ -140,49 +125,43 @@ describe('AudioManager', () => {
   });
 
   it('schedules music loops and SFX only after unlock', async () => {
-    const fake = fakeContext();
-    const manager = new AudioManager(() => fake.ctx);
+    const { manager, oscillators, sources } = rig();
     manager.startMusic();
-    expect(fake.oscillators).toHaveLength(0);
+    expect(oscillators).toHaveLength(0);
     await manager.unlock();
     manager.setMusicMode('service');
     manager.startMusic();
     expect(manager.snapshot()).toMatchObject({ mode: 'service', musicWanted: true });
-    expect(fake.oscillators.length).toBeGreaterThan(0);
-    expect(fake.sources.length).toBeGreaterThan(0);
-    const before = fake.oscillators.length;
+    expect(oscillators.length).toBeGreaterThan(0);
+    expect(sources.length).toBeGreaterThan(0);
+    const before = oscillators.length;
     manager.stopMusic();
     manager.play('coins');
-    expect(fake.oscillators.length).toBeGreaterThan(before);
+    expect(oscillators.length).toBeGreaterThan(before);
     manager.setMuted(true);
-    const mutedCount = fake.oscillators.length;
+    const mutedCount = oscillators.length;
     manager.play('click');
-    expect(fake.oscillators).toHaveLength(mutedCount);
+    expect(oscillators).toHaveLength(mutedCount);
     manager.stopMusic();
   });
 
   it('stopping music silences sources already scheduled ahead', async () => {
-    const fake = fakeContext();
-    const manager = new AudioManager(() => fake.ctx);
-    await manager.unlock();
+    const { manager, oscillators, sources } = await unlockedRig();
     manager.setMusicMode('service');
     manager.startMusic();
-    expect(fake.sources.length).toBeGreaterThan(0);
-    const scheduled = [...fake.oscillators, ...fake.sources];
-    const stoppedAt = (s: (typeof scheduled)[number]): boolean =>
+    expect(sources.length).toBeGreaterThan(0);
+    const scheduled = [...oscillators, ...sources];
+    const stoppedAt = (s: (typeof scheduled)[number]) =>
       Array.isArray(s.stopped) ? s.stopped.includes(10) : s.stopped === 10;
     expect(scheduled.every((s) => !stoppedAt(s))).toBe(true);
     manager.stopMusic();
-    // Every scheduled source received a stop() at the current time; none keep playing.
     expect(scheduled.every(stoppedAt)).toBe(true);
   });
 
   it('sweeps pitch across the audible duration of an effect', async () => {
-    const fake = fakeContext();
-    const manager = new AudioManager(() => fake.ctx);
-    await manager.unlock();
+    const { manager, oscillators } = await unlockedRig();
     manager.play('sizzle');
-    const osc = fake.oscillators[0]!;
+    const osc = oscillators[0]!;
     expect(osc.frequency.setValueAtTime).toHaveBeenCalledWith(2600, 10);
     expect(osc.frequency.linearRampToValueAtTime).toHaveBeenCalledWith(
       900,
@@ -191,39 +170,34 @@ describe('AudioManager', () => {
   });
 
   it('keeps first-tap music and click available synchronously before classic resume', async () => {
-    const fake = fakeContext();
-    const manager = new AudioManager(() => fake.ctx);
+    const { manager, oscillators, sources } = rig();
     const unlock = manager.unlock();
     manager.startMusic();
     manager.play('click');
-    expect(fake.sources).toHaveLength(1);
-    expect(fake.oscillators.at(-1)!.frequency.value).toBe(980);
+    expect(sources).toHaveLength(1);
+    expect(oscillators.at(-1)!.frequency.value).toBe(980);
     await unlock;
-    expect(fake.sources).toHaveLength(1);
+    expect(sources).toHaveLength(1);
     manager.stopMusic();
   });
 
   it('forgets finished cues even when a legacy source sends no ended event', async () => {
-    const fake = fakeContext();
-    const manager = new AudioManager(() => fake.ctx);
-    await manager.unlock();
+    const { manager, ctx, oscillators, gains } = await unlockedRig();
     manager.play('coins');
     expect(manager.snapshot().activeCues).toBe(1);
-    const old = [...fake.oscillators, ...fake.gains.slice(3)];
-    Object.assign(fake.ctx, { currentTime: 11 });
+    const old = [...oscillators, ...gains.slice(3)];
+    Object.assign(ctx, { currentTime: 11 });
     manager.play('click');
     expect(old.every((node) => node.connections.length === 0)).toBe(true);
     expect(manager.snapshot().activeCues).toBe(1);
-    const click = fake.oscillators.at(-1)! as FakeOscillator & { onended(): void };
-    click.onended();
+    oscillators.at(-1)!.onended!();
     await Promise.resolve();
     expect(manager.snapshot().activeCues).toBe(0);
   });
 
   it('retries a rejected classic resume without replacing the first graph', async () => {
-    const { ctx, gains, sources } = fakeContext();
+    const { ctx, gains, sources, manager } = rig();
     vi.mocked(ctx.resume).mockRejectedValueOnce(new Error('suspended'));
-    const manager = new AudioManager(() => ctx);
     await manager.unlock();
     manager.startMusic();
     await manager.unlock();
@@ -243,65 +217,38 @@ describe('AudioManager', () => {
   });
 });
 
-function voiceRig(capable = true) {
-  const fake = fakeContext();
-  if (capable) {
-    Object.assign(fake.ctx, {
-      createDynamicsCompressor: () =>
-        Object.assign(new FakeGain(), {
-          threshold: {},
-          knee: {},
-          ratio: {},
-          attack: {},
-          release: {},
-        }),
-    });
-  }
-  const clock = { ms: 0 };
-  const manager = new AudioManager(
-    () => fake.ctx,
-    () => clock.ms,
-  );
-  return { ...fake, manager, clock };
-}
-
 describe('voice limits only after opt-in', () => {
-  it.each([true, false])(
-    'bounds bursts even on a fallback route (compressor=%s)',
-    async (capable) => {
-      const { manager, oscillators, clock } = voiceRig(capable);
-      await manager.unlock();
-      for (let i = 0; i < 14; i++) manager.play('coins');
-      expect(oscillators).toHaveLength(28);
-      manager.enableLiveRuntime();
-      expect(oscillators.every((o) => !o.connections.length)).toBe(true);
-      for (const ms of [0, 119, 120]) {
-        clock.ms = ms;
-        manager.play('coins');
-      }
-      expect(oscillators).toHaveLength(32);
-      expect(oscillators[30]!.started[0]! - oscillators[28]!.started[0]!).toBeCloseTo(0.12);
-      expect(manager.snapshot()).toMatchObject({
-        activeCues: 2,
-        activeVoices: 2,
-        voiceCounts: { sfx: 2, voice: 0 },
-      });
-      manager.disposeLiveRuntime();
-      expect(oscillators.every((o) => !o.connections.length)).toBe(true);
+  it.each([true, false])('bounds bursts on fallback route (compressor=%s)', async (capable) => {
+    const { manager, oscillators, clock } = await unlockedRig(capable);
+    for (let i = 0; i < 14; i++) manager.play('coins');
+    expect(oscillators).toHaveLength(28);
+    manager.enableLiveRuntime();
+    expect(oscillators.every((o) => !o.connections.length)).toBe(true);
+    for (const ms of [0, 119, 120]) {
+      clock.ms = ms;
       manager.play('coins');
-      manager.play('coins');
-      expect(oscillators).toHaveLength(36);
-      manager.enableLiveRuntime();
-      manager.play('coins');
-      await Promise.resolve();
-      expect(oscillators).toHaveLength(38);
-      expect(manager.snapshot().activeCues).toBe(1);
-    },
-  );
+    }
+    expect(oscillators).toHaveLength(32);
+    expect(oscillators[30]!.started[0]! - oscillators[28]!.started[0]!).toBeCloseTo(0.12);
+    expect(manager.snapshot()).toMatchObject({
+      activeCues: 2,
+      activeVoices: 2,
+      voiceCounts: { sfx: 2, voice: 0 },
+    });
+    manager.disposeLiveRuntime();
+    expect(oscillators.every((o) => !o.connections.length)).toBe(true);
+    manager.play('coins');
+    manager.play('coins');
+    expect(oscillators).toHaveLength(36);
+    manager.enableLiveRuntime();
+    manager.play('coins');
+    await Promise.resolve();
+    expect(oscillators).toHaveLength(38);
+    expect(manager.snapshot().activeCues).toBe(1);
+  });
 
   it('does not keep a thirteenth cue when classic opts in mid-build on a shared bus', async () => {
-    const { manager, clock, ctx, oscillators } = voiceRig(false);
-    await manager.unlock();
+    const { manager, clock, ctx, oscillators } = await unlockedRig(false);
     const make = ctx.createOscillator;
     vi.spyOn(ctx, 'createOscillator').mockImplementationOnce(() => {
       manager.enableLiveRuntime();
@@ -318,9 +265,7 @@ describe('voice limits only after opt-in', () => {
   });
 
   it('routes meow through voice and keeps muted requests out of the policy', async () => {
-    const { manager, gains, oscillators } = voiceRig();
-    manager.enableLiveRuntime();
-    await manager.unlock();
+    const { manager, gains, oscillators } = await unlockedRig(true, true);
     manager.setMuted(true);
     manager.play('meow');
     expect(oscillators).toHaveLength(0);
@@ -338,9 +283,7 @@ describe('voice limits only after opt-in', () => {
   });
 
   it('expires missing ends by audio time, not elapsed suspension or real cooldown', async () => {
-    const { manager, clock, ctx, oscillators } = voiceRig();
-    manager.enableLiveRuntime();
-    await manager.unlock();
+    const { manager, clock, ctx, oscillators } = await unlockedRig(true, true);
     manager.play('coins');
     clock.ms = 60000;
     manager.play('coins');
@@ -355,4 +298,81 @@ describe('voice limits only after opt-in', () => {
     expect(manager.snapshot().activeCues).toBe(0);
     expect(oscillators.every((o) => !o.connections.length)).toBe(true);
   });
+});
+
+it('ducks only for admitted live perfect and meow, not refusal, mute or classic cue', async () => {
+  const { manager, gains, clock } = await unlockedRig(true);
+  expect(manager.play('servePerfect')).toBe(true);
+  manager.enableLiveRuntime();
+  const music = gains.at(-2)!.gain.linearRampToValueAtTime;
+  const ambience = gains.at(-1)!.gain.linearRampToValueAtTime;
+  expect(manager.play('serveOk')).toBe(true);
+  manager.setMuted(true);
+  expect(manager.play('meow')).toBe(false);
+  manager.setMuted(false);
+  expect(music).not.toHaveBeenCalled();
+  expect(ambience).not.toHaveBeenCalled();
+  expect(manager.play('servePerfect')).toBe(true);
+  expect(music).toHaveBeenCalledWith(0.58, 10.035);
+  expect(ambience).not.toHaveBeenCalled();
+  expect(manager.play('meow')).toBe(true);
+  expect(ambience).toHaveBeenCalledWith(0.82, 10.035);
+  music.mockClear();
+  ambience.mockClear();
+  clock.ms = 34;
+  expect(manager.play('servePerfect')).toBe(false);
+  expect(manager.play('meow')).toBe(false);
+  expect(music).not.toHaveBeenCalled();
+  expect(ambience).not.toHaveBeenCalled();
+  manager.disposeLiveRuntime();
+});
+
+it('ducks music and ambience on classic fallback graph and rescales on volume', async () => {
+  const { manager, gains, ctx } = await unlockedRig(false, true);
+  expect(manager.isLiveGraphRunning).toBe(false);
+  expect(manager.snapshot().buses).toBeNull();
+  manager.configure({ master: 0.5, music: 0.8, sfx: 0.8, muted: false }); // scale = 0.4
+  const music = gains[1]!.gain;
+  const ambience = gains[3]!.gain;
+  const ramp = (g: typeof music, v: number, t: number) =>
+    expect(g.linearRampToValueAtTime).toHaveBeenCalledWith(expect.closeTo(v, 6), t);
+  expect(manager.play('servePerfect')).toBe(true);
+  ramp(music, 0.4 * 0.58, 10.035);
+  expect(manager.play('meow')).toBe(true);
+  ramp(ambience, 0.4 * 0.85 * 0.82, 10.035);
+  Object.assign(ctx, { currentTime: 10.2 });
+  manager.setPaused(true);
+  ramp(music, 0.4 * 0.38, 10.235);
+  ramp(ambience, 0.4 * 0.85 * 0.25, 10.235);
+  manager.setVolume('music', 0.5); // scale = 0.25 -> preserves active pause duck
+  ramp(music, 0.25 * 0.38, 10.235);
+  manager.disposeLiveRuntime();
+  expect(music.setValueAtTime).toHaveBeenLastCalledWith(expect.closeTo(0.25, 6), 10.2);
+});
+
+it('cancels a stolen queued meow ambience duck while keeping un-stolen ones', async () => {
+  const run = async (steal: boolean) => {
+    const { manager, gains, clock, ctx } = await unlockedRig(true, true);
+    const amb = gains.at(-1)!.gain;
+    expect(manager.play('meow')).toBe(true); // onset 10.0
+    clock.ms = 1200; // audio still at 10.0 -> queued at 11.2
+    expect(manager.play('meow')).toBe(true);
+    amb.linearRampToValueAtTime.mockClear();
+    if (steal) {
+      Object.assign(ctx, { currentTime: 10.2 });
+      for (let i = 0; i < 12; i++) {
+        clock.ms += 50;
+        manager.play('click');
+      }
+    }
+    const cancelled = amb.cancelScheduledValues.mock.calls.some(
+      ([t]: [number]) => Math.abs(t - 10.2) < 1e-6,
+    );
+    const futureRamp = amb.linearRampToValueAtTime.mock.calls.some(
+      ([, t]: [number, number]) => t > 11,
+    );
+    return { cancelled, futureRamp };
+  };
+  expect(await run(true)).toEqual({ cancelled: true, futureRamp: false });
+  expect((await run(false)).cancelled).toBe(false);
 });
