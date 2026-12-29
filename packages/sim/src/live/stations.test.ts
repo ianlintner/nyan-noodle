@@ -191,7 +191,7 @@ describe('five staff stations (NN-G4.2)', () => {
     for (const level of [0, 1, 2, 3]) {
       const state = { ...base, equipment: { knives: level, burner: level, signboard: level } };
       const day = startDay(state, choice);
-      expect(day.stockRemaining).toBe(Math.min(12 + level * 2, 12 + level * 2));
+      expect(day.stockRemaining).toBe(20 + level * 2);
       const current = { ...day, cats: [fixture(0).day.cats[0]!] };
       const result = step(state, current, [
         { t: 'focus', cat: 101 },
