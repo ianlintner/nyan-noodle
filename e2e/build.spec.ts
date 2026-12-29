@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './browserTest';
 import type { Page } from '@playwright/test';
 import { getTier } from '../packages/sim/src/shop';
 import { FURNITURE } from '../packages/sim/src/catalog';

@@ -3,7 +3,7 @@
  * the empty phone stage. Every assertion reads a real browser rendering or a
  * live BitmapText object, never the audit registry alone.
  */
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../browserTest';
 import { REFERENCE_VIEWPORTS } from './viewports';
 import { colourCount, decodePixels } from './pngPixels';
 import {

@@ -7,7 +7,7 @@ import {
   type CDPSession,
   type Page,
   type TestInfo,
-} from '@playwright/test';
+} from '../browserTest';
 import { REFERENCE_VIEWPORTS } from './viewports';
 
 const BASE = process.env.E2E_BASE_PATH ?? '/';

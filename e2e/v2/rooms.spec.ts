@@ -5,7 +5,7 @@
  */
 import path from 'node:path';
 import { createSimState, defaultItems, type ShopTierId } from '@nyan-noodle/sim';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../browserTest';
 import {
   ROOM,
   TIERS,

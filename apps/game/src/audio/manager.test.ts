@@ -190,6 +190,49 @@ describe('AudioManager', () => {
     );
   });
 
+  it('keeps first-tap music and click available synchronously before classic resume', async () => {
+    const fake = fakeContext();
+    const manager = new AudioManager(() => fake.ctx);
+    const unlock = manager.unlock();
+    manager.startMusic();
+    manager.play('click');
+    expect(fake.sources).toHaveLength(1);
+    expect(fake.oscillators.at(-1)!.frequency.value).toBe(980);
+    await unlock;
+    expect(fake.sources).toHaveLength(1);
+    manager.stopMusic();
+  });
+
+  it('forgets finished cues even when a legacy source sends no ended event', async () => {
+    const fake = fakeContext();
+    const manager = new AudioManager(() => fake.ctx);
+    await manager.unlock();
+    manager.play('coins');
+    expect(manager.snapshot().activeCues).toBe(1);
+    const old = [...fake.oscillators, ...fake.gains.slice(3)];
+    Object.assign(fake.ctx, { currentTime: 11 });
+    manager.play('click');
+    expect(old.every((node) => node.connections.length === 0)).toBe(true);
+    expect(manager.snapshot().activeCues).toBe(1);
+    const click = fake.oscillators.at(-1)! as FakeOscillator & { onended(): void };
+    click.onended();
+    await Promise.resolve();
+    expect(manager.snapshot().activeCues).toBe(0);
+  });
+
+  it('retries a rejected classic resume without replacing the first graph', async () => {
+    const { ctx, gains, sources } = fakeContext();
+    vi.mocked(ctx.resume).mockRejectedValueOnce(new Error('suspended'));
+    const manager = new AudioManager(() => ctx);
+    await manager.unlock();
+    manager.startMusic();
+    await manager.unlock();
+    expect(ctx.resume).toHaveBeenCalledTimes(2);
+    expect(sources).toHaveLength(1);
+    expect(gains.filter((g) => g.connections.includes(ctx.destination))).toHaveLength(1);
+    manager.stopMusic();
+  });
+
   it('keeps working when WebAudio is unavailable', async () => {
     const manager = new AudioManager(() => {
       throw new Error('no device');

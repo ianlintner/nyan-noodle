@@ -1,6 +1,6 @@
 /** Phone-sized morning copy: no text may leave the screen. */
 import path from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../browserTest';
 import { frame, openRoom, tap, waitPhase } from './roomHelpers';
 import type { RefViewport } from './viewports';
 

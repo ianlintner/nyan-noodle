@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import type { GainLike } from './synth';
-import { shapeEnvelope } from './synth';
+import { describe, expect, it, vi } from 'vitest';
+import type { AudioContextLike, GainLike, OscillatorLike } from './synth';
+import { playSfx, shapeEnvelope } from './synth';
 
 interface Call {
   readonly method: 'setValueAtTime' | 'linearRampToValueAtTime';
@@ -57,5 +57,100 @@ describe('shapeEnvelope', () => {
     expect(calls[3]!.method).toBe('linearRampToValueAtTime');
     expect(calls[3]!.value).toBeCloseTo(0.0001);
     expect(calls[3]!.when).toBeCloseTo(0.035);
+  });
+});
+function cueContext() {
+  const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
+  const gain = () => ({ ...node(), gain: recordingParam().param });
+  const oscillator = () =>
+    ({
+      ...node(),
+      type: 'sine' as OscillatorType,
+      frequency: recordingParam().param,
+      start: vi.fn(),
+      stop: vi.fn(),
+      onended: null as (() => void) | null,
+    }) satisfies OscillatorLike & { onended: (() => void) | null };
+  const gains: ReturnType<typeof gain>[] = [];
+  const notes: ReturnType<typeof oscillator>[] = [];
+  const ctx = {
+    currentTime: 10,
+    sampleRate: 44100,
+    destination: node(),
+    resume: async () => undefined,
+    createBuffer: () => {
+      throw new Error('unexpected buffer');
+    },
+    createBufferSource: () => {
+      throw new Error('unexpected buffer source');
+    },
+    createGain() {
+      const g = gain();
+      gains.push(g);
+      return g;
+    },
+    createOscillator() {
+      const o = oscillator();
+      notes.push(o);
+      return o;
+    },
+  } satisfies AudioContextLike;
+  return { ctx, bus: gain(), notes, gains };
+}
+
+describe('playSfx cue ownership', () => {
+  it('ends once after the last oscillator and releases each note as it ends', async () => {
+    const { ctx, bus, notes, gains } = cueContext();
+    const cue = playSfx(ctx, bus, 'servePerfect');
+    expect(notes).toHaveLength(3);
+    expect(cue.endTime).toBeCloseTo(10.39);
+    const done = vi.fn();
+    void cue.ended.then(done);
+    notes[0]!.onended!();
+    notes[1]!.onended!();
+    expect(gains[0]!.disconnect).toHaveBeenCalledOnce();
+    expect(gains[2]!.disconnect).not.toHaveBeenCalled();
+    await Promise.resolve();
+    expect(done).not.toHaveBeenCalled();
+    notes[2]!.onended!();
+    await cue.ended;
+    cue.stop();
+    expect(done).toHaveBeenCalledOnce();
+    for (const part of [...notes, ...gains]) expect(part.disconnect).toHaveBeenCalledOnce();
+    for (const note of notes) {
+      expect(note.onended).toBeNull();
+      expect(note.stop).toHaveBeenCalledOnce();
+    }
+    expect(bus.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('can steal a whole cue, including delayed notes, even without end events', async () => {
+    const { ctx, bus, notes, gains } = cueContext();
+    const cue = playSfx(ctx, bus, 'coins');
+    ctx.currentTime += 0.02;
+    expect(notes[1]!.start).toHaveBeenCalledWith(10.06);
+    const stop = cue.stop;
+    stop();
+    stop();
+    await cue.ended;
+    for (const note of notes) {
+      expect(note.stop).toHaveBeenCalledTimes(2);
+      expect(note.stop).toHaveBeenLastCalledWith(ctx.currentTime);
+    }
+    for (const part of [...notes, ...gains]) expect(part.disconnect).toHaveBeenCalledOnce();
+  });
+
+  it('rolls back a partially scheduled cue on failure', () => {
+    const { ctx, bus, notes, gains } = cueContext();
+    const original = ctx.createOscillator;
+    vi.spyOn(ctx, 'createOscillator')
+      .mockImplementationOnce(original)
+      .mockImplementationOnce(() => {
+        throw new Error('no oscillator');
+      });
+    expect(() => playSfx(ctx, bus, 'ticket')).toThrow('no oscillator');
+    expect(notes[0]!.stop).toHaveBeenLastCalledWith(ctx.currentTime);
+    expect(notes[0]!.disconnect).toHaveBeenCalledOnce();
+    expect(gains[0]!.disconnect).toHaveBeenCalledOnce();
   });
 });
