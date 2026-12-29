@@ -318,29 +318,40 @@ export class AudioManager {
     const { ctx, graph } = this;
     if (!ctx || !graph || this.settings.muted) return false;
     this.loader?.demand(name);
-    let onset = ctx.currentTime;
-    let cancelDuck: (() => void) | null = null;
-    let cancelled = false;
-    const admitted = this.cues.play(name, (category, atSeconds) => {
-      onset = atSeconds;
-      const bus = this.buses?.[category] ?? graph.sfx;
-      const onFb = (cue: SfxName) => this.loader?.hasEntry(cue) && this.synthFallbacks++;
-      const prepared = this.loader
-        ? prepareAssetCue(ctx, bus, name, this.loader, atSeconds, onFb)
-        : prepareSfx(ctx, bus, name, atSeconds);
-      return {
-        ...prepared,
-        stop: () => {
-          cancelled = true;
-          prepared.stop();
-          const cancel = cancelDuck;
-          cancelDuck = null;
-          cancel?.();
-        },
+    let startFailed = false;
+    const admit = (synthOnly: boolean): boolean => {
+      let onset = ctx.currentTime;
+      let cancelDuck: (() => void) | null = null;
+      let cancelled = false;
+      const onFb = (cue: SfxName) => {
+        if (this.loader?.hasEntry(cue)) this.synthFallbacks++;
       };
-    });
-    if (admitted && !cancelled) cancelDuck = this.music?.cue(name, onset) ?? null;
-    return admitted;
+      const admitted = this.cues.play(name, (category, atSeconds) => {
+        onset = atSeconds;
+        const bus = this.buses?.[category] ?? graph.sfx;
+        const prepared =
+          !synthOnly && this.loader
+            ? prepareAssetCue(ctx, bus, name, this.loader, atSeconds, onFb, () => {
+                startFailed = true;
+              })
+            : prepareSfx(ctx, bus, name, atSeconds);
+        if (synthOnly) onFb(name);
+        return {
+          ...prepared,
+          stop: () => {
+            cancelled = true;
+            prepared.stop();
+            const cancel = cancelDuck;
+            cancelDuck = null;
+            cancel?.();
+          },
+        };
+      });
+      if (admitted && !cancelled) cancelDuck = this.music?.cue(name, onset) ?? null;
+      return admitted;
+    };
+    const admitted = admit(false);
+    return !admitted && startFailed ? admit(true) : admitted;
   }
 
   /** Debug/e2e surface; does not create a context or emit sound. */

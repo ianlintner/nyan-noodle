@@ -224,6 +224,7 @@ describe('assetPlayback', () => {
     expect(sources[0]?.disconnected).toBe(true);
     expect(oscillators).toHaveLength(1);
     expect(oscillators[0]?.started).toEqual([5]);
+    expect(cue.endTime).toBeCloseTo(5.045, 6);
     cue.stop();
     await cue.ended;
     expect(oscillators[0]?.stopped).toContain(5);
@@ -256,6 +257,50 @@ describe('AudioManager loader integration', () => {
     expect(m.play('coins')).toBe(true);
     expect([sources.length, oscillators.length]).toEqual([0, 2]);
     expect(m.snapshot().loader).toMatchObject({ webmFailed: 1, m4aFailed: 1, synthFallbacks: 1 });
+    m.disposeLiveRuntime();
+  });
+
+  it('re-admits synth fallback with its full duration when a short sample throws on start()', async () => {
+    const { ctx, oscillators, sources } = makeRig();
+    Object.assign(ctx, { decodeAudioData: vi.fn(async () => makeBuffer(0.2)) });
+    const makeSrc = ctx.createBufferSource;
+    vi.spyOn(ctx, 'createBufferSource').mockImplementation(() => {
+      const src = makeSrc.call(ctx);
+      vi.spyOn(src, 'start').mockImplementation(() => {
+        throw new Error('RangeError');
+      });
+      return src;
+    });
+    let wallMs = 0;
+    const fetch = vi.fn(async () => new Response(new Uint8Array([1]), { status: 200 }));
+    const m = new AudioManager(
+      () => ctx,
+      () => wallMs,
+      undefined,
+      { baseUrl: '/nyan-noodle/', fetch, manifest: [entry('coins', 0, 0.01)] },
+    );
+    m.enableLiveRuntime();
+    await m.unlock();
+    await vi.waitFor(() => expect(m.snapshot().loader.loaded).toBe(1));
+    expect(m.play('coins')).toBe(true);
+    expect(sources[0]?.disconnected).toBe(true);
+    expect(oscillators).toHaveLength(2);
+    expect(m.snapshot().loader.synthFallbacks).toBe(1);
+    // Past the rejected 10 ms sample deadline, both synth notes (80 ms / 200 ms) must stay active.
+    wallMs = 11;
+    Object.assign(ctx, { currentTime: 5.011 });
+    expect(m.snapshot().activeVoices).toBe(1);
+    expect(oscillators[0]?.stopped).toHaveLength(1);
+    expect(oscillators[0]?.stopped[0]).toBeCloseTo(5.08, 6);
+    expect(oscillators[1]?.stopped).toHaveLength(1);
+    expect(oscillators[1]?.stopped[0]).toBeCloseTo(5.2, 6);
+    // At 199 ms still active; at 200 ms the voice sweep releases the cue.
+    wallMs = 199;
+    Object.assign(ctx, { currentTime: 5.199 });
+    expect(m.snapshot().activeVoices).toBe(1);
+    wallMs = 200;
+    Object.assign(ctx, { currentTime: 5.2 });
+    expect(m.snapshot().activeVoices).toBe(0);
     m.disposeLiveRuntime();
   });
 

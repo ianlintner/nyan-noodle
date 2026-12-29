@@ -58,6 +58,7 @@ export function prepareAssetCue(
   lookup: AssetSliceLookup | null | undefined,
   now = ctx.currentTime,
   onFallback?: (name: SfxName) => void,
+  onStartError?: (name: SfxName) => void,
 ): PreparedCue {
   const slice = lookup?.get(name) ?? null;
   if (!isPlayableSlice(slice) || !Number.isFinite(now) || now < 0) {
@@ -131,8 +132,14 @@ export function prepareAssetCue(
     activated = true;
     try {
       node.start(now, offset, playDuration);
-    } catch {
+    } catch (error) {
       releaseNode();
+      if (onStartError) {
+        released = true;
+        finish();
+        onStartError(name);
+        throw error;
+      }
       onFallback?.(name);
       let fb: PreparedCue | null = null;
       try {
@@ -157,7 +164,14 @@ export function prepareAssetCue(
   }
 
   setOnEnded(node, release);
-  return { endTime: now + playDuration, ended, stop, activate };
+  return {
+    get endTime(): number {
+      return fallback ? fallback.endTime : now + playDuration;
+    },
+    ended,
+    stop,
+    activate,
+  };
 }
 
 export type DuckParam = GainLike['gain'] & { cancelScheduledValues?(time: number): void };
