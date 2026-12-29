@@ -356,3 +356,31 @@ describe('voice limits only after opt-in', () => {
     expect(oscillators.every((o) => !o.connections.length)).toBe(true);
   });
 });
+
+it('ducks only for admitted live perfect and meow, not a refusal, mute or classic cue', async () => {
+  const { manager, gains, clock } = voiceRig();
+  await manager.unlock();
+  expect(manager.play('servePerfect')).toBe(true);
+  manager.enableLiveRuntime();
+  const music = gains.at(-2)!.gain.linearRampToValueAtTime;
+  const ambience = gains.at(-1)!.gain.linearRampToValueAtTime;
+  expect(manager.play('serveOk')).toBe(true);
+  manager.setMuted(true);
+  expect(manager.play('meow')).toBe(false);
+  manager.setMuted(false);
+  expect(music).not.toHaveBeenCalled();
+  expect(ambience).not.toHaveBeenCalled();
+  expect(manager.play('servePerfect')).toBe(true);
+  expect(music).toHaveBeenCalledWith(0.58, 10.035);
+  expect(ambience).not.toHaveBeenCalled();
+  expect(manager.play('meow')).toBe(true);
+  expect(ambience).toHaveBeenCalledWith(0.82, 10.035);
+  music.mockClear();
+  ambience.mockClear();
+  clock.ms = 34;
+  expect(manager.play('servePerfect')).toBe(false);
+  expect(manager.play('meow')).toBe(false);
+  expect(music).not.toHaveBeenCalled();
+  expect(ambience).not.toHaveBeenCalled();
+  manager.disposeLiveRuntime();
+});

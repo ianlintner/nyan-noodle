@@ -1,6 +1,8 @@
 import { channelGain } from './volume';
 import { DEFAULT_AUDIO_SETTINGS, type AudioSettings } from './settings';
-import { MusicSynth, prepareSfx } from './synth';
+import { prepareSfx } from './synth';
+import { createMusicRuntime, type LiveIntent } from './musicRuntime';
+import { isMusicState, type MusicState, type TimerAdapter } from './scheduler';
 import type { AudioContextLike, MusicMode, SfxName } from './synth';
 import { createCueHandles } from './cueHandles';
 import { createAudioBuses, type AudioBuses } from './buses';
@@ -47,17 +49,18 @@ export class AudioManager {
   private settings: AudioSettings = DEFAULT_AUDIO_SETTINGS;
   private ctx: AudioContextLike | null = null;
   private resumed = false;
-  private liveRuntime = false;
   private liveUnavailable = false;
   private graph: ClassicBuses | AudioBuses | null = null;
   private readonly cues: ReturnType<typeof createCueHandles>;
-  private music: MusicSynth | null = null;
+  private music: ReturnType<typeof createMusicRuntime> | null = null;
+  private intent: LiveIntent | null = null;
   private mode: MusicMode = 'prep';
   private musicWanted = false;
 
   constructor(
     private readonly createContext: ContextFactory = browserAudioContext,
     nowMs: () => number = () => performance.now(),
+    private readonly timer?: TimerAdapter,
   ) {
     this.cues = createCueHandles(nowMs, () => this.ctx?.currentTime ?? 0);
   }
@@ -71,6 +74,10 @@ export class AudioManager {
     return this.ctx !== null;
   }
 
+  private get liveRuntime(): boolean {
+    return this.intent !== null;
+  }
+
   private get buses(): AudioBuses | null {
     return this.graph && 'duck' in this.graph ? this.graph : null;
   }
@@ -82,7 +89,7 @@ export class AudioManager {
   /** Record intent even before a gesture. Return true only for an immediate switch. */
   enableLiveRuntime(): boolean {
     if (this.liveRuntime) return false;
-    this.liveRuntime = true;
+    this.intent = { state: null, heat: 0, paused: false };
     if (this.ctx && this.resumed) this.syncGraph(this.ctx);
     return this.isLiveGraphRunning;
   }
@@ -114,9 +121,10 @@ export class AudioManager {
   }
 
   disposeLiveRuntime(): void {
-    this.liveRuntime = false;
+    this.intent = null;
     this.cues.setLive(false);
     if (this.ctx && this.isLiveGraphRunning) this.syncGraph(this.ctx);
+    else this.syncMusic();
   }
 
   private syncGraph(ctx: AudioContextLike): void {
@@ -133,27 +141,41 @@ export class AudioManager {
       }
     }
     if (!next) {
-      if (this.graph && !this.isLiveGraphRunning) return;
+      if (this.graph && !this.isLiveGraphRunning) {
+        this.syncMusic();
+        return;
+      }
       next = classicBuses(ctx, this.settings);
     }
 
     // Prepare the new route first, but stop every old source before starting a new one.
-    this.music?.stop();
+    this.music?.dispose();
     this.graph?.dispose();
     this.graph = next;
-    this.music = new MusicSynth(ctx, next.music);
+    this.music = createMusicRuntime({ ctx, buses: next, timer: this.timer });
     this.syncMusic();
   }
 
   private syncMusic(): void {
-    if (!this.music) return;
-    if (!this.musicWanted) {
-      this.music.stop();
-      return;
-    }
-    // setMode starts the synth on a change. start is idempotent for the unchanged case.
-    this.music.setMode(this.mode);
-    this.music.start();
+    this.music?.sync(this.musicWanted, this.mode, this.resumed ? this.intent : null);
+  }
+
+  /** The first explicit state gives the clock ownership. Keep classic mode writes for
+   * teardown so they cannot switch the live fallback in the middle of a bar. */
+  setMusicState(state: MusicState): void {
+    if (!this.intent || !isMusicState(state)) return;
+    this.intent.state = state;
+    this.syncMusic();
+  }
+  setHeat(heat: number): void {
+    if (!this.intent || !Number.isFinite(heat)) return;
+    this.intent.heat = Math.max(0, Math.min(100, heat));
+    this.syncMusic();
+  }
+  setPaused(paused: boolean): void {
+    if (!this.intent) return;
+    this.intent.paused = paused;
+    this.syncMusic();
   }
 
   /** Replace all settings (e.g. after a settings-store read). */
@@ -201,9 +223,13 @@ export class AudioManager {
   play(name: SfxName): boolean {
     const { ctx, graph } = this;
     if (!ctx || !graph || this.settings.muted) return false;
-    return this.cues.play(name, (category, atSeconds) =>
-      prepareSfx(ctx, this.buses?.[category] ?? graph.sfx, name, atSeconds),
-    );
+    let onset = ctx.currentTime;
+    const admitted = this.cues.play(name, (category, atSeconds) => {
+      onset = atSeconds;
+      return prepareSfx(ctx, this.buses?.[category] ?? graph.sfx, name, atSeconds);
+    });
+    if (admitted) this.music?.cue(name, onset);
+    return admitted;
   }
 
   /** Debug/e2e surface; does not create a context or emit sound. */
@@ -211,6 +237,11 @@ export class AudioManager {
     unlocked: boolean;
     mode: MusicMode;
     musicWanted: boolean;
+    desiredState: MusicState;
+    heatTier: number;
+    paused: boolean;
+    timerCount: number;
+    playingMode: MusicMode | null;
     settings: AudioSettings;
     liveRuntime: boolean;
     liveGraph: boolean;
@@ -224,6 +255,9 @@ export class AudioManager {
       unlocked: this.unlocked,
       mode: this.mode,
       musicWanted: this.musicWanted,
+      desiredState: this.intent?.state ?? 'title',
+      paused: this.intent?.paused ?? false,
+      ...(this.music?.snapshot() ?? { timerCount: 0, heatTier: 0, playingMode: null }),
       settings: this.settings,
       liveRuntime: this.liveRuntime,
       liveGraph: this.isLiveGraphRunning,
