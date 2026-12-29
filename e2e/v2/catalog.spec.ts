@@ -20,11 +20,13 @@ import {
 
 const TABS = ['recipes', 'kitchen', 'staff', 'expand'];
 type Case = { size: Size; largeUi: boolean; late: boolean };
+const corners: Case[] = CHECKED.flatMap((size) =>
+  [false, true].flatMap((largeUi) => [false, true].map((late) => ({ size, largeUi, late }))),
+);
+// CI walks two corners per screen; CATALOG_FULL=1 walks all four.
+const walked = corners.filter((c) => process.env.CATALOG_FULL === '1' || c.largeUi === c.late);
 const cases: Case[] = [
-  ...CHECKED.flatMap((size) =>
-    [false, true].flatMap((largeUi) => [false, true].map((late) => ({ size, largeUi, late }))),
-    // CI walks two corners per screen; CATALOG_FULL=1 walks all four.
-  ).filter((c) => process.env.CATALOG_FULL === '1' || c.largeUi === c.late),
+  ...walked,
   ...OTHER_REFERENCE.map((size) => ({ size, largeUi: false, late: false })),
 ];
 
