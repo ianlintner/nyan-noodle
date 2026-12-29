@@ -247,8 +247,8 @@ test.describe('v2 full-bleed shell', () => {
   test('rotation re-lays out in place without restarting the scene', async ({
     browser,
   }, testInfo) => {
-    const ref = REFERENCE_VIEWPORTS[0]!;
-    const { page, context } = await open(browser, testInfo, ref);
+    test.setTimeout(150_000); // loading may take 40 s, each of the seven sizes 10 s or more
+    const { page, context } = await open(browser, testInfo, REFERENCE_VIEWPORTS[0]!);
     try {
       for (const size of [
         { width: 844, height: 390 },
