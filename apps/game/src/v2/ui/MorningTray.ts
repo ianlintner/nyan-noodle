@@ -7,6 +7,8 @@ import { live } from '@nyan-noodle/sim';
 import type { Rect, ViewportModel } from '../boot/viewport';
 import { layout } from './layout/table';
 import { createCard, CARD_W, CARD_H } from './kit/card';
+import { createFitButton } from './fitButton';
+import { catalogLayout } from './catalogLayout';
 import { createPixelText, measurePixelText, setPixelTextPosition, destroyPixelText } from './text';
 import { setTextVisible } from './audit';
 import { registerTarget, setTargetBounds, setTargetVisible, unregisterTarget } from './hit';
@@ -27,7 +29,11 @@ export type MorningSlot = Rect;
 /** Pure 3-in-a-row vs 2+1 grid geometry inside the safe UI area. */
 export function morningSlots(vp: ViewportModel): readonly MorningSlot[] {
   const r = layout(vp);
-  const topY = r.hudTop.y + r.hudTop.h + 8;
+  // Cards start below the Shop entry, never under it: on stacked viewports the
+  // entry sits inside hudTop's lower edge and would otherwise collide with row 1.
+  const { morningEntry: entry, entryBeside } = catalogLayout(vp, r.hudTop);
+  const under = r.hudTop.y + r.hudTop.h + 8;
+  const topY = entryBeside ? under : Math.max(under, entry.y + entry.h + 8);
   const bottomY = vp.uiH - vp.uiSafe.bottom - 8;
   const left = Math.max(r.hudTop.x, vp.uiSafe.left);
   const right = vp.uiW - vp.uiSafe.right;
@@ -64,7 +70,11 @@ export type MorningTrayHandle = {
   destroy(): void;
 };
 
-export function createMorningTray(scene: Phaser.Scene, bridge: LiveBridge): MorningTrayHandle {
+export function createMorningTray(
+  scene: Phaser.Scene,
+  bridge: LiveBridge,
+  onCatalog: () => void,
+): MorningTrayHandle {
   const save = bridge.getState().save.state;
   let choices = deal(save.seed, save.clock.day);
   let dayAt = save.clock.day;
@@ -109,10 +119,20 @@ export function createMorningTray(scene: Phaser.Scene, bridge: LiveBridge): Morn
     });
     return { zone, id, detach };
   });
+  const catalog = createFitButton(scene, {
+    id: 'morning.catalog',
+    label: 'Shop',
+    zone: 'sheet',
+    group: 'morning',
+    onClick: onCatalog,
+  });
   let visible = false;
   let currentVp = scene.registry.get('v2Viewport') as ViewportModel;
 
   const place = (): void => {
+    const entry = catalogLayout(currentVp, layout(currentVp).hudTop).morningEntry;
+    catalog.fit(entry);
+    catalog.setVisible(visible);
     const slots = morningSlots(currentVp);
     for (let i = 0; i < cards.length; i++) {
       const slot = slots[i];
@@ -162,6 +182,7 @@ export function createMorningTray(scene: Phaser.Scene, bridge: LiveBridge): Morn
       if (changed) place();
     },
     destroy() {
+      catalog.destroy();
       for (const card of cards) card.destroy();
       for (const tag of tags) destroyPixelText(`morning.card.${tags.indexOf(tag)}.tag`, tag);
       for (const z of zones) {

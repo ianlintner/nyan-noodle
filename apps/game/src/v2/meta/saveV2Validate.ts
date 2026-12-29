@@ -2,6 +2,7 @@
  * under the 400 LOC architecture cap. No Phaser/DOM imports. */
 import { getTier, migrateState, validateLayout, type SimState } from '@nyan-noodle/sim';
 import type { SaveV2File } from './liveBridge';
+import { sanitizeState } from './saveV2Sanitize';
 
 /** Bound untrusted JSON before parsing or walking it (settings export/import). */
 export const MAX_SAVE_CHARS = 1_000_000;
@@ -82,6 +83,8 @@ export function validateSaveV2(raw: unknown): SaveV2File {
   let state: SimState;
   try {
     state = migrateState(rawState);
+    chk(Number.isFinite(state.economy.fishCoins), 'economy');
+    state = sanitizeState(state);
   } catch (error) {
     return failSave(error instanceof Error ? error.message : String(error));
   }

@@ -1,7 +1,3 @@
-/**
- * G1.2 overlay camera + G1.3 layout-driven UI. In G3.2 the primary button
- * starts a service day, and UiScene owns the world->UI cat targets/bubbles.
- */
 import Phaser from 'phaser';
 import { PALETTE_V2 } from '../../theme/paletteV2';
 import { hexToNumber } from '../../theme/palette';
@@ -11,11 +7,10 @@ export { worldToStageUi } from './worldTargets';
 import { CAT_TARGET, planWorldTargets, type WorldCamera, type WorldZone } from './worldTargets';
 import type { RoomAnchors } from '../world/roomAnchors';
 import { registerTarget, setTargetBounds, setTargetVisible } from './hit';
-import { preloadV2Assets } from '../boot/preload';
-import { TOAST_H, TOAST_W, createToast } from './kit/toast';
+import { createToast } from './kit/toast';
 import { getTier, live, type ShopTierId } from '@nyan-noodle/sim';
 import type { LiveBridge } from '../meta/liveBridge';
-import { V2_UI_ATLAS_KEY } from '../boot/preload';
+import { preloadV2Assets, V2_UI_ATLAS_KEY } from '../boot/preload';
 
 type Command = Parameters<LiveBridge['enqueue']>[0];
 import { createOrderBubble, orderText, type OrderBubbleHandle } from './OrderBubble';
@@ -23,9 +18,12 @@ import { createHudOverlay, type HudOverlayHandle } from './HudOverlay';
 import { createCounterDock, type CounterDockHandle } from './CounterDock';
 import { counterOptsFor, type CounterLayoutOpts } from './counterLayout';
 import { createTitleOverlay, type TitleOverlayHandle } from './TitleOverlay';
-import { createMorningTray, morningSlots, type MorningTrayHandle } from './MorningTray';
+import { createMorningTray, type MorningTrayHandle } from './MorningTray';
 import { createCoasterModal, type CoasterModalHandle } from './CoasterModal';
 import { createSettingsModal, type SettingsModalHandle } from './SettingsModal';
+import { catalogToastAt, createCatalogSheet, type CatalogSheetHandle } from './CatalogSheet';
+import { applyShopAction, type ShopAction } from '../meta/shopActions';
+import { createModalOwner } from './modalOwner';
 import { createFtueGuide, type FtueGuideHandle } from './FtueGuide';
 import { createLiveAudio, musicModeForPhase, type LiveAudioHandle } from '../audio/liveAudio';
 
@@ -38,24 +36,28 @@ export class UiScene extends Phaser.Scene {
   private bubbles: OrderBubbleHandle[] = [];
   private hud?: HudOverlayHandle;
   private counter?: CounterDockHandle;
-  private title?: TitleOverlayHandle;
-  private morning?: MorningTrayHandle;
-  private coaster?: CoasterModalHandle;
-  private settings?: SettingsModalHandle;
+  title?: TitleOverlayHandle;
+  morning?: MorningTrayHandle;
+  coaster?: CoasterModalHandle;
+  settings?: SettingsModalHandle;
+  catalog?: CatalogSheetHandle;
+  private readonly modal = createModalOwner(
+    () => this,
+    () => this.bridge!.getState().phase,
+  );
   private ftue?: FtueGuideHandle;
   private liveAudio?: LiveAudioHandle;
   private unsubscribe?: () => void;
   private lastPhase = '';
-  /** A bigger shop to welcome the player to, once no sheet covers the screen. */
   private newShop?: ShopTierId;
   private tierToast?: ReturnType<typeof createToast>;
+  private toastTier?: ShopTierId;
   private toastUntil = 0;
 
   constructor() {
     super('ui');
   }
 
-  /** The font is guarded internally; the atlas always queues on every launch. */
   preload(): void {
     preloadV2Assets(this);
   }
@@ -65,13 +67,11 @@ export class UiScene extends Phaser.Scene {
     if (!vp) return;
     this.vp = vp;
     this.bridge = this.registry.get('v2Bridge') as LiveBridge | undefined;
-    // Phaser emits 'shutdown' on scene teardown; the explicit method must be
-    // wired or its unsubscribe/destroy paths never run.
     this.events.once('shutdown', () => this.shutdown());
     const r = layout(vp);
     this.makeRect('hudTop', r.hudTop, PALETTE_V2.woodUmber, false);
     this.makeRect('counterDock', r.counterDock, PALETTE_V2.woodDark, false);
-    this.hud = createHudOverlay(this, () => this.settings?.toggle());
+    this.hud = createHudOverlay(this, () => this.modal.toggleSettings());
     if (!this.bridge) return;
     const bridge = this.bridge;
     this.counter = createCounterDock(this, bridge, { ...r.counterDock });
@@ -87,10 +87,23 @@ export class UiScene extends Phaser.Scene {
       this.liveAudio?.setMusicMode(musicModeForPhase(bridge.getState().phase));
     });
     this.title = createTitleOverlay(this, V2_UI_ATLAS_KEY, () => bridge.openMorning());
-    this.morning = createMorningTray(this, bridge);
+    this.morning = createMorningTray(this, bridge, () => this.modal.openCatalog());
     if (!bridge.getState().save.ftueDone) this.ftue = this.makeFtue(bridge);
-    this.coaster = createCoasterModal(this, bridge, () => this.settings?.toggle());
+    this.coaster = createCoasterModal(
+      this,
+      bridge,
+      () => this.modal.toggleSettings(),
+      () => this.modal.openCatalog(),
+    );
     this.settings = createSettingsModal(this, bridge, this.liveAudio);
+    this.catalog = createCatalogSheet(this, vp, layout(vp).hudTop, {
+      bridge,
+      onAction: (a: ShopAction) => {
+        const result = applyShopAction(bridge, a);
+        this.catalog?.setStatus(result.ok ? (result.message ?? 'Bought') : result.reason);
+      },
+      onClose: () => this.modal.closeCatalog(),
+    });
     this.unsubscribe = bridge.subscribe((notice) => {
       if (notice.kind === 'phase') {
         this.liveAudio?.setMusicMode(musicModeForPhase(notice.phase));
@@ -106,14 +119,11 @@ export class UiScene extends Phaser.Scene {
       }
     });
     this.title.setContinue(this.hasContinue(bridge));
-    // Title is visible from the very first rendered frame (frozen shell pixel
-    // proof samples the dock-centre button immediately after sceneStarts=1).
     this.title.setVisible(true);
-    // Audio stays locked until the first genuine user gesture (autoplay rules).
     this.input.once('pointerdown', () => {
       void this.liveAudio?.unlock();
     });
-    this.createWorldTargets(2); // cart tier baseline; expands if sim seats grow
+    this.createWorldTargets(2);
     this.onViewportChange(vp);
   }
 
@@ -130,12 +140,7 @@ export class UiScene extends Phaser.Scene {
           .targets.find((candidate) => candidate.id === id);
         if (!vp || !t) return null;
         const k = vp.effDpr / vp.uiZoom;
-        return {
-          x: t.cssRect.x * k,
-          y: t.cssRect.y * k,
-          w: t.cssRect.w * k,
-          h: t.cssRect.h * k,
-        };
+        return { x: t.cssRect.x * k, y: t.cssRect.y * k, w: t.cssRect.w * k, h: t.cssRect.h * k };
       },
       updateSettings: async (patch) => {
         await bridge.updateSettings(patch);
@@ -145,7 +150,6 @@ export class UiScene extends Phaser.Scene {
   }
 
   private hasContinue(bridge: LiveBridge): boolean {
-    // Day 1 has never been played: unless a settled day exists, Play is correct.
     const { save, lastReport } = bridge.getState();
     return save.state.clock.day > 1 && (save.ftueDone || lastReport !== null);
   }
@@ -158,33 +162,22 @@ export class UiScene extends Phaser.Scene {
     this.morning?.destroy();
     this.coaster?.destroy();
     this.settings?.destroy();
+    this.catalog?.destroy();
     this.hud?.destroy();
     this.counter?.destroy();
   }
 
-  /** Below the morning cards, which fill the top of the screen on a phone. */
-  private toastAt(vp: ViewportModel): { x: number; y: number } {
-    const { hudTop } = layout(vp);
-    const below = Math.max(hudTop.y + hudTop.h, ...morningSlots(vp).map((s) => s.y + s.h)) + 8;
-    const lowest = vp.uiH - vp.uiSafe.bottom - TOAST_H - 8;
-    return {
-      x: Math.round(hudTop.x + (hudTop.w - TOAST_W) / 2),
-      y: Math.max(0, Math.min(below, lowest)),
-    };
-  }
-
-  /** Non-interactive UI-space banner, auto-dismissed after 2.5 seconds. */
   private showTierToast(vp: ViewportModel, tierId: ShopTierId): void {
     this.tierToast?.destroy();
     this.tierToast = createToast(this, {
       id: 'tier.celebration',
-      ...this.toastAt(vp),
+      ...catalogToastAt(vp),
       body: `Welcome to ${getTier(tierId).name}!`,
     });
+    this.toastTier = tierId;
     this.toastUntil = this.time.now + 2500;
   }
 
-  /** Create one target + bubble per seat on demand; the sim owns the count. */
   private createWorldTargets(count: number): void {
     while (this.catZones.length < count) {
       const seat = this.catZones.length;
@@ -206,7 +199,6 @@ export class UiScene extends Phaser.Scene {
     }
   }
 
-  /** NN-G4.3: up to two ready-to-pep staff zones, addressed by persistent staff id. */
   private createStaffTargets(count: number): void {
     while (this.staffZones.length < count) {
       const id = `world.staff.${this.staffZones.length}`;
@@ -261,7 +253,7 @@ export class UiScene extends Phaser.Scene {
 
   override update(): void {
     if (this.tierToast && this.time.now > this.toastUntil) {
-      this.tierToast.destroy();
+      this.tierToast?.destroy();
       this.tierToast = undefined;
     }
     this.syncUi();
@@ -272,7 +264,6 @@ export class UiScene extends Phaser.Scene {
     this.syncWorldTargets();
   }
 
-  /** G3.4: one place for all phase overlays, hud and counter sync. */
   private syncUi(): void {
     const vp = this.vp;
     const bridge = this.bridge;
@@ -284,15 +275,13 @@ export class UiScene extends Phaser.Scene {
     this.hud?.sync(vp, bridge);
     if (phase !== this.lastPhase) {
       this.lastPhase = phase;
-      this.title?.setVisible(phase === 'title');
-      this.morning?.setVisible(phase === 'morning');
-      this.coaster?.setVisible(phase === 'closing');
       if (phase !== 'service') this.settings?.setVisible(false);
       if (phase === 'morning' || phase === 'closing') {
         this.morning?.sync(vp, state.save.state.seed, state.save.state.clock.day);
         this.coaster?.sync(vp, state.lastReport, day?.tally.perfects ?? 0);
       }
     }
+    this.modal.sync();
     const opts: CounterLayoutOpts = counterOptsFor(
       { manualServe: state.save.manualServe, day, tick: day?.tick ?? 0 },
       live.isGoldRimOrder,
@@ -316,17 +305,18 @@ export class UiScene extends Phaser.Scene {
     this.title?.sync(vp);
     const save = this.bridge?.getState().save.state;
     this.morning?.sync(vp, save?.seed ?? 0, save?.clock.day ?? 1);
-    const toast = this.toastAt(vp);
-    this.tierToast?.setPosition(toast.x, toast.y);
-    this.coaster?.sync(vp, this.bridge?.getState().lastReport ?? null, 0);
+    const perfects = this.bridge?.getState().day?.tally.perfects ?? 0;
+    this.coaster?.sync(vp, this.bridge?.getState().lastReport ?? null, perfects);
     this.settings?.sync(vp);
+    this.catalog?.sync(vp, layout(vp).hudTop);
+    // The rebuilt sheet is newer than a showing toast: draw the toast again on top.
+    if (this.tierToast && this.toastTier) this.showTierToast(vp, this.toastTier);
     this.counter?.onViewportChange({ ...r.counterDock });
     this.hud?.sync(vp, this.bridge!);
     this.syncUi();
     this.syncWorldTargets();
   }
 
-  /** Every frame in service: reposition zones/bubbles and update audit bounds. */
   private syncWorldTargets(): void {
     const vp = this.vp;
     const bridge = this.bridge;
@@ -354,7 +344,6 @@ export class UiScene extends Phaser.Scene {
               (this.registry.get('v2ReadyStaff') as readonly number[] | undefined) ?? [],
           }).zones
         : [];
-    // The plan is complete: a seat that is not in it has no hit box and no bubble.
     const staffPlan = plan.filter((z) => z.staffId !== undefined);
     const zoneAt = new Map(plan.filter((z) => z.staffId === undefined).map((z) => [z.seat, z]));
     for (let seat = 0; seat < count; seat++) {
@@ -368,7 +357,6 @@ export class UiScene extends Phaser.Scene {
         this.bubbles[seat]!.sync(null, 'SHO');
         continue;
       }
-      // A phone target may be larger than the 30 UI px it is made at (44 CSS px floor).
       if (zone.width !== target.rect.w || zone.height !== target.rect.h)
         zone.setSize(target.rect.w, target.rect.h);
       zone.setPosition(target.rect.x, target.rect.y);
@@ -376,8 +364,6 @@ export class UiScene extends Phaser.Scene {
       const gold = (day?.stations.length ?? 0) > 0 && live.isGoldRimOrder(cat, true);
       this.bubbles[seat]!.sync(target, orderText(cat, live.YAWN_WAIT_TICKS), gold);
     }
-    // Zones are bound by *station index* (not compacted plan order) so a cooldown or a
-    // clipped neighbour never changes which hire a tap addresses.
     const staffCount = Math.min(5, day?.stations.length ?? 0);
     this.createStaffTargets(staffCount);
     this.staffZones.forEach((zone, idx) => {
