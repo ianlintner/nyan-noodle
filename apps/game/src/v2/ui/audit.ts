@@ -37,6 +37,8 @@ export type UiSnapshot = {
   family: 'stacked' | 'side';
   safe: Insets;
   reducedMotion: boolean;
+  /** Seat the counter labels were last drawn for; the running day can be a step ahead of it. */
+  counterSeat: number | null;
   targets: UiTarget[];
   copy: UiCopy[];
   texts: UiText[];
@@ -48,6 +50,7 @@ type Text = Omit<UiText, 'cssRect' | 'capHeightCss'> & { uiRect: Rect; visible: 
 
 let vp: ViewportModel | undefined;
 let reducedMotion: () => boolean = () => false;
+let counterSeat: number | null = null;
 const targets = new Map<string, Target>();
 const copies = new Map<string, Copy>();
 const texts = new Map<string, Text>();
@@ -119,6 +122,11 @@ export function unregisterText(id: string): void {
   texts.delete(id);
 }
 
+/** The counter calls this once its labels are drawn, so both always belong together. */
+export function setCounterSeat(seat: number | null): void {
+  counterSeat = seat;
+}
+
 function snapshotCoverage(): number {
   if (typeof document === 'undefined' || typeof window === 'undefined') return vp ? 1 : 0;
   const canvas = document.querySelector('canvas');
@@ -140,6 +148,7 @@ function snapshot(): UiSnapshot {
     family: vp?.family ?? 'stacked',
     safe: vp?.safe ?? { top: 0, right: 0, bottom: 0, left: 0 },
     reducedMotion: reducedMotion(),
+    counterSeat,
     targets: [...targets.values()]
       .filter((t) => t.visible)
       .map((t) => {

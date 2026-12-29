@@ -216,8 +216,10 @@ to screenshot, no pointer conflicts between DOM and canvas. The single DOM excep
   `hit.ts`, which enforces the 30 UI px minimum in development builds. Keyboard is an
   optional mapping layer and is never shown on a touch device.
 - Audit hook: `window.__nyanUi.snapshot()` returns canvas coverage, every registered
-  target (id, CSS rect, zone, word count) and every text (string, cap height in CSS px,
-  box, parent box). Playwright lints read this instead of guessing from pixels.
+  target (id, CSS rect, zone, word count), every text (string, cap height in CSS px,
+  box, parent box) and the seat the counter was drawn for. Playwright lints read this
+  instead of guessing from pixels. The running day is mostly a step ahead of the screen,
+  so a test that compares both has to take both from the drawing.
 
 ## 4. Live service simulation
 

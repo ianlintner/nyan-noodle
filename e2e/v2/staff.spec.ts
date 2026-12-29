@@ -21,6 +21,7 @@ type Snapshot = {
   cssH: number;
   targets: Target[];
   texts: Array<{ id: string; text: string; cssRect: Rect; visible?: boolean }>;
+  counterSeat: number | null;
 };
 type Stamped = { tick: number; cmd: { t: string; staff?: number; cat?: number } };
 type Station = { staffId: number; pepUntilTick: number; pepCooldownUntilTick: number };
@@ -37,6 +38,8 @@ type Hooks = {
     bridgeState?: () => BridgeState;
     bridgeCommands?: () => Stamped[];
     bridgeAdvance?: (deltaMs: number) => void;
+    drawnText?: (id: string) => string | undefined;
+    drawnVisible?: (id: string) => boolean;
   };
   __nyanUi?: { snapshot: () => Snapshot };
 };
@@ -211,26 +214,33 @@ test.describe('NN-G4.3 staff service', () => {
       await page.screenshot({ path: SHOT });
       expect(await goldSeat(), 'gold-rim seat is still on screen after the shot').toBe(seat);
 
-      // Adaptive counter: visible dock labels, reduced to what reads on screen.
-      const dockLabels = async (): Promise<Record<string, string>> => {
-        const s = await snap(page);
-        const out: Record<string, string> = {};
-        for (const id of ['counter.pot', 'counter.basket', 'counter.serve', 'counter.top.0']) {
-          const t = s.texts.find((x) => x.id === `${id}.label` && x.visible !== false);
-          if (t) out[id] = t.text;
-        }
-        return out;
-      };
-      // Focus the gold-rim cat by tapping its seat: the player's own verbs must
-      // stay lit and no visible dock slot may read AUTO.
-      await tap(page, `world.cat.${seat}`);
-      await advance(page, 100);
-      const goldDock = await dockLabels();
-      const goldValues = Object.values(goldDock);
-      expect(goldValues.length, 'gold-rim focus has visible dock slots').toBeGreaterThan(0);
-      expect(goldValues, 'gold-rim focus keeps the player verbs lit').not.toContain('AUTO');
-      expect(goldValues.some((t) => ['POT', 'NDL', 'GO'].includes(t))).toBe(true);
-      // Focus a routine bowl instead: the staff-run stations flip to AUTO.
+      // Adaptive counter. The day runs on while the test looks around: the staff may serve the very
+      // bowl it picked, and the day is mostly a step ahead of the screen. So a look takes all it
+      // needs from one drawing: the seat the counter was drawn for, the star over that seat and
+      // the labels as drawn. Only a look at the tapped seat counts.
+      type Look = { star: boolean; labels: Record<string, string> };
+      /** The counter drawn for this seat, or null when that does not come within a few frames. */
+      const lookAt = (seat: string): Promise<Look | null> =>
+        page.evaluate(
+          ({ seat, ids }) =>
+            new Promise<Look | null>((done) => {
+              let frames = 0;
+              const look = (): void => {
+                const { __nyanUi, __nyanV2 } = window as unknown as Hooks;
+                const shown = (id: string): boolean => __nyanV2!.drawnVisible!(id);
+                const bubble = `order.bubble.${seat}`;
+                if (__nyanUi!.snapshot().counterSeat === Number(seat) && shown(`${bubble}.label`)) {
+                  const labels: Record<string, string> = {};
+                  for (const id of ids)
+                    if (shown(`${id}.label`)) labels[id] = __nyanV2!.drawnText!(`${id}.label`)!;
+                  done({ star: shown(`${bubble}.goldMarker`), labels });
+                } else if (++frames > 10) done(null);
+                else requestAnimationFrame(look);
+              };
+              look();
+            }),
+          { seat, ids: ['counter.pot', 'counter.basket', 'counter.serve', 'counter.top.0'] },
+        );
       const routineSeat = async (): Promise<string | null> => {
         const s = await snap(page);
         const label = s.texts.find((t) => {
@@ -242,24 +252,36 @@ test.describe('NN-G4.3 staff service', () => {
         });
         return label ? label.id.slice('order.bubble.'.length, -'.label'.length) : null;
       };
-      let routine: string | null = null;
-      await expect
-        .poll(
-          async () => {
-            routine = await routineSeat();
-            if (!routine) await advance(page, 1000);
-            return routine;
-          },
-          { timeout: 30_000 },
-        )
-        .not.toBeNull();
-      await tap(page, `world.cat.${routine}`);
-      await advance(page, 100);
-      const routineDock = await dockLabels();
-      expect(
-        Object.values(routineDock).includes('AUTO'),
-        'a routine focus dims the staff-run stations to AUTO',
-      ).toBe(true);
+      /** Taps such a cat until the counter is drawn for it with a cooking station on show. */
+      const counterFor = async (star: boolean): Promise<string[]> => {
+        let labels: string[] = [];
+        await expect
+          .poll(
+            async () => {
+              const seat = await (star ? goldSeat() : routineSeat());
+              if (!seat) {
+                await advance(page, 1000);
+                return false;
+              }
+              await tap(page, `world.cat.${seat}`);
+              await advance(page, 100);
+              const look = await lookAt(seat);
+              if (look?.star !== star) return false;
+              labels = Object.values(look.labels);
+              return 'counter.pot' in look.labels || 'counter.basket' in look.labels;
+            },
+            { message: 'the counter is drawn for the tapped cat, with a station', timeout: 30_000 },
+          )
+          .toBe(true);
+        return labels;
+      };
+      // A gold-rim bowl is the player's own: every verb stays lit and none may read AUTO.
+      const gold = await counterFor(true);
+      expect(gold, 'gold-rim focus keeps the player verbs lit').not.toContain('AUTO');
+      expect(gold.some((t) => ['POT', 'NDL', 'GO'].includes(t))).toBe(true);
+      // A routine bowl: the staff-run stations flip to AUTO.
+      const routine = await counterFor(false);
+      expect(routine, 'a routine focus dims the staff-run stations to AUTO').toContain('AUTO');
     } finally {
       await context.close();
     }
