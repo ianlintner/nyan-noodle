@@ -42,8 +42,8 @@ export interface AudioBuses {
   readonly voice: GainLike;
   readonly master: GainLike;
   configure(levels: BusLevels): void;
-  /** Set the music/ambience duck gains (0..1); routed before the compressor. */
-  duck(gain: number, atSeconds?: number, rampSeconds?: number): void;
+  /** Omit target to schedule both. Each bus holds its own envelope until superseded. */
+  duck(gain: number, atSeconds?: number, rampSeconds?: number, target?: 'music' | 'ambience'): void;
   dispose(): void;
   snapshot(): BusSnapshot;
 }
@@ -75,6 +75,53 @@ export function busLevels(levels: BusLevels): {
     ambience: music * AMBIENCE_SCALE,
     sfx,
     voice: sfx * VOICE_SCALE,
+  };
+}
+
+interface Ramp {
+  from: number;
+  to: number;
+  start: number;
+  end: number;
+}
+
+function valueAt(ramp: Ramp | undefined, time: number): number {
+  if (!ramp) return 1;
+  if (time >= ramp.end) return ramp.to;
+  const progress = (time - ramp.start) / (ramp.end - ramp.start);
+  return ramp.from + progress * (ramp.to - ramp.from);
+}
+
+type DuckParam = GainLike['gain'] & { cancelScheduledValues?(time: number): void };
+
+/** AudioParam.value is the value now, not necessarily the value at a future edit. */
+function envelope(param: DuckParam) {
+  // Keep the current ramp and any queued lookahead: a release can be scheduled
+  // before a later call interrupts its attack. Discard superseded and elapsed history.
+  const ramps: Ramp[] = [];
+  return (now: number, start: number, end: number, to: number): void => {
+    // At an exact boundary the preceding endpoint can still be cancelled below.
+    while (ramps.length > 1 && ramps[1]!.start < now) ramps.shift();
+    while (ramps.length && ramps.at(-1)!.start > start) ramps.pop();
+    const from = valueAt(ramps.at(-1), start);
+    if (ramps.at(-1)?.start === start) ramps.pop();
+
+    param.cancelScheduledValues?.(start);
+    const prior = ramps.at(-1);
+    if (prior && prior.end >= start) {
+      // Cancellation removes the old endpoint, including one exactly at start.
+      // Put back the prefix as a ramp, not a set that would erase its slope.
+      prior.to = valueAt(prior, start);
+      prior.end = start;
+      param.linearRampToValueAtTime(prior.to, start);
+    }
+    if (end > start) {
+      param.setValueAtTime(from, start);
+      param.linearRampToValueAtTime(to, end);
+    } else {
+      param.setValueAtTime(to, start);
+    }
+    ramps.push({ from, to, start, end });
   };
 }
 
@@ -137,16 +184,18 @@ export function createAudioBuses(ctx: NativeAudioContextLike, levels = DEFAULT_L
     }
     configure(levels);
 
-    const duck: AudioBuses['duck'] = (gain, atSeconds = now(), rampSeconds = 0) => {
+    const duckMusic = envelope(musicDuck.gain);
+    const duckAmbience = envelope(ambienceDuck.gain);
+    const duck: AudioBuses['duck'] = (gain, atSeconds, rampSeconds = 0, target) => {
       if (disposed) return;
+      const t = now();
+      const start =
+        atSeconds !== undefined && Number.isFinite(atSeconds) && atSeconds > t ? atSeconds : t;
+      const end =
+        rampSeconds > 0 && Number.isFinite(start + rampSeconds) ? start + rampSeconds : start;
       const to = clamp01(gain, 1);
-      for (const node of [musicDuck, ambienceDuck]) {
-        if (Number.isFinite(rampSeconds) && rampSeconds > 0) {
-          node.gain.linearRampToValueAtTime(to, atSeconds + rampSeconds);
-        } else {
-          node.gain.setValueAtTime(to, atSeconds);
-        }
-      }
+      if (target !== 'ambience') duckMusic(t, start, end, to);
+      if (target !== 'music') duckAmbience(t, start, end, to);
     };
     const snapshot = (): BusSnapshot => ({
       ...current,

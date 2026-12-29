@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { AMBIENCE_SCALE, VOICE_SCALE, busLevels, createAudioBuses } from './buses';
 import {
   COMPRESSOR_SETTINGS,
@@ -7,12 +7,48 @@ import {
 } from './runtimeTypes';
 import type { AudioNodeLike, GainLike } from './synth';
 
+type Event = { time: number; value: number; ramp: boolean };
+
+// Web Audio's set/linear subset. A ramp interpolates from the previous event, not
+// from when the call was made. Equal-time events retain insertion order.
+class Param {
+  private events: Event[] = [];
+  get value(): number {
+    return this.at(10);
+  }
+  at(time: number): number {
+    let last = { time: 10, value: 1 };
+    for (const event of this.events) {
+      if (event.time > time) {
+        if (!event.ramp) break;
+        const fraction = (time - last.time) / (event.time - last.time);
+        return last.value + fraction * (event.value - last.value);
+      }
+      last = event;
+    }
+    return last.value;
+  }
+  private add(event: Event): void {
+    if (!Number.isFinite(event.time) || event.time < 0 || !Number.isFinite(event.value)) {
+      throw new RangeError('invalid automation');
+    }
+    this.events.push({ ...event, time: Math.max(10, event.time) });
+    this.events.sort((a, b) => a.time - b.time);
+  }
+  setValueAtTime(value: number, time: number): void {
+    this.add({ value, time, ramp: false });
+  }
+  linearRampToValueAtTime(value: number, time: number): void {
+    this.add({ value, time, ramp: true });
+  }
+  cancelScheduledValues(time: number): void {
+    if (!Number.isFinite(time) || time < 0) throw new RangeError('invalid cancellation');
+    this.events = this.events.filter((event) => event.time < time);
+  }
+}
+
 class FakeGain implements GainLike {
-  gain = {
-    value: 1,
-    setValueAtTime: vi.fn((value: number) => (this.gain.value = value)),
-    linearRampToValueAtTime: vi.fn((value: number) => (this.gain.value = value)),
-  };
+  gain = new Param();
   connections: AudioNodeLike[] = [];
   connect(node: AudioNodeLike): void {
     this.connections.push(node);
@@ -157,17 +193,6 @@ describe('createAudioBuses', () => {
     expect(buses.snapshot()).toMatchObject({ master: 0, music: 0.4, sfx: 0.8, disposed: false });
   });
 
-  it('ducks only the music/ambience auxiliary gains', () => {
-    const fake = fakeContext(true);
-    const buses = createAudioBuses(fake.ctx);
-    const [, , , , , musicDuck, ambienceDuck] = fake.gains;
-    buses.duck(0.58, 2, 0.035);
-    expect(musicDuck!.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0.58, 2 + 0.035);
-    expect(ambienceDuck!.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0.58, 2 + 0.035);
-    expect(buses.music.gain.value).toBe(1);
-    expect(buses.ambience.gain.value).toBeCloseTo(AMBIENCE_SCALE);
-  });
-
   it('disposes idempotently and ignores later configuration', () => {
     const fake = fakeContext(true);
     const buses = createAudioBuses(fake.ctx);
@@ -199,5 +224,111 @@ describe('createAudioBuses', () => {
   it('refuses a context without compressor support instead of throwing inside callers', () => {
     const fake = fakeContext(false);
     expect(() => createAudioBuses(fake.ctx)).toThrow(/compression/i);
+  });
+});
+
+function timeline() {
+  const { ctx, gains } = fakeContext(true);
+  const buses = createAudioBuses(ctx);
+  return { ctx, buses, music: gains[5]!.gain, ambience: gains[6]!.gain };
+}
+
+describe('duck automation', () => {
+  it('holds unity until the future attack and holds the dip until release', () => {
+    const { buses, music, ambience } = timeline();
+    buses.duck(0.58, 11, 0.035);
+    buses.duck(1, 11.45, 0.45);
+    for (const param of [music, ambience]) {
+      expect(param.at(10.9)).toBe(1);
+      expect(param.at(11.0175)).toBeCloseTo(0.79);
+      expect(param.at(11.3)).toBeCloseTo(0.58);
+      expect(param.at(11.675)).toBeCloseTo(0.79);
+      expect(param.at(12)).toBe(1);
+    }
+    expect(buses.music.gain.value).toBe(1);
+    expect(buses.ambience.gain.value).toBeCloseTo(AMBIENCE_SCALE);
+  });
+
+  it('cuts a release at its interpolated value without moving earlier samples', () => {
+    const { buses, music } = timeline();
+    buses.duck(0.4, 10);
+    buses.duck(1, 11, 2);
+    buses.duck(0.2, 12, 1);
+    expect(music.at(10.8)).toBeCloseTo(0.4);
+    expect(music.at(11.5)).toBeCloseTo(0.55);
+    expect(music.at(12)).toBeCloseTo(0.7);
+    expect(music.at(12.5)).toBeCloseTo(0.45);
+    expect(music.at(14)).toBeCloseTo(0.2);
+  });
+
+  it('rewrites out of order even inside an attack with a queued release', () => {
+    const { buses, music } = timeline();
+    buses.duck(0.2, 11, 2);
+    buses.duck(1, 15, 1);
+    buses.duck(0.4, 12, 1);
+    expect(music.at(11.5)).toBeCloseTo(0.8);
+    expect(music.at(12.5)).toBeCloseTo(0.5);
+    expect(music.at(16)).toBeCloseTo(0.4);
+    buses.duck(0.3, 12, 0);
+    expect(music.at(11.5)).toBeCloseTo(0.8);
+    expect(music.at(12)).toBeCloseTo(0.3);
+    expect(music.at(16)).toBeCloseTo(0.3);
+  });
+
+  it('preserves the attack when editing a release exactly as the clock reaches it', () => {
+    const { ctx, buses, music } = timeline();
+    buses.duck(0.2, 10, 2);
+    buses.duck(1, 12, 2);
+    Object.assign(ctx, { currentTime: 12 });
+    buses.duck(0.5, 9, 1);
+    expect(music.at(11)).toBeCloseTo(0.6);
+    expect(music.at(12.5)).toBeCloseTo(0.35);
+    expect(music.at(14)).toBeCloseTo(0.5);
+  });
+
+  it('schedules anchored ramps even on a minimal parameter without cancellation', () => {
+    const { buses, music } = timeline();
+    Object.assign(music, { cancelScheduledValues: undefined });
+    buses.duck(0.4, 11, 1);
+    buses.duck(1, 14, 1);
+    expect(music.at(10.5)).toBe(1);
+    expect(music.at(11.5)).toBeCloseTo(0.7);
+    expect(music.at(13)).toBeCloseTo(0.4);
+    expect(music.at(14.5)).toBeCloseTo(0.7);
+  });
+
+  it('keeps music and ambience on independent timelines, including same-time edits', () => {
+    const { buses, music, ambience } = timeline();
+    buses.duck(0.38, 11, 1, 'music');
+    buses.duck(0.25, 10, 2, 'ambience');
+    buses.duck(1, 12, 1, 'music');
+    buses.duck(0.82, 11, 1, 'ambience');
+    expect(music.at(11.5)).toBeCloseTo(0.69);
+    expect(ambience.at(10.5)).toBeCloseTo(0.8125);
+    expect(ambience.at(11)).toBeCloseTo(0.625);
+    expect(ambience.at(12)).toBeCloseTo(0.82);
+    expect(music.at(12.5)).toBeCloseTo(0.69);
+    buses.dispose();
+    buses.duck(0, 10);
+    expect(music.at(13)).toBe(1);
+  });
+
+  it.each([-2, 5, NaN, Infinity])('treats %s as now for the start of an attack', (at) => {
+    const { buses, music } = timeline();
+    buses.duck(0, at, 2);
+    expect(music.at(10)).toBe(1);
+    expect(music.at(11)).toBeCloseTo(0.5);
+  });
+
+  it('jumps on bad lengths and never schedules an infinite end', () => {
+    const { buses, music } = timeline();
+    buses.duck(-1, 11, -1);
+    buses.duck(NaN, 12, Infinity);
+    buses.duck(0.6, 13, NaN);
+    buses.duck(0.3, Number.MAX_VALUE, Number.MAX_VALUE);
+    expect(music.at(11)).toBe(0);
+    expect(music.at(12)).toBe(1);
+    expect(music.at(13)).toBeCloseTo(0.6);
+    expect(music.at(Number.MAX_VALUE)).toBeCloseTo(0.3);
   });
 });
