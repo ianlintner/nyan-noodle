@@ -322,23 +322,34 @@ test.describe('Prep header, Goals and message clear every sibling box', () => {
       await page.evaluate(() => (window as unknown as W).__nyanGoals!.forceGrandOpening());
       await page.evaluate(() => (window as unknown as W).__nyanPrep!.refresh());
       await expectNoBoxOverlaps(page, `late shop ${w}x${h}`);
-      // Late-game header values: a two-digit day and a five-digit coin count
-      // must still clear every sibling (portrait Day/coins, Full screen).
-      await page.evaluate(() => {
-        const win = window as unknown as W;
-        const session = win.__nyanSession!;
-        const s = session.state as unknown as {
-          clock: { day: number };
-          economy: { fishCoins: number };
-        };
-        session.update({
-          ...session.state,
-          clock: { ...s.clock, day: 12 },
-          economy: { ...s.economy, fishCoins: 12345 },
-        });
-        win.__nyanPrep!.refresh();
-      });
-      await expectNoBoxOverlaps(page, `late-game header ${w}x${h}`);
+      // Late-game header values: two-digit and maximal-length day/coin
+      // counts must still clear every sibling (portrait Day/coins, Full
+      // screen). Day 999 - Prep (~135px) stays left of x=182 on its own
+      // row, and a six-digit coin count (~58px) stays on its row.
+      for (const [day, coins] of [
+        [12, 12345],
+        [123, 99999],
+        [999, 999999],
+      ]) {
+        await page.evaluate(
+          ([day, coins]) => {
+            const win = window as unknown as W;
+            const session = win.__nyanSession!;
+            const s = session.state as unknown as {
+              clock: { day: number };
+              economy: { fishCoins: number };
+            };
+            session.update({
+              ...session.state,
+              clock: { ...s.clock, day },
+              economy: { ...s.economy, fishCoins: coins },
+            });
+            win.__nyanPrep!.refresh();
+          },
+          [day, coins],
+        );
+        await expectNoBoxOverlaps(page, `late-game header Day ${day}/${coins} ${w}x${h}`);
+      }
     });
   }
 });
