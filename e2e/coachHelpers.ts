@@ -69,6 +69,27 @@ export const flag = (page: Page, key: string) =>
 export const snapshot = (page: Page): Promise<Snapshot> =>
   page.evaluate(() => (window as unknown as W).__nyanCoach!.snapshot());
 
+/** Set a late-game day/coin count and refresh Prep so rendered header boxes re-measure. */
+export async function setLateGameHeader(page: Page, day: number, coins: number): Promise<void> {
+  await page.evaluate(
+    ([d, c]) => {
+      const win = window as unknown as W;
+      const session = win.__nyanSession!;
+      const s = session.state as unknown as {
+        clock: { day: number };
+        economy: { fishCoins: number };
+      };
+      session.update({
+        ...session.state,
+        clock: { ...s.clock, day: d },
+        economy: { ...s.economy, fishCoins: c },
+      });
+      win.__nyanPrep!.refresh();
+    },
+    [day, coins],
+  );
+}
+
 /** Native 480x270 coordinates -> real mouse click on the scaled canvas. */
 export async function clickNative(page: Page, x: number, y: number): Promise<void> {
   const box = (await page.locator('canvas').boundingBox())!;

@@ -1,5 +1,13 @@
 import { expect, test, type Page } from './browserTest';
-import { clickNative, flag, shot, snapshot, type W, type UiBox } from './coachHelpers';
+import {
+  clickNative,
+  flag,
+  setLateGameHeader,
+  shot,
+  snapshot,
+  type W,
+  type UiBox,
+} from './coachHelpers';
 
 test.use({ viewport: { width: 1280, height: 720 } });
 
@@ -330,24 +338,8 @@ test.describe('Prep header, Goals and message clear every sibling box', () => {
         [12, 12345],
         [123, 99999],
         [999, 999999],
-      ]) {
-        await page.evaluate(
-          ([day, coins]) => {
-            const win = window as unknown as W;
-            const session = win.__nyanSession!;
-            const s = session.state as unknown as {
-              clock: { day: number };
-              economy: { fishCoins: number };
-            };
-            session.update({
-              ...session.state,
-              clock: { ...s.clock, day },
-              economy: { ...s.economy, fishCoins: coins },
-            });
-            win.__nyanPrep!.refresh();
-          },
-          [day, coins],
-        );
+      ] as const) {
+        await setLateGameHeader(page, day, coins);
         await expectNoBoxOverlaps(page, `late-game header Day ${day}/${coins} ${w}x${h}`);
       }
     });
