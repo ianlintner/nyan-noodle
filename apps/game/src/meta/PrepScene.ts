@@ -79,7 +79,9 @@ export class PrepScene extends Phaser.Scene {
       ? { width: PREP_PORTRAIT_WIDTH, height: PREP_PORTRAIT_HEIGHT }
       : { width: NATIVE_WIDTH, height: NATIVE_HEIGHT };
     backdrop(this, frame.width, frame.height);
-    this.msg = messageLine(this, this.portrait ? 405 : 8, frame.width);
+    this.msg = messageLine(this, this.portrait ? 405 : 34, frame.width);
+    // Paint over the one-time coach callout, which shares the y=34 band.
+    this.msg.text.setDepth(960);
     this.render();
     // A save that failed before a rotation must stay visible after it.
     if (session.saveFailed) {
@@ -161,7 +163,9 @@ export class PrepScene extends Phaser.Scene {
       scale: this.portrait ? 2 : 1,
     });
     if (this.portrait) {
-      pixelText(this, 8, 20, `${s.economy.fishCoins} coins`, { token: 'cream' });
+      // Same row as Day (scale 2, ~115px wide): coins sit right of it, clear
+      // of the Full screen button at x=182 and the help button at x=286.
+      pixelText(this, 132, 8, `${s.economy.fishCoins} coins`, { token: 'cream' });
     } else {
       // Coins/stars only: the tier name duplicates the Goals panel title and
       // at late tiers its right-aligned text ran onto the Full screen button.
@@ -183,17 +187,16 @@ export class PrepScene extends Phaser.Scene {
   }
 
   private drawLandscape(s: SimState, menu: readonly RecipeId[]): void {
-    // Panels 34..164; compact Goals 168..220 (11px header, 9px rows, room for
-    // the next-step hint); coach callout 222..234; footer 236..270. The header
-    // band (y=2..32) holds Day/help/coins/Full screen; the message line lives
-    // at y=8, centred, only while a message is shown.
-    const menuPanel = drawPanel(this, 6, 34, 288, 130, { title: 'Menu & prices' });
+    // Panels 48..172 (below the y=34 message/callout band); Goals 176..228;
+    // footer 236..270. The header band (y=2..32) holds Day/help/coins/Full
+    // screen only; the message line owns y=34, clear of the header and panels.
+    const menuPanel = drawPanel(this, 6, 48, 288, 124, { title: 'Menu & prices' });
     let y = menuPanel.content.y + 4;
     for (const id of RECIPE_IDS) {
       this.recipeRow(id, menuPanel.content.x + 4, y, menu.includes(id), false);
-      y += 34;
+      y += 32;
     }
-    const stockPanel = drawPanel(this, 302, 34, 172, 130, { title: 'Stock & kitchen' });
+    const stockPanel = drawPanel(this, 302, 48, 172, 124, { title: 'Stock & kitchen' });
     const cx = stockPanel.content.x;
     let sy = stockPanel.content.y + 4;
     const cap = stockCap(s.tierId);
@@ -204,7 +207,7 @@ export class PrepScene extends Phaser.Scene {
     pixelText(this, cx + 20, sy + 1, `Ingredients ${STOCK_BOWL_COST}c per bowl`, {
       token: 'slate',
     });
-    sy += 11;
+    sy += 10;
     this.btn(cx, sy, 72, 30, 'Buy 5', () => this.apply(buyStock(session.state, 5)));
     this.btn(cx + 76, sy, 72, 30, 'Buy 10', () => this.apply(buyStock(session.state, 10)));
     sy += 30;
@@ -234,7 +237,7 @@ export class PrepScene extends Phaser.Scene {
         : 'No staff hired yet',
       { token: 'slate' },
     );
-    drawGoalsPanel(this, 6, 168, NATIVE_WIDTH - 12, 52, s, 9, 11);
+    drawGoalsPanel(this, 6, 176, NATIVE_WIDTH - 12, 52, s, 8, 11);
     this.footer(6, 236, 120, 80, 180);
   }
 

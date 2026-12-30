@@ -162,8 +162,9 @@ export interface CalloutRect {
 }
 
 const CALLOUT: Record<CoachScene, CalloutRect> = {
-  // Own band between the compact Goals panel (ends y=220) and the footer (y=236).
-  prep: { x: 150, y: 222, w: 320, h: 12 },
+  // Own band at y=34, shared with the Prep message line (painted above it);
+  // panels start at y=48 and Goals at y=176.
+  prep: { x: 150, y: 34, w: 320, h: 12 },
   // Narrow so it fits between the cooking panel and the Open doors button.
   kitchen: { x: 166, y: 222, w: 184, h: 20 },
   shop: { x: 20, y: 78, w: 320, h: 22 },

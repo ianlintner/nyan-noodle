@@ -48,7 +48,7 @@ export const PREP_PORTRAIT: PrepLayout = {
   height: PREP_PORTRAIT_HEIGHT,
   controls: [
     { name: 'help', w: 26, h: 26, primary: false, textScale: 1 },
-    { name: 'full screen', w: 130, h: 28, primary: false, textScale: 1 },
+    { name: 'full screen', w: 90, h: 28, primary: false, textScale: 1 },
     { name: 'price -', w: 48, h: 44, primary: true, textScale: 2 },
     { name: 'price +', w: 48, h: 44, primary: true, textScale: 2 },
     { name: 'buy stock', w: 92, h: 44, primary: true, textScale: 2 },
