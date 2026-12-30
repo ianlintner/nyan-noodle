@@ -247,7 +247,14 @@ export async function bootV2(): Promise<void> {
         : undefined;
     schedule(observed);
   });
-  observer.observe(host, { box: 'device-pixel-content-box' });
+  // Some WebKit versions reject the optional box synchronously. Keep the
+  // resize and rotation listeners alive, using the CSS × DPR fallback above.
+  try {
+    observer.observe(host, { box: 'device-pixel-content-box' });
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+    observer.observe(host);
+  }
 
   const onResize = (): void => schedule();
   window.addEventListener('resize', onResize);
