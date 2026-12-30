@@ -23,7 +23,7 @@ export type Snapshot = {
     cssRect: Rect;
     parentRect: Rect;
   }>;
-  targets: Array<{ id: string; cssRect: Rect }>;
+  targets: Array<{ id: string; visible?: boolean; cssRect: Rect }>;
 };
 export type Bridge = {
   phase: string;
@@ -31,6 +31,7 @@ export type Bridge = {
   tick: number;
   served: number;
   waitingCats: number;
+  manualServe: boolean;
 };
 export type Wallet = {
   coins: number;
@@ -97,7 +98,7 @@ export async function open(
   return { page, context };
 }
 
-export async function tap(page: Page, id: string): Promise<void> {
+export async function tap(page: Page, id: string, touch = false): Promise<void> {
   // The target appears on the frame after the phase flips; under load that can
   // be a beat after waitPhase returns, so poll instead of sampling once.
   await page.waitForFunction(
@@ -110,7 +111,10 @@ export async function tap(page: Page, id: string): Promise<void> {
     return t?.cssRect ?? null;
   }, id);
   expect(rect, `${id} visible`).not.toBeNull();
-  await page.mouse.click(rect!.x + rect!.w / 2, rect!.y + rect!.h / 2);
+  const x = rect!.x + rect!.w / 2;
+  const y = rect!.y + rect!.h / 2;
+  if (touch) await page.touchscreen.tap(x, y);
+  else await page.mouse.click(x, y);
 }
 
 export async function press(page: Page, id: string, holdMs = 0): Promise<void> {
