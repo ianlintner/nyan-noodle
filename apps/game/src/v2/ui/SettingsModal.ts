@@ -4,13 +4,19 @@
  * player dismisses it, imports successfully, or the sheet goes away.
  */
 import type Phaser from 'phaser';
-import type { Rect, ViewportModel } from '../boot/viewport';
-import { layout } from './layout/table';
+import type { ViewportModel } from '../boot/viewport';
+import {
+  formatSettingsStatus,
+  SETTINGS_IDS,
+  settingsLayout,
+  settingsToastRect,
+  type SettingsId,
+} from './settingsLayout';
 import { SLICE_SKINS, makeSlice } from './kit/nineSlice';
 import { createToolButton, type BaseButtonHandle } from './kit/buttons';
 import { createToast } from './kit/toast';
 type ToastHandle = ReturnType<typeof createToast>;
-import { createPixelText, setPixelTextPosition, destroyPixelText } from './text';
+import { createPixelText, destroyPixelText, setPixelTextPosition } from './text';
 import { setTextVisible } from './audit';
 import type { LiveBridge } from '../meta/liveBridge';
 import { exportSaveV2, importSaveV2 } from '../meta/saveV2';
@@ -18,50 +24,12 @@ import type { LiveAudioHandle } from '../audio/liveAudio';
 import { fullscreenAvailable, toggleFullscreen } from './fullscreen';
 import './saveEditor.css';
 
-export type SettingsLayout = { panel: Rect; status: Rect; controls: readonly Rect[] };
-
-export const SETTINGS_IDS = [
-  'settings.mute',
-  'settings.musDec',
-  'settings.musInc',
-  'settings.sfxDec',
-  'settings.sfxInc',
-  'settings.pace',
-  'settings.serve',
-  'settings.full',
-  'settings.save',
-  'settings.close',
-] as const;
-export type SettingsId = (typeof SETTINGS_IDS)[number];
-
-/** Cols = 5 on short viewports, 4 otherwise; 8 UI px gaps. */
-export function settingsLayout(vp: ViewportModel): SettingsLayout {
-  const r = layout(vp);
-  const availW = vp.uiW - vp.uiSafe.left - vp.uiSafe.right;
-  const availH = vp.uiH - vp.uiSafe.bottom - (r.hudTop.y + r.hudTop.h + 8);
-  const w = Math.min(340, Math.max(200, availW - 16));
-  const h = Math.min(240, Math.max(125, availH));
-  const x = Math.floor((vp.uiW - w) / 2);
-  const y = r.hudTop.y + r.hudTop.h + 8;
-  const cols = h < 168 ? 5 : 4;
-  const gridW = cols * 32 + (cols - 1) * 8;
-  const gx = x + Math.floor((w - gridW) / 2);
-  const gy =
-    y +
-    h -
-    8 -
-    (Math.ceil(SETTINGS_IDS.length / cols) * 32 + (Math.ceil(SETTINGS_IDS.length / cols) - 1) * 8);
-  return {
-    panel: { x, y, w, h },
-    status: { x: x + 8, y: y + 8, w: w - 16, h: 32 },
-    controls: SETTINGS_IDS.map((_, i) => ({
-      x: gx + (i % cols) * 40,
-      y: gy + Math.floor(i / cols) * 40,
-      w: 32,
-      h: 32,
-    })),
-  };
-}
+export {
+  SETTINGS_IDS,
+  settingsLayout,
+  type SettingsId,
+  type SettingsLayout,
+} from './settingsLayout';
 
 export type SettingsModalHandle = {
   readonly open: boolean;
@@ -130,21 +98,31 @@ export function createSettingsModal(
   });
   // Update the actual label and its audited text/bounds together, even without a resize.
   let statusBox = at.status;
+  let rawStatus = '';
   const setStatus = (text: string): void => {
+    rawStatus = text;
+    const formatted = formatSettingsStatus(text, Math.max(1, statusBox.w - 4));
+    const yOffset = formatted.includes('\n')
+      ? 5
+      : statusBox.h < 24
+        ? Math.max(2, Math.floor((statusBox.h - 11) / 2))
+        : 8;
     setPixelTextPosition(
       statusText,
       'settings.status',
       statusBox.x + 2,
-      statusBox.y + 8,
+      statusBox.y + yOffset,
       statusBox,
-      text,
+      formatted,
       7,
     );
   };
+  const toastAt = settingsToastRect(vp, at.panel.y, at.controls[0]!.y, at.status.y + at.status.h);
   const toast: ToastHandle = createToast(scene, {
     id: 'settings.toast',
-    x: Math.floor((vp.uiW - 200) / 2),
-    y: at.panel.y + 44,
+    x: toastAt.x,
+    y: toastAt.y,
+    w: toastAt.w,
     body: 'Takes effect tomorrow',
   });
   toast.setVisible(false);
@@ -347,11 +325,17 @@ export function createSettingsModal(
       panel.setPosition(next.panel.x, next.panel.y);
       panel.setDisplaySize(next.panel.w, next.panel.h);
       statusBox = next.status;
-      setStatus(statusText.text);
+      setStatus(rawStatus);
       SETTINGS_IDS.forEach((id, i) =>
         controls.get(id)!.setPosition(next.controls[i]!.x, next.controls[i]!.y),
       );
-      toast.setPosition(Math.floor((nextVp.uiW - 200) / 2), next.panel.y + 44);
+      const nextToast = settingsToastRect(
+        nextVp,
+        next.panel.y,
+        next.controls[0]!.y,
+        next.status.y + next.status.h,
+      );
+      toast.setBounds(nextToast.x, nextToast.y, nextToast.w);
     },
     destroy() {
       closeEditor();

@@ -14,7 +14,7 @@ import { layout } from './layout/table';
 import { coasterLayout } from './CoasterModal';
 import { isTap } from './gesture';
 import { morningSlots } from './MorningTray';
-import { TOAST_H, TOAST_W } from './kit/toast';
+import { TOAST_H, TOAST_W, toastMetrics } from './kit/toast';
 import { catalogLayout, CATALOG_TABS, type CatalogLayout, type CatalogTab } from './catalogLayout';
 import { catalogCards, catalogPages, type CatalogCard } from './catalogCards';
 import type { SimState } from '@nyan-noodle/sim';
@@ -30,12 +30,19 @@ const TAB_SHORT: Record<CatalogTab, string> = {
   expand: 'ROOM',
 };
 
-export function catalogToastAt(vp: ViewportModel): { x: number; y: number } {
+export function catalogToastAt(
+  vp: ViewportModel,
+  body?: string,
+): { x: number; y: number; w: number; h: number } {
   const { hudTop } = layout(vp);
+  const w = Math.min(TOAST_W, Math.max(120, hudTop.w - 8));
+  const h = body ? toastMetrics(body, w).h : TOAST_H;
   const below = Math.max(hudTop.y + hudTop.h, ...morningSlots(vp).map((s) => s.y + s.h)) + 8;
   return {
-    x: Math.round(hudTop.x + (hudTop.w - TOAST_W) / 2),
-    y: Math.max(0, Math.min(below, vp.uiH - vp.uiSafe.bottom - TOAST_H - 8)),
+    x: Math.max(hudTop.x, Math.round(hudTop.x + (hudTop.w - w) / 2)),
+    y: Math.max(0, Math.min(below, vp.uiH - vp.uiSafe.bottom - h - 8)),
+    w,
+    h,
   };
 }
 

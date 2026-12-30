@@ -57,7 +57,9 @@ export function layout(vp: ViewportModel): Record<SlotId, Rect> {
     h: 36,
   };
   const statusPill: Rect = { x: hudTop.x + 8, y: hudTop.y + 4, w: 96, h: 28 };
-  const gearBtn: Rect = { x: hudTop.x + hudTop.w - 40, y: hudTop.y + 2, w: 32, h: 32 };
+  // Keep a full 32-unit target; on 320 CSS px with Large UI the row is only 160 units.
+  const gearPad = hudTop.w >= 216 ? 8 : Math.min(4, Math.max(0, hudTop.w - 160));
+  const gearBtn: Rect = { x: hudTop.x + hudTop.w - 32 - gearPad, y: hudTop.y + 2, w: 32, h: 32 };
   const cx = Math.max(vp.uiSafe.left, Math.floor(vp.counter.x / vp.uiZoom));
   const cy = Math.max(hudTop.y + hudTop.h, Math.floor(vp.counter.y / vp.uiZoom));
   const counterDock: Rect = {

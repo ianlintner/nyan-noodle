@@ -77,6 +77,35 @@ export function measurePixelText(text: string, capHeightUi: number): Rect {
   };
 }
 
+/** Word-wrap pixel text to fit `maxW` UI px; returns the input unchanged when it fits. */
+export function wrapPixelText(
+  text: string,
+  maxW: number,
+  capHeightUi: number = CAP_HEIGHT_UI,
+): string {
+  if (measurePixelText(text, capHeightUi).w <= maxW) return text;
+  const wrapped: string[] = [];
+  for (const para of text.split('\n')) {
+    const words = para.trim().split(/\s+/).filter(Boolean);
+    if (!words.length) {
+      wrapped.push('');
+      continue;
+    }
+    let line = words[0]!;
+    for (const word of words.slice(1)) {
+      const candidate = `${line} ${word}`;
+      if (measurePixelText(candidate, capHeightUi).w <= maxW) {
+        line = candidate;
+      } else {
+        wrapped.push(line);
+        line = word;
+      }
+    }
+    wrapped.push(line);
+  }
+  return wrapped.join('\n');
+}
+
 /**
  * Draw one audit-registered text box. `parentRect` must be in the same UI
  * screen space as x/y so U11 containment compares like for like.

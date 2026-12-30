@@ -3,12 +3,14 @@ import type Phaser from 'phaser';
 import { registerCopy, setCopyVisible, setTextVisible, unregisterCopy } from '../audit';
 import type { Rect } from '../../boot/viewport';
 import { SLICE_SKINS, makeSlice } from './nineSlice';
-import { createPixelText, destroyPixelText, setPixelTextPosition } from '../text';
+import { createPixelText, destroyPixelText, setPixelTextPosition, wrapPixelText } from '../text';
 
 export type CardOptions = {
   id: string;
   x: number;
   y: number;
+  w?: number;
+  h?: number;
   title: string;
   body: string;
   /** Titles longer than eight characters need a smaller cap to stay in the card. */
@@ -17,6 +19,12 @@ export type CardOptions = {
 
 export const CARD_W = 96;
 export const CARD_H = 120;
+
+export const cardPadX = (cardW: number): number => (cardW < CARD_W ? 6 : 8);
+
+/** Wrap body copy only when a narrow card (e.g. 320px Large UI) cannot fit it on one line. */
+export const cardBodyText = (body: string, cardW: number): string =>
+  wrapPixelText(body, Math.max(1, cardW - cardPadX(cardW) * 2), 7);
 
 export const countWords = (s: string): number => s.split(/\s+/).filter(Boolean).length;
 
@@ -27,6 +35,8 @@ export function createCard(
   container: Phaser.GameObjects.Container;
   setVisible(v: boolean): void;
   setPosition(x: number, y: number): void;
+  /** Move and resize the card (e.g. narrow Large UI stacked phone layout). */
+  setBounds(r: Rect, titleCapHeight?: number): void;
   /** Restamp the copy after a re-deal without recreating the whole card. */
   setCopy(title: string, body: string): void;
   destroy(): void;
@@ -36,33 +46,37 @@ export function createCard(
   let currentBody = body;
   let currentX = x;
   let currentY = y;
+  let currentW = options.w ?? CARD_W;
+  let currentH = options.h ?? CARD_H;
+  let currentCap = titleCapHeight ?? 14;
+  const padX = (): number => cardPadX(currentW);
   const container = scene.add.container(x, y);
-  const bg = makeSlice(scene, SLICE_SKINS.card_parchment, CARD_W, CARD_H);
+  const bg = makeSlice(scene, SLICE_SKINS.card_parchment, currentW, currentH);
   container.add(bg);
   registerCopy(id, 'card', countWords(`${title} ${body}`), {
     x,
     y,
-    w: CARD_W,
-    h: CARD_H,
+    w: currentW,
+    h: currentH,
   });
   const titleText = createPixelText(scene, {
     id: `${id}.title`,
-    x: x + 8,
+    x: x + padX(),
     y: y + 8,
     text: title,
     role: 'title',
     color: 'ink',
-    parentRect: { x, y, w: CARD_W, h: CARD_H },
+    parentRect: { x, y, w: currentW, h: currentH },
     capHeightUi: titleCapHeight,
   });
   const bodyText = createPixelText(scene, {
     id: `${id}.body`,
-    x: x + 8,
+    x: x + padX(),
     y: y + 38,
-    text: body,
+    text: cardBodyText(body, currentW),
     role: 'body',
     color: 'ink',
-    parentRect: { x, y, w: CARD_W, h: CARD_H },
+    parentRect: { x, y, w: currentW, h: currentH },
   });
   const stamp = (): void => {
     container.setPosition(currentX, currentY);
@@ -76,27 +90,28 @@ export function createCard(
     registerCopy(id, 'card', countWords(`${currentTitle} ${currentBody}`), {
       x: currentX,
       y: currentY,
-      w: CARD_W,
-      h: CARD_H,
+      w: currentW,
+      h: currentH,
     });
     if (wasVisible === false) setCopyVisible(id, false);
-    const parent: Rect = { x: currentX, y: currentY, w: CARD_W, h: CARD_H };
+    const parent: Rect = { x: currentX, y: currentY, w: currentW, h: currentH };
+    const px = padX();
     setPixelTextPosition(
       titleText,
       `${id}.title`,
-      currentX + 8,
+      currentX + px,
       currentY + 8,
       parent,
       currentTitle,
-      titleCapHeight ?? 14,
+      currentCap,
     );
     setPixelTextPosition(
       bodyText,
       `${id}.body`,
-      currentX + 8,
+      currentX + px,
       currentY + 38,
       parent,
-      currentBody,
+      cardBodyText(currentBody, currentW),
       7,
     );
   };
@@ -114,6 +129,19 @@ export function createCard(
     setPosition: (nx: number, ny: number) => {
       currentX = nx;
       currentY = ny;
+      stamp();
+    },
+    setBounds: (r: Rect, nextTitleCap?: number) => {
+      const sizeChanged = r.w !== currentW || r.h !== currentH;
+      currentX = r.x;
+      currentY = r.y;
+      currentW = r.w;
+      currentH = r.h;
+      if (sizeChanged) bg.setDisplaySize?.(currentW, currentH);
+      if (nextTitleCap !== undefined && nextTitleCap !== currentCap) {
+        currentCap = nextTitleCap;
+        titleText.setFontSize?.(currentCap);
+      }
       stamp();
     },
     setCopy: (title: string, body: string) => {

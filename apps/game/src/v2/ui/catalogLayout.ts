@@ -27,6 +27,11 @@ export type CatalogLayout = {
 
 const rect = (x: number, y: number, w: number, h: number): Rect => ({ x, y, w, h });
 
+/** Leave an eight-unit gap between rows and above the bottom safe edge.
+ * On short phones reclaim blank parchment, not type size or an entire special. */
+export const morningRowHeight = (vp: ViewportModel, top: number): number =>
+  Math.min(120, Math.floor((vp.uiH - vp.uiSafe.bottom - top - 16) / 2));
+
 /** Exact, testable sheet/target geometry for the current viewport. */
 export function catalogLayout(vp: ViewportModel, hudTop: Rect): CatalogLayout {
   const availW = Math.min(vp.uiFrameW, vp.uiW - vp.uiSafe.left - vp.uiSafe.right);
@@ -99,10 +104,11 @@ export function catalogLayout(vp: ViewportModel, hudTop: Rect): CatalogLayout {
   const under = hudTop.y + hudTop.h + 8;
   // Too short for the entry above two rows of morning cards: it moves beside the third card.
   const entryBeside = stacked && under + 40 + 2 * 120 + 8 > vp.uiH - vp.uiSafe.bottom - 8;
+  const rowH = morningRowHeight(vp, under);
   const morningEntry = !stacked
     ? rect(layout(vp).gearBtn.x - 60, hudTop.y + 2, 54, 32)
     : entryBeside
-      ? rect(vp.uiW - vp.uiSafe.right - 36, under + 128 + 44, 34, 32)
+      ? rect(vp.uiW - vp.uiSafe.right - 48, under + rowH + 8 + Math.floor((rowH - 32) / 2), 44, 32)
       : rect(vp.uiW - vp.uiSafe.right - 78, under, 72, 32);
   return {
     family: vp.family,

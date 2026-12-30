@@ -66,6 +66,75 @@ export type HudOverlayHandle = {
   destroy(): void;
 };
 
+export type HudLayout = {
+  readonly hudTop: Rect;
+  readonly status: Rect;
+  readonly coins: Rect;
+  readonly stars: Rect;
+  readonly day: Rect;
+  readonly heat: Rect;
+  readonly gear: Rect;
+  readonly textPadX: number;
+  readonly arc: { readonly x: number; readonly y: number; readonly size: number };
+  readonly heatBar: { readonly x: number; readonly y: number; readonly w: number };
+};
+
+/** Pure HUD geometry. Fits narrow Large UI phones cleanly without covering gauges. */
+export function hudLayout(vp: ViewportModel): HudLayout {
+  const { hudTop, gearBtn: gear } = layout(vp);
+  const ox = hudTop.x;
+  const oy = hudTop.y;
+  const chip = (x: number, w: number): Rect => ({ x, y: oy + 4, w, h: 28 });
+  if (hudTop.w >= 216) {
+    const status = chip(ox + 4, 40);
+    const coins = chip(ox + 46, 36);
+    const stars = chip(ox + 84, 28);
+    const day = chip(ox + 114, 32);
+    const heat = chip(ox + 148, 24);
+    return {
+      hudTop,
+      status,
+      coins,
+      stars,
+      day,
+      heat,
+      gear,
+      textPadX: 4,
+      // 22 px ring box centred on the 32x28 pill (+5, +3): r=8.5 stays 4 px clear of edges.
+      arc: { x: day.x + 5, y: day.y + 3, size: 22 },
+      heatBar: { x: heat.x + 2, y: oy + 7, w: 20 },
+    };
+  }
+  const span = gear.x - ox;
+  const gap = span >= 148 ? 2 : 1;
+  // Smallest supported strip: 34 + 34 + 22 for the full labels, two 16-unit
+  // nine-slices for the meters, four 1-unit gaps and two 1-unit margins.
+  const tight = span < 142;
+  const leftPad = tight ? 1 : span >= 152 ? 4 : 2;
+  const status = chip(ox + leftPad, tight ? 34 : 35);
+  const coins = chip(status.x + status.w + gap, tight ? 34 : 35);
+  const stars = chip(coins.x + coins.w + gap, tight ? 22 : 23);
+  const day = chip(stars.x + stars.w + gap, tight ? 16 : 24);
+  const heat = chip(day.x + day.w + gap, tight ? 16 : 18);
+  const arcSize = tight ? 14 : 20;
+  return {
+    hudTop,
+    status,
+    coins,
+    stars,
+    day,
+    heat,
+    gear,
+    textPadX: 3,
+    arc: {
+      x: day.x + Math.floor((day.w - arcSize) / 2),
+      y: day.y + Math.floor((day.h - arcSize) / 2),
+      size: arcSize,
+    },
+    heatBar: { x: heat.x + 3, y: oy + 8, w: heat.w - 6 },
+  };
+}
+
 const putText = (
   scene: Phaser.Scene,
   id: string,
@@ -76,51 +145,71 @@ const putText = (
   color: PixelTextColor = 'ink',
 ): Text => createPixelText(scene, { id, x, y, text, role: 'body', color, parentRect: parent });
 
-const putSlice = (scene: Phaser.Scene, x: number, y: number, w: number, h: number): Slice => {
-  const s = makeSlice(scene, SLICE_SKINS.pill_hud, w, h);
-  s.setPosition(x, y);
+const putSlice = (scene: Phaser.Scene, r: Rect): Slice => {
+  const s = makeSlice(scene, SLICE_SKINS.pill_hud, r.w, r.h);
+  s.setPosition(r.x, r.y);
   return s;
 };
 
-/** Build the overlay. Stacked chips stay inside hudTop with 4 UI px margins. */
+/** Build the overlay. Stacked chips stay inside hudTop and clear hud.gear. */
 export function createHudOverlay(scene: Phaser.Scene, onGear: () => void): HudOverlayHandle {
-  const initial = layout(scene.registry.get('v2Viewport') as ViewportModel);
-  const origin = { x: initial.hudTop.x, y: initial.hudTop.y };
-  const at = (dx: number, dy: number): { x: number; y: number } => ({
-    x: origin.x + dx,
-    y: origin.y + dy,
-  });
-  const chipRect = (dx: number, w: number): Rect => ({ ...at(dx, 4), w, h: 28 });
-  const statusRect = (): Rect => chipRect(4, 40);
-  const statusSlice = putSlice(scene, origin.x + 4, origin.y + 4, 40, 28);
-  const coinsSlice = putSlice(scene, origin.x + 46, origin.y + 4, 36, 28);
-  const starsSlice = putSlice(scene, origin.x + 84, origin.y + 4, 28, 28);
-  const daySlice = putSlice(scene, origin.x + 114, origin.y + 4, 32, 28);
-  const heatSlice = putSlice(scene, origin.x + 148, origin.y + 4, 24, 28);
-  const status = putText(scene, 'hud.status', origin.x + 8, origin.y + 6, 'Cart', statusRect());
-  const dayText = putText(scene, 'hud.day', origin.x + 8, origin.y + 18, 'D1', statusRect());
-  const coins = putText(scene, 'hud.coins', origin.x + 50, origin.y + 12, '0', chipRect(46, 36));
-  const stars = putText(scene, 'hud.stars', origin.x + 88, origin.y + 12, '0.0', chipRect(84, 28));
-  // The day pill is 32x28 at (+114, +4). A 22 px ring box centred on the pill
-  // (origin + 119, origin + 7) with a 3 px stroke at r=8.5 spans 8..27.5 from
-  // the pill top: 4 px clear of every pill edge, stroke never touches it.
-  const ARC = { dx: 5, dy: 3, size: 22 };
-  const arc = createProgressArc(scene, {
+  let hl = hudLayout(scene.registry.get('v2Viewport') as ViewportModel);
+  let layoutKey = `${hl.hudTop.x}|${hl.hudTop.y}|${hl.hudTop.w}|${hl.hudTop.h}`;
+  const statusSlice = putSlice(scene, hl.status);
+  const coinsSlice = putSlice(scene, hl.coins);
+  const starsSlice = putSlice(scene, hl.stars);
+  const daySlice = putSlice(scene, hl.day);
+  const heatSlice = putSlice(scene, hl.heat);
+  const status = putText(
+    scene,
+    'hud.status',
+    hl.status.x + hl.textPadX,
+    hl.hudTop.y + 6,
+    'Cart',
+    hl.status,
+  );
+  const dayText = putText(
+    scene,
+    'hud.day',
+    hl.status.x + hl.textPadX,
+    hl.hudTop.y + 17,
+    'D1',
+    hl.status,
+  );
+  const coins = putText(
+    scene,
+    'hud.coins',
+    hl.coins.x + hl.textPadX,
+    hl.hudTop.y + 12,
+    '0',
+    hl.coins,
+  );
+  const stars = putText(
+    scene,
+    'hud.stars',
+    hl.stars.x + hl.textPadX,
+    hl.hudTop.y + 12,
+    '0.0',
+    hl.stars,
+  );
+  let arcSize = hl.arc.size;
+  let arc = createProgressArc(scene, {
     id: 'hud.dayClock',
-    x: origin.x + 114 + ARC.dx,
-    y: origin.y + 4 + ARC.dy,
-    size: ARC.size,
+    x: hl.arc.x,
+    y: hl.arc.y,
+    size: arcSize,
   });
-  const heat = scene.add.graphics().setPosition(origin.x + 150, origin.y + 7);
+  const heat = scene.add.graphics().setPosition(hl.heatBar.x, hl.heatBar.y);
   const gear = createToolButton(scene, {
     id: 'hud.gear',
-    x: initial.gearBtn.x,
-    y: initial.gearBtn.y,
+    x: hl.gear.x,
+    y: hl.gear.y,
     iconKey: 'icon/gear',
     zone: 'hud',
     group: 'hud',
     onClick: onGear,
   });
+  let visible = true;
   let lastKey = '';
 
   const drawHeat = (value: number): void => {
@@ -129,7 +218,7 @@ export function createHudOverlay(scene: Phaser.Scene, onGear: () => void): HudOv
     for (let notch = 0; notch < 5; notch++) {
       const color = notch < lit ? PALETTE_V2.lanternYellow : PALETTE_V2.woodUmber;
       heat.fillStyle(hexToNumber(color), 1);
-      heat.fillRect(0, notch * 4, 20, 3);
+      heat.fillRect(0, notch * 4, hl.heatBar.w, 3);
     }
   };
 
@@ -137,9 +226,9 @@ export function createHudOverlay(scene: Phaser.Scene, onGear: () => void): HudOv
     setPixelTextPosition(
       status,
       'hud.status',
-      origin.x + 8,
-      origin.y + 6,
-      statusRect(),
+      hl.status.x + hl.textPadX,
+      hl.hudTop.y + 6,
+      hl.status,
       TIER_LABEL[data.tierId],
       7,
     );
@@ -147,9 +236,9 @@ export function createHudOverlay(scene: Phaser.Scene, onGear: () => void): HudOv
     setPixelTextPosition(
       dayText,
       'hud.day',
-      origin.x + 8,
-      origin.y + 18,
-      statusRect(),
+      hl.status.x + hl.textPadX,
+      hl.hudTop.y + 17,
+      hl.status,
       dayLabel,
       7,
     );
@@ -157,9 +246,9 @@ export function createHudOverlay(scene: Phaser.Scene, onGear: () => void): HudOv
     setPixelTextPosition(
       coins,
       'hud.coins',
-      origin.x + 50,
-      origin.y + 12,
-      chipRect(46, 36),
+      hl.coins.x + hl.textPadX,
+      hl.hudTop.y + 12,
+      hl.coins,
       coinLabel,
       7,
     );
@@ -167,9 +256,9 @@ export function createHudOverlay(scene: Phaser.Scene, onGear: () => void): HudOv
     setPixelTextPosition(
       stars,
       'hud.stars',
-      origin.x + 88,
-      origin.y + 12,
-      chipRect(84, 28),
+      hl.stars.x + hl.textPadX,
+      hl.hudTop.y + 12,
+      hl.stars,
       starLabel,
       7,
     );
@@ -182,17 +271,35 @@ export function createHudOverlay(scene: Phaser.Scene, onGear: () => void): HudOv
   return {
     gear,
     sync(vp, bridge) {
-      const top = layout(vp).hudTop;
-      if (top.x !== origin.x || top.y !== origin.y) {
-        const dx = top.x - origin.x;
-        const dy = top.y - origin.y;
-        for (const s of [statusSlice, coinsSlice, starsSlice, daySlice, heatSlice])
-          s.setPosition(s.x + dx, s.y + dy);
-        origin.x = top.x;
-        origin.y = top.y;
-        arc.setPosition(origin.x + 114 + ARC.dx, origin.y + 4 + ARC.dy);
-        heat.setPosition(origin.x + 150, origin.y + 7);
-        gear.setPosition(layout(vp).gearBtn.x, layout(vp).gearBtn.y);
+      const next = hudLayout(vp);
+      const nextLayoutKey = `${next.hudTop.x}|${next.hudTop.y}|${next.hudTop.w}|${next.hudTop.h}`;
+      if (nextLayoutKey !== layoutKey) {
+        layoutKey = nextLayoutKey;
+        hl = next;
+        const pairs: Array<[Slice, Rect]> = [
+          [statusSlice, hl.status],
+          [coinsSlice, hl.coins],
+          [starsSlice, hl.stars],
+          [daySlice, hl.day],
+          [heatSlice, hl.heat],
+        ];
+        for (const [s, r] of pairs) s.setPosition(r.x, r.y).setDisplaySize(r.w, r.h);
+        if (hl.arc.size !== arcSize) {
+          arc.destroy();
+          arcSize = hl.arc.size;
+          arc = createProgressArc(scene, {
+            id: 'hud.dayClock',
+            x: hl.arc.x,
+            y: hl.arc.y,
+            size: arcSize,
+          });
+          arc.setVisible(visible);
+        } else {
+          arc.setPosition(hl.arc.x, hl.arc.y);
+        }
+        heat.setPosition(hl.heatBar.x, hl.heatBar.y);
+        gear.setPosition(hl.gear.x, hl.gear.y);
+        lastKey = '';
       }
       const data = readHudData(bridge);
       const key = `${data.day}|${data.coins}|${data.reputation}|${data.tick}|${data.heatPct}|${data.tierId}`;
@@ -201,6 +308,7 @@ export function createHudOverlay(scene: Phaser.Scene, onGear: () => void): HudOv
       repaint(data);
     },
     setVisible(v) {
+      visible = v;
       for (const s of [statusSlice, coinsSlice, starsSlice, daySlice, heatSlice]) s.setVisible(v);
       const texts: Array<[string, Text]> = [
         ['hud.status', status],
