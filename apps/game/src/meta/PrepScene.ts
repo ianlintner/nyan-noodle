@@ -158,14 +158,16 @@ export class PrepScene extends Phaser.Scene {
   private draw(): void {
     const s = session.state;
     const menu = effectiveMenu(s);
-    pixelText(this, 8, this.portrait ? 4 : 6, `Day ${s.clock.day} - Prep`, {
+    pixelText(this, 8, this.portrait ? 2 : 6, `Day ${s.clock.day} - Prep`, {
       token: 'lanternYellow',
       scale: this.portrait ? 2 : 1,
     });
     if (this.portrait) {
-      // Same row as Day (scale 2, ~115px wide): coins sit right of it, clear
-      // of the Full screen button at x=182 and the help button at x=286.
-      pixelText(this, 132, 8, `${s.economy.fishCoins} coins`, { token: 'cream' });
+      // Two rows: Day (scale 2) at y=2 ends above y=21 for any day count,
+      // coins at y=21 ends above the callout at y=32. A single row cannot
+      // hold a two-digit Day (~133px) plus a five-digit coin count before
+      // the Full screen button at x=182.
+      pixelText(this, 8, 21, `${s.economy.fishCoins} coins`, { token: 'cream' });
     } else {
       // Coins/stars only: the tier name duplicates the Goals panel title and
       // at late tiers its right-aligned text ran onto the Full screen button.
@@ -242,16 +244,16 @@ export class PrepScene extends Phaser.Scene {
   }
 
   private drawPortrait(s: SimState, menu: readonly RecipeId[]): void {
-    // Callout owns 28..44; menu 44..240 (56px rows, buttons at +12);
-    // stock 248..404; message band 402..410; goals 412..468;
-    // footer: 472..516, 520..564.
-    const menuPanel = drawPanel(this, 8, 44, 304, 196, { title: 'Menu & prices' });
+    // Callout owns 32..48; menu 50..244 (56px rows, buttons at +12);
+    // stock 250..404; message band 406..415; goals 416..470;
+    // footer: 474..518, 522..566.
+    const menuPanel = drawPanel(this, 8, 50, 304, 194, { title: 'Menu & prices' });
     let y = menuPanel.content.y + 6;
     for (const id of RECIPE_IDS) {
       this.recipeRow(id, menuPanel.content.x + 4, y, menu.includes(id), true);
       y += 56;
     }
-    const stockPanel = drawPanel(this, 8, 248, 304, 156, { title: 'Stock & kitchen' });
+    const stockPanel = drawPanel(this, 8, 250, 304, 154, { title: 'Stock & kitchen' });
     const cx = stockPanel.content.x;
     let sy = stockPanel.content.y + 4;
     const cap = stockCap(s.tierId);
@@ -287,13 +289,13 @@ export class PrepScene extends Phaser.Scene {
         { token: 'slate', scale: 2 },
       );
     }
-    drawGoalsPanel(this, 8, 412, 304, 56, s, 9);
-    this.btn(8, 472, 150, 44, 'Upgrades', () => this.scene.start(SCENE_KEYS.upgrades));
-    this.btn(162, 472, 150, 44, 'Title', () => {
+    drawGoalsPanel(this, 8, 416, 304, 54, s, 8);
+    this.btn(8, 474, 150, 44, 'Upgrades', () => this.scene.start(SCENE_KEYS.upgrades));
+    this.btn(162, 474, 150, 44, 'Title', () => {
       void session.save();
       this.scene.start(SCENE_KEYS.title);
     });
-    this.btn(8, 520, 304, 44, 'Open the shop!', () => this.openShop());
+    this.btn(8, 522, 304, 44, 'Open the shop!', () => this.openShop());
   }
 
   private footer(x: number, y: number, upgradesW: number, titleW: number, openW: number): void {

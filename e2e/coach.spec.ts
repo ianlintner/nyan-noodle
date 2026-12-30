@@ -290,6 +290,25 @@ test.describe('Prep header, Goals and message clear every sibling box', () => {
       await flag(page, 'prepReady');
       await expect.poll(() => snapshot(page)).toMatchObject({ open: 'callout', id: 'prep' });
       await expectNoBoxOverlaps(page, `prep ${w}x${h}`);
+      // The debug openShop bypasses the stock guard, so force a real
+      // failing action to guarantee a visible message on Prep.
+      await page.evaluate(() => {
+        (window as unknown as W).__nyanPrep!.forceBroke!();
+        (window as unknown as W).__nyanPrep!.buy!(5);
+      });
+      // The message must paint above the coach callout (depths 950/951),
+      // not merely avoid sibling boxes.
+      const depths = await page.evaluate(() => {
+        const scenes = (window as unknown as W).__nyan!.scene.getScenes(true);
+        const all = scenes.flatMap((s) => s.children.list);
+        const wanted = (window as unknown as W).__nyanPrep!.message();
+        const msg = all.find((o) => o.type === 'Text' && o.text === wanted && wanted !== '');
+        const overlay = all.filter((o) => o.depth === 950 || o.depth === 951);
+        return { wanted, msgDepth: msg?.depth, overlay: overlay.length };
+      });
+      expect(depths.wanted, 'a Prep message is showing').not.toBe('');
+      expect(depths.overlay, 'coach callout still open under the message').toBeGreaterThan(0);
+      expect(depths.msgDepth, 'message paints above the callout').toBeGreaterThan(951);
       // Message line and the late-shop Goals hint (Grand Ramen Hall / 450 coins).
       await page.evaluate(() => {
         // Guaranteed Prep message (out of stock); update takes a full SimState.
@@ -303,6 +322,23 @@ test.describe('Prep header, Goals and message clear every sibling box', () => {
       await page.evaluate(() => (window as unknown as W).__nyanGoals!.forceGrandOpening());
       await page.evaluate(() => (window as unknown as W).__nyanPrep!.refresh());
       await expectNoBoxOverlaps(page, `late shop ${w}x${h}`);
+      // Late-game header values: a two-digit day and a five-digit coin count
+      // must still clear every sibling (portrait Day/coins, Full screen).
+      await page.evaluate(() => {
+        const win = window as unknown as W;
+        const session = win.__nyanSession!;
+        const s = session.state as unknown as {
+          clock: { day: number };
+          economy: { fishCoins: number };
+        };
+        session.update({
+          ...session.state,
+          clock: { ...s.clock, day: 12 },
+          economy: { ...s.economy, fishCoins: 12345 },
+        });
+        win.__nyanPrep!.refresh();
+      });
+      await expectNoBoxOverlaps(page, `late-game header ${w}x${h}`);
     });
   }
 });

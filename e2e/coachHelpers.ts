@@ -18,7 +18,13 @@ export interface W {
     scene: { getScenes(activeOnly: boolean): PhaserScene[] };
   };
   __nyanTitle?: { newGame(): void; continueGame(): Promise<void> };
-  __nyanPrep?: { openShop(): void; refresh(): void };
+  __nyanPrep?: {
+    openShop(): void;
+    refresh(): void;
+    message(): string;
+    forceBroke(): void;
+    buy(n: number): void;
+  };
   __nyanService?: { openDoors(): void };
   __nyanShop?: { setSpeed(n: number): void };
   __nyanReport?: { upgrades(): void };

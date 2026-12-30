@@ -17,8 +17,8 @@ const PLACES: Readonly<
   [PAUSE_SCENE_KEY]: [304, 196, 16, WIDTH],
 };
 /** Prep has no footer/header room, so its button owns the free header band in
- * each orientation: landscape y=2..30 above panels at y=30, portrait
- * y=2..30 beside the Day/coins header, clear of the help button at x=286. */
+ * each orientation: landscape y=2..32 above the message/callout band at y=34,
+ * portrait y=2..30 beside the Day/coins header, clear of the help button at x=286. */
 const PREP_PLACE: Readonly<
   Record<'portrait' | 'landscape', readonly [x: number, y: number, height: number, width: number]>
 > = {

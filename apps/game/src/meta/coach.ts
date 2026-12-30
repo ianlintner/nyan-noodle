@@ -176,9 +176,9 @@ const CALLOUT: Record<CoachScene, CalloutRect> = {
 /** Portrait kitchen has a taller touch pad and a lower Open doors button. */
 const PORTRAIT_KITCHEN_CALLOUT: CalloutRect = { x: 166, y: 232, w: 170, h: 20 };
 
-// Portrait Prep callout: own band under the header (menu panel starts at y=44).
+// Portrait Prep callout: own band under the header (menu panel starts at y=50).
 const PORTRAIT_PREP_BUTTON = { x: 286, y: 4, w: 26, h: 26, calloutX: 8 };
-const PORTRAIT_PREP_CALLOUT: CalloutRect = { x: 8, y: 28, w: 304, h: 16 };
+const PORTRAIT_PREP_CALLOUT: CalloutRect = { x: 8, y: 32, w: 304, h: 16 };
 // Landscape Prep help: >=24 CSS px at the 568x320 zoom.
 const LANDSCAPE_PREP_BUTTON = { x: 76, y: 4, w: 36, h: 36, calloutX: 100 };
 
