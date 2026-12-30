@@ -142,9 +142,15 @@ export function createButton(
   height: number,
   label: string,
   onClick: () => void,
+  options: { textScale?: 1 | 2 | 3 } = {},
 ): ButtonHandle {
   const g = scene.add.graphics();
-  const text = pixelText(scene, 0, 0, label, { token: 'ink', originX: 0.5, originY: 0.5 });
+  const text = pixelText(scene, 0, 0, label, {
+    token: 'ink',
+    originX: 0.5,
+    originY: 0.5,
+    scale: options.textScale ?? 1,
+  });
   const container = scene.add.container(Math.round(x), Math.round(y), [g, text]);
 
   let pressed = false;

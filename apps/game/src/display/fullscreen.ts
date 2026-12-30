@@ -3,18 +3,28 @@ import { isPortrait } from '../config';
 import { PAUSE_SCENE_KEY } from '../audio/pause';
 import { createButton } from '../theme/hud';
 
-/** Native position of the button in each scene, in space no other control uses. */
-const PLACES: Readonly<Record<string, readonly [x: number, y: number, height: number]>> = {
-  TitleScene: [390, 30, 14],
-  PrepScene: [170, 244, 18],
-  ServiceScene: [30, 226, 14],
-  ShopScene: [284, 252, 14],
-  ReportScene: [104, 244, 18],
-  UpgradeScene: [196, 244, 18],
-  RegularsScene: [104, 240, 18],
-  [PAUSE_SCENE_KEY]: [304, 196, 16],
-};
 const WIDTH = 84;
+/** Native position of the button in each scene, in space no other control uses. */
+const PLACES: Readonly<
+  Record<string, readonly [x: number, y: number, height: number, width: number]>
+> = {
+  TitleScene: [390, 30, 14, WIDTH],
+  ServiceScene: [30, 226, 14, WIDTH],
+  ShopScene: [284, 252, 14, WIDTH],
+  ReportScene: [104, 244, 18, WIDTH],
+  UpgradeScene: [196, 244, 18, WIDTH],
+  RegularsScene: [104, 240, 18, WIDTH],
+  [PAUSE_SCENE_KEY]: [304, 196, 16, WIDTH],
+};
+/** Prep has no footer/header room, so its button owns the free header band in
+ * each orientation: landscape y=2..30 above panels at y=30, portrait
+ * y=2..30 beside the Day/coins header, clear of the help button at x=286. */
+const PREP_PLACE: Readonly<
+  Record<'portrait' | 'landscape', readonly [x: number, y: number, height: number, width: number]>
+> = {
+  portrait: [150, 2, 28, 130],
+  landscape: [150, 2, 28, 180],
+};
 
 /** This page, then the hub page around it: the cabinet can put the game's frame in full screen. */
 function documents(): Document[] {
@@ -69,16 +79,14 @@ export function overShopFullscreen(x: number, y: number): boolean {
 
 /** Add the labelled button to a scene that has a place for it, and keep its label current. */
 export function addFullscreenButton(scene: Phaser.Scene): void {
-  const place = PLACES[scene.scene.key];
+  const place =
+    scene.scene.key === 'PrepScene'
+      ? PREP_PLACE[isPortrait() ? 'portrait' : 'landscape']
+      : PLACES[scene.scene.key];
   if (!place || !fullscreenAvailable()) return;
-  // Portrait Prep's top band is taken by the Day/coins header and its help
-  // button, and the landscape place (170,244) sits on the stock header, so
-  // there is no clean spot in the 320 frame: skip it there (the browser
-  // chrome still offers full screen).
-  if (scene.scene.key === 'PrepScene' && isPortrait()) return;
-  const [x, y, height] = place;
+  const [x, y, height, width] = place;
   const label = (): string => (fullscreenOwner() ? 'Exit full screen' : 'Full screen');
-  const button = createButton(scene, x, y, WIDTH, height, label(), toggleFullscreen);
+  const button = createButton(scene, x, y, width, height, label(), toggleFullscreen);
   // With a separate HUD camera (the shop), only that one may draw it.
   if (scene.cameras.cameras.length > 1) scene.cameras.main.ignore(button.container);
   const update = (): void => button.setLabel(label());

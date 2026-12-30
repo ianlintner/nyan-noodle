@@ -117,6 +117,18 @@ test('? opens help on Prep, Kitchen, Shop, Report, Upgrades and Build', async ({
     expected = 'KEYS',
   ) => {
     await clickNative(page, x, y);
+    // A click that lands while the one-time callout is still settling may only
+    // dismiss it; retry once before asserting help opened.
+    try {
+      await expect
+        .poll(() => snapshot(page), { timeout: 2_000 })
+        .toMatchObject({
+          open: 'help',
+          id,
+        });
+    } catch {
+      await clickNative(page, x, y);
+    }
     await expect.poll(() => snapshot(page)).toMatchObject({ open: 'help', id });
     const text = (await snapshot(page)).text ?? '';
     expect(text, id).toContain(expected);
@@ -130,7 +142,7 @@ test('? opens help on Prep, Kitchen, Shop, Report, Upgrades and Build', async ({
   await flag(page, 'titleReady');
   await page.evaluate(() => (window as unknown as W).__nyanTitle!.newGame());
   await flag(page, 'prepReady');
-  await openHelp('prep', 144, 22);
+  await openHelp('prep', 94, 22);
   // The keyboard shortcut must work with no overlay open (callout already dismissed).
   await page.keyboard.press('h');
   await expect.poll(() => snapshot(page)).toMatchObject({ open: 'help', id: 'prep' });

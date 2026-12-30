@@ -218,7 +218,7 @@ export interface CalloutRect {
 
 const CALLOUT: Record<CoachScene, CalloutRect> = {
   // Own band between the Goals panel (ends y=208) and the footer (y=232).
-  prep: { x: 150, y: 212, w: 320, h: 16 },
+  prep: { x: 150, y: 219, w: 320, h: 16 },
   // Narrow so it fits between the cooking panel and the Open doors button.
   kitchen: { x: 166, y: 222, w: 184, h: 20 },
   shop: { x: 20, y: 78, w: 320, h: 22 },
@@ -234,7 +234,7 @@ const PORTRAIT_KITCHEN_CALLOUT: CalloutRect = { x: 166, y: 232, w: 170, h: 20 };
 const PORTRAIT_PREP_BUTTON = { x: 286, y: 4, w: 26, h: 26, calloutX: 8 };
 const PORTRAIT_PREP_CALLOUT: CalloutRect = { x: 8, y: 28, w: 304, h: 16 };
 // Landscape Prep help: >=24 CSS px at the 568x320 zoom.
-const LANDSCAPE_PREP_BUTTON = { x: 126, y: 4, w: 36, h: 36, calloutX: 100 };
+const LANDSCAPE_PREP_BUTTON = { x: 76, y: 4, w: 36, h: 36, calloutX: 100 };
 
 // One call per scene: a "?" help button plus a one-time callout on a fresh
 // slot. Overlays never block controls; any tap away or key dismisses them.
