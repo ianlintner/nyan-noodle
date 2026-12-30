@@ -1,11 +1,15 @@
 .save-editor[open] {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: clamp(4px, calc(var(--save-height, 100dvh) * 0.02), 10px);
   box-sizing: border-box;
-  width: min(32rem, 92vw);
-  height: min(26rem, 90dvh);
-  padding: 14px;
+  position: fixed;
+  inset: var(--save-top, 50%) auto auto var(--save-left, 50%);
+  transform: translate(-50%, -50%);
+  margin: 0;
+  width: min(32rem, calc(var(--save-width, 100vw) * 0.92));
+  height: min(26rem, calc(var(--save-height, 100dvh) * 0.9));
+  padding: clamp(6px, calc(var(--save-height, 100dvh) * 0.03), 14px);
   border: 2px solid #f4cb83;
   background: #171b36;
   color: #f4e9d8;
@@ -19,7 +23,7 @@
 }
 
 .save-editor textarea {
-  min-height: 3rem;
+  min-height: 0;
   flex: 1;
   resize: none;
   padding: 8px;
@@ -33,6 +37,7 @@
 }
 
 .save-editor [role='alert'] {
+  max-height: 25%;
   color: #ffb39d;
   overflow-wrap: anywhere;
   overflow: auto;

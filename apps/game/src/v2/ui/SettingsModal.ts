@@ -71,6 +71,45 @@ export type SettingsModalHandle = {
   destroy(): void;
 };
 
+// A keyboard can shrink or pan the visible part of the page without
+// changing the layout viewport (or dvh). A same-origin arcade iframe has
+// its own unchanged viewport, so also clip to the visible parent window.
+function followKeyboard(dialog: HTMLDialogElement, signal: AbortSignal): void {
+  const view = window.visualViewport;
+  if (!view) return;
+  const frame = window.frameElement;
+  const host = frame?.ownerDocument.defaultView;
+  const outer = host?.visualViewport;
+  const positionEditor = (): void => {
+    let left = view.offsetLeft;
+    let top = view.offsetTop;
+    let right = left + view.width;
+    let bottom = top + view.height;
+    if (frame && outer) {
+      const box = frame.getBoundingClientRect();
+      if (!box.width || !box.height) return;
+      const sx = window.innerWidth / box.width;
+      const sy = window.innerHeight / box.height;
+      left = Math.max(left, (outer.offsetLeft - box.left) * sx);
+      top = Math.max(top, (outer.offsetTop - box.top) * sy);
+      right = Math.min(right, (outer.offsetLeft + outer.width - box.left) * sx);
+      bottom = Math.min(bottom, (outer.offsetTop + outer.height - box.top) * sy);
+    }
+    if (right <= left || bottom <= top) return;
+    dialog.style.setProperty('--save-left', `${(left + right) / 2}px`);
+    dialog.style.setProperty('--save-top', `${(top + bottom) / 2}px`);
+    dialog.style.setProperty('--save-width', `${right - left}px`);
+    dialog.style.setProperty('--save-height', `${bottom - top}px`);
+  };
+  for (const viewport of [view, outer]) {
+    viewport?.addEventListener('resize', positionEditor, { signal });
+    viewport?.addEventListener('scroll', positionEditor, { signal });
+  }
+  // A host document scroll can move the frame without panning its visual viewport.
+  host?.addEventListener('scroll', positionEditor, { signal });
+  positionEditor();
+}
+
 export function createSettingsModal(
   scene: Phaser.Scene,
   bridge: LiveBridge,
@@ -96,10 +135,11 @@ export function createSettingsModal(
     body: 'Takes effect tomorrow',
   });
   toast.setVisible(false);
-  let editor: HTMLDialogElement | null = null;
+  let editor: { dialog: HTMLDialogElement; listener: AbortController } | null = null;
   const closeEditor = (): void => {
-    editor?.close();
-    editor?.remove();
+    editor?.listener.abort();
+    editor?.dialog.close();
+    editor?.dialog.remove();
     editor = null;
   };
 
@@ -151,9 +191,20 @@ export function createSettingsModal(
     dismiss.addEventListener('click', closeEditor);
     row.append(apply, dismiss);
     dialog.append(label, area, message, row);
+    const listener = new AbortController();
     document.body.appendChild(dialog);
-    editor = dialog;
-    dialog.showModal();
+    try {
+      followKeyboard(dialog, listener.signal);
+      dialog.showModal();
+    } catch (error) {
+      listener.abort();
+      dialog.remove();
+      if (typeof dialog.showModal === 'function' && !(error instanceof DOMException)) throw error;
+      statusText.setText('Save unavailable');
+      return;
+    }
+    editor = { dialog, listener };
+    repaint();
   };
 
   const controls = new Map<SettingsId, BaseButtonHandle>();
