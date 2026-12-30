@@ -146,7 +146,10 @@ export class PrepScene extends Phaser.Scene {
     label: string,
     onClick: () => void,
   ): void {
-    const scale: 1 | 2 = this.portrait ? 2 : label.length <= 8 ? 2 : 1;
+    // Courier advances 0.6em: at scale 2 a label needs 9.6px/char. Pick
+    // scale 2 only when the ink (plus 4px padding each side) fits the face,
+    // so a label can never overflow its button in either orientation.
+    const scale: 1 | 2 = label.length * 9.6 + 8 <= w ? 2 : 1;
     createButton(this, x, y, w, h, label, onClick, { textScale: scale });
   }
 
@@ -185,14 +188,15 @@ export class PrepScene extends Phaser.Scene {
   }
 
   private drawLandscape(s: SimState, menu: readonly RecipeId[]): void {
-    // Panels end y=157; Goals 159..217; callout 219..235; footer 236..270.
-    const menuPanel = drawPanel(this, 6, 30, 316, 126, { title: 'Menu & prices' });
+    // Panels 30..170; Goals 174..232; footer 236..270. Stock buttons are
+    // 72px faces in two rows so their scale-2 labels fit inside the face.
+    const menuPanel = drawPanel(this, 6, 30, 288, 140, { title: 'Menu & prices' });
     let y = menuPanel.content.y + 4;
     for (const id of RECIPE_IDS) {
       this.recipeRow(id, menuPanel.content.x + 4, y, menu.includes(id), false);
-      y += 32;
+      y += 36;
     }
-    const stockPanel = drawPanel(this, 326, 30, 148, 127, { title: 'Stock & kitchen' });
+    const stockPanel = drawPanel(this, 302, 30, 172, 140, { title: 'Stock & kitchen' });
     const cx = stockPanel.content.x;
     let sy = stockPanel.content.y + 4;
     const cap = stockCap(s.tierId);
@@ -204,13 +208,22 @@ export class PrepScene extends Phaser.Scene {
       token: 'slate',
     });
     sy += 13;
-    const buy = (n: number, label: string, x: number): void => {
-      this.btn(x, sy, 46, 30, label, () => this.apply(buyStock(session.state, n)));
-    };
-    buy(5, 'Buy 5', cx);
-    buy(10, 'Buy 10', cx + 47);
-    buy(cap, 'Fill', cx + 94);
-    sy += 31;
+    this.btn(cx, sy, 72, 30, 'Buy 5', () => this.apply(buyStock(session.state, 5)));
+    this.btn(cx + 76, sy, 72, 30, 'Buy 10', () => this.apply(buyStock(session.state, 10)));
+    sy += 32;
+    this.btn(cx, sy, 72, 30, 'Fill', () => this.apply(buyStock(session.state, cap)));
+    if (pantryOffer(s)) {
+      // Face (cx+76, sy), 72x30; pantry.spec.ts clicks its real centre.
+      // Short label: the full "Take 5 free bowls" cannot fit a scale-2 face.
+      this.btn(cx + 76, sy, 72, 30, `${NEIGHBOUR_PANTRY_BOWLS} free`, () =>
+        this.apply(neighbourPantry(session.state)),
+      );
+    } else {
+      pixelText(this, cx + 80, sy + 1, `Seats: ${getTier(s.tierId).seats} max`, {
+        token: 'slate',
+      });
+    }
+    sy += 32;
     rowIcon(this, cx, sy, 'icon/flame', undefined, 0.5);
     pixelText(this, cx + 20, sy + 1, `You cook ${playerCapacity(s)} bowls/day`);
     sy += 11;
@@ -224,19 +237,8 @@ export class PrepScene extends Phaser.Scene {
         : 'No staff hired yet',
       { token: 'slate' },
     );
-    sy += 11;
-    if (pantryOffer(s)) {
-      // Face centre (cx+70, sy+13); pantry.spec.ts clicks exactly there.
-      this.btn(cx, sy - 2, 140, 30, `Take ${NEIGHBOUR_PANTRY_BOWLS} free bowls`, () =>
-        this.apply(neighbourPantry(session.state)),
-      );
-    } else {
-      pixelText(this, cx + 20, sy + 1, `Seats: ${getTier(s.tierId).seats} max`, {
-        token: 'slate',
-      });
-    }
-    drawGoalsPanel(this, 6, 159, NATIVE_WIDTH - 12, 58, s, 9);
-    this.footer(6, 236, 96, 64, 136);
+    drawGoalsPanel(this, 6, 174, NATIVE_WIDTH - 12, 58, s, 9);
+    this.footer(6, 236, 120, 80, 180);
   }
 
   private drawPortrait(s: SimState, menu: readonly RecipeId[]): void {
@@ -364,13 +366,13 @@ export class PrepScene extends Phaser.Scene {
     pixelText(this, x + 74, y + 16, `Mastery ${s.mastery[id]} ${pct >= 0 ? '+' : ''}${pct}%`, {
       token: 'slate',
     });
-    pixelText(this, x + 238, y + 2, `${salePrice(s, id)}c`, {
+    pixelText(this, x + 212, y + 2, `${salePrice(s, id)}c`, {
       token: PANEL_TEXT.gold,
       scale: 2,
       originX: 1,
     });
-    this.btn(x + 244, y, 28, 32, '-', () => this.apply(adjustPrice(session.state, id, -1)));
-    this.btn(x + 274, y, 28, 32, '+', () => this.apply(adjustPrice(session.state, id, 1)));
+    this.btn(x + 216, y, 24, 32, '-', () => this.apply(adjustPrice(session.state, id, -1)));
+    this.btn(x + 244, y, 24, 32, '+', () => this.apply(adjustPrice(session.state, id, 1)));
   }
 
   private exposeDebugApi(): void {

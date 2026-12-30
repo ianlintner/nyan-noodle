@@ -32,13 +32,14 @@ export const PREP_LANDSCAPE: PrepLayout = {
   controls: [
     { name: 'help', w: 36, h: 36, primary: false, textScale: 1 },
     { name: 'full screen', w: 180, h: 28, primary: false, textScale: 1 },
-    { name: 'price -', w: 28, h: 32, primary: true, textScale: 2 },
-    { name: 'price +', w: 28, h: 32, primary: true, textScale: 2 },
-    { name: 'buy stock', w: 46, h: 30, primary: true, textScale: 2 },
-    { name: 'pantry', w: 140, h: 30, primary: true, textScale: 2 },
-    { name: 'upgrades', w: 96, h: 34, primary: true, textScale: 2 },
-    { name: 'title', w: 64, h: 34, primary: true, textScale: 2 },
-    { name: 'open shop', w: 136, h: 34, primary: true, textScale: 1 },
+    { name: 'price -', w: 24, h: 32, primary: true, textScale: 2 },
+    { name: 'price +', w: 24, h: 32, primary: true, textScale: 2 },
+    { name: 'buy stock', w: 72, h: 30, primary: true, textScale: 2 },
+    { name: 'fill', w: 72, h: 30, primary: true, textScale: 2 },
+    { name: 'pantry', w: 72, h: 30, primary: true, textScale: 2 },
+    { name: 'upgrades', w: 120, h: 34, primary: true, textScale: 2 },
+    { name: 'title', w: 80, h: 34, primary: true, textScale: 2 },
+    { name: 'open shop', w: 180, h: 34, primary: true, textScale: 2 },
   ],
 };
 

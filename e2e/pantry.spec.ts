@@ -56,8 +56,8 @@ test('a broke, empty pantry can still open the shop with the neighbour lifeline'
 
   await page.screenshot({ path: `${SHOT_DIR}/pantry-offer.png` });
 
-  // The pantry button face is native (334,128), 140x30; click its real centre.
-  await clickNative(page, 404, 143);
+  // The pantry button face is native (382,109), 72x30; click its real centre.
+  await clickNative(page, 418, 124);
   const after = await snapshot(page);
   expect(after).toMatchObject({ stock: 5, coins: 0, pantryDay: after.day, offer: false });
   await page.screenshot({ path: `${SHOT_DIR}/pantry-taken.png` });

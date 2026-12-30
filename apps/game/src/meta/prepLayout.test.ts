@@ -45,4 +45,28 @@ describe('classic Prep phone geometry', () => {
       expect(c.cssText, `${c.name} label at ${w}x${h}`).toBeGreaterThanOrEqual(12);
     }
   });
+
+  it('draws every primary label at scale 2 with ink inside its face', () => {
+    // Longest label actually drawn for each control (Courier: 4.8px/char at
+    // scale 1, 9.6px/char at scale 2). Catches the landscape overflow where a
+    // 2x "Buy 10"/"Open the shop!" outgrew a 46/136px face.
+    const LABELS: Record<string, string> = {
+      'price -': '-',
+      'price +': '+',
+      'buy stock': 'Buy 10',
+      fill: 'Fill',
+      pantry: 'Take 5 free bowls',
+      upgrades: 'Upgrades',
+      title: 'Title',
+      'open shop': 'Open the shop!',
+    };
+    for (const layout of [PREP_LANDSCAPE, PREP_PORTRAIT]) {
+      for (const c of layout.controls.filter((x) => x.primary)) {
+        expect(c.textScale, c.name).toBe(2);
+        const label =
+          c.name === 'pantry' && layout === PREP_LANDSCAPE ? '5 free' : (LABELS[c.name] ?? c.name);
+        expect(label.length * 9.6 + 8, `${c.name} ink in ${c.w}px face`).toBeLessThanOrEqual(c.w);
+      }
+    }
+  });
 });
