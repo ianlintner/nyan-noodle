@@ -35,16 +35,18 @@ export function morningSlots(vp: ViewportModel): readonly MorningSlot[] {
   const under = r.hudTop.y + r.hudTop.h + 8;
   const topY = entryBeside ? under : Math.max(under, entry.y + entry.h + 8);
   const left = Math.max(r.hudTop.x, vp.uiSafe.left);
-  const right = vp.uiW - vp.uiSafe.right;
+  const right = r.hudTop.x + r.hudTop.w;
   const availW = right - left;
   const centre = left + Math.floor(availW / 2);
-  if (availW >= CARD_W * 3 + 16) {
-    const x0 = centre - Math.floor((CARD_W * 3 + 16) / 2);
-    return [0, 1, 2].map((i) => ({ x: x0 + i * (CARD_W + 8), y: topY, w: CARD_W, h: CARD_H }));
+  if (availW >= CARD_W * 3 + 16 || (vp.family === 'side' && availW >= 3 * 74 + 16)) {
+    const w = Math.min(CARD_W, Math.floor((availW - 16) / 3));
+    const h = Math.min(CARD_H, vp.uiH - vp.uiSafe.bottom - topY - 8);
+    const x0 = centre - Math.floor((w * 3 + 16) / 2);
+    return [0, 1, 2].map((i) => ({ x: x0 + i * (w + 8), y: topY, w, h }));
   }
   const narrow = availW < CARD_W * 2 + 16;
   const gap = narrow ? 6 : 8;
-  const cardW = narrow ? Math.max(72, Math.floor((availW - 8 - gap) / 2)) : CARD_W;
+  const cardW = narrow ? Math.floor((availW - 8 - gap) / 2) : CARD_W;
   const x0 = centre - Math.floor((cardW * 2 + gap) / 2);
   const centered = centre - Math.floor(cardW / 2);
   const row2 = entryBeside ? Math.min(centered, entry.x - gap - cardW) : centered;
@@ -162,7 +164,7 @@ export function createMorningTray(
         tags[i]!,
         `morning.card.${i}.tag`,
         slot.x + cardPadX(slot.w),
-        slot.y + Math.min(70, slot.h - 18),
+        slot.y + Math.min(70, slot.h - 16),
         slot,
         label.title,
         7,

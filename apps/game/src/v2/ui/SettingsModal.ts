@@ -9,7 +9,7 @@ import {
   formatSettingsStatus,
   SETTINGS_IDS,
   settingsLayout,
-  settingsToastRect,
+  SERVE_NOTICE,
   type SettingsId,
 } from './settingsLayout';
 import { SLICE_SKINS, makeSlice } from './kit/nineSlice';
@@ -102,11 +102,7 @@ export function createSettingsModal(
   const setStatus = (text: string): void => {
     rawStatus = text;
     const formatted = formatSettingsStatus(text, Math.max(1, statusBox.w - 4));
-    const yOffset = formatted.includes('\n')
-      ? 5
-      : statusBox.h < 24
-        ? Math.max(2, Math.floor((statusBox.h - 11) / 2))
-        : 8;
+    const yOffset = Math.floor((statusBox.h - formatted.split('\n').length * 11) / 2);
     setPixelTextPosition(
       statusText,
       'settings.status',
@@ -117,13 +113,13 @@ export function createSettingsModal(
       7,
     );
   };
-  const toastAt = settingsToastRect(vp, at.panel.y, at.controls[0]!.y, at.status.y + at.status.h);
+  const toastAt = at.toast;
   const toast: ToastHandle = createToast(scene, {
     id: 'settings.toast',
     x: toastAt.x,
     y: toastAt.y,
     w: toastAt.w,
-    body: 'Takes effect tomorrow',
+    body: SERVE_NOTICE,
   });
   toast.setVisible(false);
   let editor: { dialog: HTMLDialogElement; listener: AbortController } | null = null;
@@ -323,18 +319,13 @@ export function createSettingsModal(
     sync(nextVp) {
       const next = settingsLayout(nextVp);
       panel.setPosition(next.panel.x, next.panel.y);
-      panel.setDisplaySize(next.panel.w, next.panel.h);
+      panel.setSize(next.panel.w, next.panel.h);
       statusBox = next.status;
       setStatus(rawStatus);
       SETTINGS_IDS.forEach((id, i) =>
         controls.get(id)!.setPosition(next.controls[i]!.x, next.controls[i]!.y),
       );
-      const nextToast = settingsToastRect(
-        nextVp,
-        next.panel.y,
-        next.controls[0]!.y,
-        next.status.y + next.status.h,
-      );
+      const nextToast = next.toast;
       toast.setBounds(nextToast.x, nextToast.y, nextToast.w);
     },
     destroy() {

@@ -76,3 +76,10 @@ export function layout(vp: ViewportModel): Record<SlotId, Rect> {
   };
   return { hudTop, statusPill, gearBtn, counterDock, primaryBtn };
 }
+
+/** Inline Shop only when the five HUD pills still have their full 128-unit strip. */
+export function inlineShop(vp: ViewportModel): Rect | null {
+  const { hudTop, gearBtn } = layout(vp);
+  const w = Math.min(54, gearBtn.x - hudTop.x - 128 - 6);
+  return vp.family === 'side' && w >= 44 ? { x: gearBtn.x - w - 6, y: gearBtn.y, w, h: 32 } : null;
+}

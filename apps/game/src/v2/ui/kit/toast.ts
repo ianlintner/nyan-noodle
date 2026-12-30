@@ -59,7 +59,7 @@ export function createToast(
   });
   const setBounds = (nx: number, ny: number, nw: number = currentW): void => {
     const next = toastMetrics(body, nw);
-    if (next.w !== m.w || next.h !== m.h) bg.setDisplaySize?.(next.w, next.h);
+    if (next.w !== m.w || next.h !== m.h) bg.setSize(next.w, next.h);
     currentW = next.w;
     m = next;
     container.setPosition(nx, ny);

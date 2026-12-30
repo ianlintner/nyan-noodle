@@ -11,6 +11,8 @@ beforeAll(() => installAuditHook(() => true));
 
 const obj = () => {
   const o: Record<string, unknown> = {
+    setSize: vi.fn(() => o),
+    setDisplaySize: vi.fn(() => o),
     setOrigin: vi.fn(() => o),
     setPosition: vi.fn(() => o),
     setText: vi.fn(() => o),
@@ -24,12 +26,26 @@ const obj = () => {
 const scene = {
   add: {
     container: () => obj(),
-    nineslice: () => obj(),
+    nineslice: vi.fn(() => obj()),
     bitmapText: () => obj(),
   },
 } as unknown as Phaser.Scene;
 
 describe('card copy', () => {
+  it('resizes the nine-slice centre without scaling the borders', () => {
+    const card = createCard(scene, {
+      id: 'resize',
+      x: 0,
+      y: 0,
+      title: 'Chashu',
+      body: 'Extra pork',
+    });
+    const bg = vi.mocked(scene.add.nineslice).mock.results.at(-1)!.value;
+    card.setBounds({ x: 4, y: 8, w: 72, h: 88 });
+    expect(bg.setSize).toHaveBeenCalledWith(72, 88);
+    expect(bg.setDisplaySize).not.toHaveBeenCalled();
+    card.destroy();
+  });
   it('replaces title and body when the morning choices are re-dealt', () => {
     const card = createCard(scene, {
       id: 'morning.card.0',

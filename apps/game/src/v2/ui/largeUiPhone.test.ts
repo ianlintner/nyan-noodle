@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('phaser', () => ({ default: {} }));
 import { computeViewport, NO_INSETS, type Rect } from '../boot/viewport';
+import { titleLayout } from './TitleOverlay';
 import { hudLayout } from './HudOverlay';
 import { arcFitRadius, arcOuterRadius } from './kit/progressArc';
 import { morningSlots, morningTitleCap, LABELS } from './MorningTray';
@@ -215,3 +216,76 @@ describe('Large UI responsive phone layout (t_185a8b87)', () => {
     expect(measurePixelText(wrapped, 7).w).toBeLessThanOrEqual(156);
   });
 });
+
+const pockets = [
+  [320, 568, 2.4, {}],
+  [360, 640, 1, {}],
+  [320, 480, 1, {}],
+  [320, 480, 3, { top: 20 }],
+  [320, 640, 3, {}],
+  [480, 320, 3, {}],
+  [480, 320, 3, { left: 59, right: 59, bottom: 21 }],
+  [780, 320, 3, {}],
+  [640, 360, 3, { left: 59, right: 59, bottom: 21 }],
+  [640, 360, 1, {}],
+  [640, 360, 1, { left: 59, right: 59, bottom: 21 }],
+  [640, 360, 3, { left: 59, right: 0, bottom: 21 }],
+] as const;
+
+for (const [w, h, dpr, insets] of pockets) {
+  const vp = computeViewport(w, h, dpr, { ...NO_INSETS, ...insets }, { largeUi: true });
+  const { left, right, top, bottom } = vp.uiSafe;
+  const safe = { x: left, y: top, w: vp.uiW - left - right, h: vp.uiH - top - bottom };
+  const hud = hudLayout(vp);
+  const sheet = catalogLayout(vp, hud.hudTop);
+  const label = `${w}x${h}@${dpr} ${JSON.stringify(insets)}`;
+  const check = (boxes: readonly Rect[], parent: Rect, gap: number): void => {
+    for (const [i, box] of boxes.entries()) {
+      expect(inside(box, parent), `${JSON.stringify(box)} outside ${JSON.stringify(parent)}`).toBe(
+        true,
+      );
+      for (const other of boxes.slice(i + 1)) {
+        expect(
+          edgeGap(box, other),
+          `${JSON.stringify(box)} vs ${JSON.stringify(other)}`,
+        ).toBeGreaterThanOrEqual(gap);
+      }
+    }
+  };
+  it(`${label}: title, gauges, Shop and morning slots clear safe edges`, () => {
+    const { play, crest } = titleLayout(vp);
+    check([play, crest], safe, 6);
+    const gauges = [hud.status, hud.coins, hud.stars, hud.day, hud.heat, hud.gear];
+    check(gauges, hud.hudTop, 1);
+    check([...gauges, sheet.morningEntry], safe, 1);
+    const slots = morningSlots(vp);
+    expect((32 * vp.uiZoom) / vp.effDpr).toBeGreaterThanOrEqual(45);
+    expect(slots).toHaveLength(3);
+    check([...slots, sheet.morningEntry, hud.gear], safe, (8 * vp.effDpr) / vp.uiZoom);
+    for (const slot of slots) {
+      expect(slot.w).toBeGreaterThanOrEqual(72);
+      expect(slot.h).toBeGreaterThanOrEqual(48);
+    }
+  });
+  it(`${label}: settings fit the longest readout and confirmation together`, () => {
+    const s = settingsLayout(vp);
+    const toast = s.toast;
+    expect(toast.h).toBe(toastMetrics('Takes effect tomorrow', toast.w).h);
+    check([s.panel, hud.hudTop], safe, 0);
+    check([s.status, toast, ...s.controls], safe, 1);
+    check(s.controls, s.panel, 8);
+    expect(s.controls).toHaveLength(10);
+    const text = formatSettingsStatus('MUS 100 SFX 100 1.5x AUTO MUTE', s.status.w - 4);
+    expect(measurePixelText(text, 7).h + 4).toBeLessThanOrEqual(s.status.h);
+  });
+  it(`${label}: catalogue status, paging, toast and controls fit`, () => {
+    const message = 'Welcome to Grand Ramen Hall!';
+    const toast = catalogToastAt(vp, message);
+    expect(inside(toast, safe)).toBe(true);
+    expect(inside(sheet.sheet, safe)).toBe(true);
+    const controls = [sheet.close, ...sheet.tabs, ...sheet.cardCta, sheet.prev, sheet.next];
+    check(controls, sheet.sheet, (8 * vp.effDpr) / vp.uiZoom);
+    for (const c of controls) expect(Math.min(c.w, c.h)).toBeGreaterThanOrEqual(32);
+    check([sheet.status, ...sheet.cards], sheet.sheet, 0);
+  });
+}

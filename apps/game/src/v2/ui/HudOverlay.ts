@@ -15,7 +15,7 @@ import {
   type PixelTextColor,
 } from './text';
 import { setTextVisible } from './audit';
-import { layout } from './layout/table';
+import { inlineShop, layout } from './layout/table';
 import { live, MAX_REPUTATION } from '@nyan-noodle/sim';
 import type { ShopTierId } from '@nyan-noodle/sim';
 import type { Rect, ViewportModel } from '../boot/viewport';
@@ -85,7 +85,8 @@ export function hudLayout(vp: ViewportModel): HudLayout {
   const ox = hudTop.x;
   const oy = hudTop.y;
   const chip = (x: number, w: number): Rect => ({ x, y: oy + 4, w, h: 28 });
-  if (hudTop.w >= 216) {
+  const span = (inlineShop(vp)?.x ?? gear.x) - ox;
+  if (span >= 176) {
     const status = chip(ox + 4, 40);
     const coins = chip(ox + 46, 36);
     const stars = chip(ox + 84, 28);
@@ -105,7 +106,6 @@ export function hudLayout(vp: ViewportModel): HudLayout {
       heatBar: { x: heat.x + 2, y: oy + 7, w: 20 },
     };
   }
-  const span = gear.x - ox;
   const gap = span >= 148 ? 2 : 1;
   // Smallest supported strip: 34 + 34 + 22 for the full labels, two 16-unit
   // nine-slices for the meters, four 1-unit gaps and two 1-unit margins.
@@ -154,7 +154,7 @@ const putSlice = (scene: Phaser.Scene, r: Rect): Slice => {
 /** Build the overlay. Stacked chips stay inside hudTop and clear hud.gear. */
 export function createHudOverlay(scene: Phaser.Scene, onGear: () => void): HudOverlayHandle {
   let hl = hudLayout(scene.registry.get('v2Viewport') as ViewportModel);
-  let layoutKey = `${hl.hudTop.x}|${hl.hudTop.y}|${hl.hudTop.w}|${hl.hudTop.h}`;
+  let layoutKey = `${hl.hudTop.x}|${hl.hudTop.y}|${hl.hudTop.w}|${hl.heat.x}`;
   const statusSlice = putSlice(scene, hl.status);
   const coinsSlice = putSlice(scene, hl.coins);
   const starsSlice = putSlice(scene, hl.stars);
@@ -241,6 +241,7 @@ export function createHudOverlay(scene: Phaser.Scene, onGear: () => void): HudOv
       hl.status,
       dayLabel,
       7,
+      hl.status.w - hl.textPadX - 2,
     );
     const coinLabel = `${data.coins}`;
     setPixelTextPosition(
@@ -251,6 +252,7 @@ export function createHudOverlay(scene: Phaser.Scene, onGear: () => void): HudOv
       hl.coins,
       coinLabel,
       7,
+      hl.coins.w - hl.textPadX - 2,
     );
     const starLabel = Math.min(MAX_REPUTATION, Math.round(data.reputation * 100) / 100).toFixed(1);
     setPixelTextPosition(
@@ -272,7 +274,7 @@ export function createHudOverlay(scene: Phaser.Scene, onGear: () => void): HudOv
     gear,
     sync(vp, bridge) {
       const next = hudLayout(vp);
-      const nextLayoutKey = `${next.hudTop.x}|${next.hudTop.y}|${next.hudTop.w}|${next.hudTop.h}`;
+      const nextLayoutKey = `${next.hudTop.x}|${next.hudTop.y}|${next.hudTop.w}|${next.heat.x}`;
       if (nextLayoutKey !== layoutKey) {
         layoutKey = nextLayoutKey;
         hl = next;
@@ -283,7 +285,7 @@ export function createHudOverlay(scene: Phaser.Scene, onGear: () => void): HudOv
           [daySlice, hl.day],
           [heatSlice, hl.heat],
         ];
-        for (const [s, r] of pairs) s.setPosition(r.x, r.y).setDisplaySize(r.w, r.h);
+        for (const [s, r] of pairs) s.setPosition(r.x, r.y).setSize(r.w, r.h);
         if (hl.arc.size !== arcSize) {
           arc.destroy();
           arcSize = hl.arc.size;

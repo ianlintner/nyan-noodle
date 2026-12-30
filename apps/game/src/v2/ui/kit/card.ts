@@ -24,7 +24,7 @@ export const cardPadX = (cardW: number): number => (cardW < CARD_W ? 6 : 8);
 
 /** Wrap body copy only when a narrow card (e.g. 320px Large UI) cannot fit it on one line. */
 export const cardBodyText = (body: string, cardW: number): string =>
-  wrapPixelText(body, Math.max(1, cardW - cardPadX(cardW) * 2), 7);
+  wrapPixelText(body, Math.max(1, cardW - cardPadX(cardW) - 9), 7);
 
 export const countWords = (s: string): number => s.split(/\s+/).filter(Boolean).length;
 
@@ -100,7 +100,7 @@ export function createCard(
       titleText,
       `${id}.title`,
       currentX + px,
-      currentY + 8,
+      currentY + (currentH < 78 ? 4 : 8),
       parent,
       currentTitle,
       currentCap,
@@ -109,7 +109,7 @@ export function createCard(
       bodyText,
       `${id}.body`,
       currentX + px,
-      currentY + 38,
+      currentY + (currentH < 78 ? 20 : 38),
       parent,
       cardBodyText(currentBody, currentW),
       7,
@@ -137,7 +137,7 @@ export function createCard(
       currentY = r.y;
       currentW = r.w;
       currentH = r.h;
-      if (sizeChanged) bg.setDisplaySize?.(currentW, currentH);
+      if (sizeChanged) bg.setSize(currentW, currentH);
       if (nextTitleCap !== undefined && nextTitleCap !== currentCap) {
         currentCap = nextTitleCap;
         titleText.setFontSize?.(currentCap);

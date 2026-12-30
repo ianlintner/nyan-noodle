@@ -84,14 +84,24 @@ export function computeViewport(
   // whole steps, and leave phone layouts on their old 1.5 tier. At 4K one
   // capital is 28 device px instead of the old 21.
   const uiTiers = size === 'phone' ? 1.5 : cssH < 1300 ? 2 : cssH < 1900 ? 3 : 4;
-  const uiZoom = Math.max(1, Math.round(effDpr * uiTiers)) + (opts.largeUi ? 1 : 0);
-  const uiW = Math.floor(devW / uiZoom);
-  const uiH = Math.floor(devH / uiZoom);
 
   const sT = Math.round(safe.top * effDpr);
   const sR = Math.round(safe.right * effDpr);
   const sB = Math.round(safe.bottom * effDpr);
   const sL = Math.round(safe.left * effDpr);
+  // A phone needs 160 units across the HUD and room for either the
+  // four-column (tall) or five-column (wide) settings grid. Use the largest whole step that actually fits,
+  // accounting for the rounding of each safe edge separately. In particular
+  // a 1x phone cannot spend three device pixels per UI pixel at 320 CSS px.
+  let uiZoom = Math.max(1, Math.round(effDpr * uiTiers)) + (opts.largeUi ? 1 : 0);
+  while (size === 'phone' && uiZoom > 1) {
+    const w = Math.floor(devW / uiZoom) - Math.ceil(sL / uiZoom) - Math.ceil(sR / uiZoom);
+    const h = Math.floor(devH / uiZoom) - Math.ceil(sT / uiZoom) - Math.ceil(sB / uiZoom);
+    if ((w >= 160 && h >= 224) || (w >= 216 && h >= 160)) break;
+    uiZoom--;
+  }
+  const uiW = Math.floor(devW / uiZoom);
+  const uiH = Math.floor(devH / uiZoom);
   const uiSafe: Insets = {
     top: Math.ceil(sT / uiZoom),
     right: Math.ceil(sR / uiZoom),

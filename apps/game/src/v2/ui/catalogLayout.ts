@@ -1,12 +1,13 @@
 /** NN-G4.4 pure catalogue geometry. No Phaser, no DOM. See ticket §4 for exact bounds. */
 import type { Rect, ViewportModel } from '../boot/viewport';
-import { layout } from './layout/table';
+import { inlineShop, layout } from './layout/table';
 
 export type CatalogTab = 'recipes' | 'kitchen' | 'staff' | 'expand';
 export const CATALOG_TABS: readonly CatalogTab[] = ['recipes', 'kitchen', 'staff', 'expand'];
 
 export type CatalogLayout = {
   family: 'stacked' | 'side';
+  rows: boolean;
   /** Short side screens: the pager moves into the tab strip. */
   compact: boolean;
   /** Very narrow stacked screens: short tab, pager and price labels. */
@@ -34,51 +35,58 @@ export const morningRowHeight = (vp: ViewportModel, top: number): number =>
 
 /** Exact, testable sheet/target geometry for the current viewport. */
 export function catalogLayout(vp: ViewportModel, hudTop: Rect): CatalogLayout {
-  const availW = Math.min(vp.uiFrameW, vp.uiW - vp.uiSafe.left - vp.uiSafe.right);
+  const frame = layout(vp).hudTop;
+  const availW = frame.w;
   const topBound = hudTop.y + hudTop.h + 6;
   const availH = vp.uiH - vp.uiSafe.bottom - topBound - 4;
-  const stacked = vp.family === 'stacked';
-  const sheetW = stacked ? Math.min(360, availW - 8) : Math.min(480, availW - 12);
+  const stacked = availH >= 178 && (vp.family === 'stacked' || availW < 216);
+  const sheetW = stacked
+    ? Math.min(360, availW - (availW < 166 ? 4 : 8))
+    : Math.min(480, availW - 12);
   const compact = !stacked && availH < 184;
-  const narrow = stacked && sheetW < 200;
-  const sheetH = stacked ? Math.min(272, availH) : Math.min(184, availH);
-  const x = stacked
-    ? Math.floor((vp.uiW - sheetW) / 2)
-    : Math.floor(vp.uiFrameX + (vp.uiFrameW - sheetW) / 2);
+  // Below this size the seven controls no longer fit in one strip or the
+  // price button would cover card copy. Page horizontal cards instead.
+  const rows = stacked || sheetW < 278 || availH < 144;
+  const narrow = rows && sheetW < 200;
+  const sheetH = Math.min(stacked ? 272 : 184, availH);
+  const x = frame.x + Math.floor((availW - sheetW) / 2);
   const y = stacked
     ? vp.uiH - vp.uiSafe.bottom - sheetH - 4
     : topBound + Math.floor((availH - sheetH) / 2);
-
   const close = stacked
     ? rect(x + sheetW - 38, y + 6, 32, 32)
-    : rect(x + sheetW - 40, y + (compact ? 4 : 6), 32, 32);
+    : rect(x + sheetW - 40, y + (rows ? 2 : compact ? 4 : 6), 32, 32);
   const cards: Rect[] = [];
   const cardCta: Rect[] = [];
   let tabs: Rect[];
   let prev: Rect;
   let next: Rect;
   let status: Rect;
-  if (stacked) {
-    // Full names get the room their letters need; short ones share it equally.
-    const ink = narrow ? [23, 23, 23, 23] : [41, 41, 29, 35];
-    const pad = Math.floor((sheetW - 30 - ink.reduce((a, b) => a + b)) / 4);
-    let left = x + 6;
+  if (rows) {
+    const ink = narrow || !stacked ? [23, 23, 23, 23] : [41, 41, 29, 35];
+    const margin = sheetW < 158 ? 4 : 6;
+    const strip = stacked ? sheetW : sheetW - 40;
+    const pad = Math.floor((strip - 2 * margin - 18 - ink.reduce((a, b) => a + b)) / 4);
+    let left = x + margin;
     tabs = ink.map((w) => {
-      const tab = rect(left, y + 44, w + pad, 32);
+      const tab = rect(left, y + (stacked ? 44 : 2), w + pad, 32);
       left += tab.w + 6;
       return tab;
     });
-    const ctaW = narrow ? 60 : 78;
-    for (let i = 0; i < 3; i++) {
-      const top = y + 82 + i * 50;
-      // 48 tall: the parchment art rules a line 9 px above the foot, under the fourth text line.
-      cards.push(rect(x + 6, top, sheetW - 12, 48));
-      cardCta.push(rect(x + sheetW - 12 - ctaW, top + 8, ctaW, 32));
+    const ctaW = narrow ? Math.min(60, sheetW - 102) : 78;
+    const start = stacked ? 82 : 36;
+    const rowH = stacked ? 50 : 44;
+    const count = Math.max(1, Math.floor((sheetH - start - 40) / rowH));
+    for (let i = 0; i < count; i++) {
+      const top = y + start + i * rowH;
+      cards.push(rect(x + 6, top, sheetW - 12, rowH - 2));
+      cardCta.push(rect(x + sheetW - 10 - ctaW, top + (rowH - 34) / 2, ctaW, 32));
     }
-    const pageW = narrow ? 32 : 48;
-    prev = rect(x + 6, y + 232, pageW, 32);
-    next = rect(x + sheetW - 6 - pageW, y + 232, pageW, 32);
-    status = rect(prev.x + pageW + 4, y + 243, sheetW - 2 * pageW - 20, 11);
+    const pageW = narrow || !stacked ? 32 : 48;
+    const footer = y + sheetH - (stacked ? 40 : 36);
+    prev = rect(x + 6, footer, pageW, 32);
+    next = rect(x + sheetW - 6 - pageW, footer, pageW, 32);
+    status = rect(prev.x + pageW + 4, footer, sheetW - 2 * pageW - 20, 32);
   } else {
     // Compact strip: 4 tabs, prev, next and close share one row.
     const tabW = Math.min(90, Math.floor((sheetW - (compact ? 150 : 72)) / 4));
@@ -103,15 +111,18 @@ export function catalogLayout(vp: ViewportModel, hudTop: Rect): CatalogLayout {
 
   const under = hudTop.y + hudTop.h + 8;
   // Too short for the entry above two rows of morning cards: it moves beside the third card.
-  const entryBeside = stacked && under + 40 + 2 * 120 + 8 > vp.uiH - vp.uiSafe.bottom - 8;
+  const inline = inlineShop(vp);
+  const entryBeside =
+    !inline && availW < 304 && under + 40 + 2 * 120 + 8 > vp.uiH - vp.uiSafe.bottom - 8;
   const rowH = morningRowHeight(vp, under);
-  const morningEntry = !stacked
-    ? rect(layout(vp).gearBtn.x - 60, hudTop.y + 2, 54, 32)
-    : entryBeside
+  const morningEntry =
+    inline ??
+    (entryBeside
       ? rect(vp.uiW - vp.uiSafe.right - 48, under + rowH + 8 + Math.floor((rowH - 32) / 2), 44, 32)
-      : rect(vp.uiW - vp.uiSafe.right - 78, under, 72, 32);
+      : rect(vp.uiW - vp.uiSafe.right - 78, under, 72, 32));
   return {
-    family: vp.family,
+    family: stacked ? 'stacked' : 'side',
+    rows,
     compact,
     narrow,
     sheet: rect(x, y, sheetW, sheetH),

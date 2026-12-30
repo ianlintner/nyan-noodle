@@ -4,6 +4,7 @@
  * Settings readout/controls/rotation/background-input lock, and the Grand Ramen
  * Hall promotion toast across normal and Large UI viewports.
  */
+import { live } from '@nyan-noodle/sim';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test, type Page } from '../browserTest';
@@ -26,28 +27,27 @@ import {
   tap,
   waitPhase,
   wallet,
+  type Game,
   type Rect,
   type Size,
 } from './catalogHarness';
 import {
+  expectFrames,
   expectHudClear,
   expectInside,
   expectMorningClear,
   expectSettingsClear,
+  safeScreen,
   type FullSnapshot,
+  type V2Window,
 } from './largeUiAssertions';
 
 const TABLET: Size = { label: '820x1180', width: 820, height: 1180, dpr: 2, touch: true };
 const HD_LAPTOP: Size = { label: '1366x768', width: 1366, height: 768, dpr: 1, touch: false };
 const DESKTOP: Size = { label: '1920x1080', width: 1920, height: 1080, dpr: 1, touch: false };
 
-type V2Window = {
-  __nyanUi: { snapshot: () => FullSnapshot };
-  __nyanV2: {
-    sceneStarts: number;
-    viewport: () => { uiZoom: number; effDpr: number; uiW: number; uiH: number; largeUi: boolean };
-  };
-};
+const state = (page: Page) =>
+  page.evaluate(() => (window as unknown as V2Window).__nyanV2.bridgeState());
 
 const fullSnap = (page: Page): Promise<FullSnapshot> =>
   page.evaluate(() => (window as unknown as V2Window).__nyanUi.snapshot());
@@ -80,6 +80,39 @@ async function capture(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: path.join(dir, `${name}.png`) });
 }
 
+async function rotate(page: Page, width: number, height: number): Promise<void> {
+  await page.setViewportSize({ width, height });
+  await expect
+    .poll(async () => {
+      const s = await fullSnap(page);
+      return [s.cssW, s.cssH];
+    })
+    .toEqual([width, height]);
+}
+
+async function background(game: Game, spots: Rect[], balance: number, tag: string): Promise<void> {
+  const { page } = game;
+  const snapshot = await fullSnap(page);
+  const active = snapshot.targets.map((t) => t.cssRect);
+  for (const [i, target] of spots.entries()) {
+    const spot = uncoveredPoint(target, active);
+    expect(spot, `${tag}: exposed ${i === 0 ? 'card' : 'Shop'}`).not.toBeNull();
+    await press(game, spot!.x, spot!.y);
+    await page.waitForTimeout(150);
+    expect(await phase(page), `${tag}: locked day`).toBe('morning');
+    expect(await coins(page)).toBe(balance);
+    expect(await ids(page)).toContain('settings.close');
+    expect(await ids(page)).not.toContain('sheet.close');
+  }
+}
+
+async function checkSettings(page: Page, pace: string, manualServe: boolean, muted: boolean) {
+  await expect.poll(() => state(page)).toMatchObject({ pace, manualServe });
+  await expect
+    .poll(async () => (await drawn(page, 'settings.status'))?.replace(/\n/g, ' '))
+    .toBe(`MUS 55 SFX 90 ${pace} ${manualServe ? 'TAP' : 'AUTO'}${muted ? ' MUTE' : ''}`);
+}
+
 test.describe('v2 Large UI responsive phone layout (t_185a8b87)', () => {
   test.setTimeout(120_000);
 
@@ -91,7 +124,16 @@ test.describe('v2 Large UI responsive phone layout (t_185a8b87)', () => {
   );
 
   const pocket: Size = { label: '320x480', width: 320, height: 480, dpr: 3, touch: true };
+  const low = { ...pocket, dpr: 1, label: '320x480-dpr1' };
+  const fractional = { ...pocket, height: 568, dpr: 2.4, label: '320x568-dpr2.4' };
+  const notched = { ...ANDROID, label: '360x640-insets' };
+  const short = { ...pocket, width: 480, height: 320, label: '480x320' };
   const cases = [
+    ...[low, fractional, short, { ...short, width: 780, label: '780x320' }].map((size) => ({
+      size,
+      largeUi: true,
+      late: true,
+    })),
     ...phoneCorners,
     ...otherScreens,
     { size: pocket, largeUi: false, late: false },
@@ -100,7 +142,13 @@ test.describe('v2 Large UI responsive phone layout (t_185a8b87)', () => {
   for (const [idx, { size, largeUi, late }] of cases.entries()) {
     const tag = `${size.label}-${largeUi ? 'large' : 'normal'}-${late ? 'late' : 'early'}`;
     test(`${tag}: HUD, morning cards, and special pick stay framed`, async ({ browser }, info) => {
-      const save = saveFile(late ? LATE : EARLY);
+      const save = saveFile(
+        size === low
+          ? { ...wallet(LATE, 987654, 5), clock: { ...LATE.clock, day: 123456 } }
+          : late
+            ? LATE
+            : EARLY,
+      );
       await play(
         browser,
         info,
@@ -110,6 +158,11 @@ test.describe('v2 Large UI responsive phone layout (t_185a8b87)', () => {
           const { page } = game;
           const v = await vpInfo(page);
           expect(v.largeUi).toBe(largeUi);
+          const title = await fullSnap(page);
+          expectInside(await rectOf(page, 'title.play'), safeScreen(title), `${tag} Play`);
+          const caption = title.texts.find((t) => t.id === 'title.play.label')!;
+          expectInside(caption.cssRect, caption.parentRect, `${tag} Play label`);
+          expect(await drawn(page, caption.id)).toBe(caption.text);
           await tap(game, 'title.play');
           await waitPhase(page, 'morning');
           await expect.poll(() => ids(page)).toContain('morning.card.2');
@@ -117,13 +170,27 @@ test.describe('v2 Large UI responsive phone layout (t_185a8b87)', () => {
 
           const s = await fullSnap(page);
           expectHudClear(s, `${tag} morning`);
+          await expectFrames(page, s);
           expectMorningClear(s, size.touch, `${tag} morning`);
 
           // Cycle all three card slots (0, 1, 2) across normal and Large UI so every card is independently tapped.
           const pickIdx = idx % 3;
+          const special = live.dealMorningSpecials(save.state.seed, save.state.clock.day)[pickIdx]!;
+          const titleById = {
+            'extra-chashu': 'Chashu',
+            'regulars-night': 'Regulars',
+            'cozy-broth': 'Cozy broth',
+          };
+          expect(await drawn(page, `morning.card.${pickIdx}.visual.title`)).toBe(
+            titleById[special],
+          );
+          expect(await drawn(page, `morning.card.${pickIdx}.tag`)).toBe(titleById[special]);
+          expect(await drawn(page, 'hud.coins')).toBe(String(save.state.economy.fishCoins));
+          expect(await drawn(page, 'hud.day')).toBe(`D${save.state.clock.day}`);
           const beforeCoins = await coins(page);
           await tap(game, `morning.card.${pickIdx}`);
           await waitPhase(page, 'service');
+          expect((await state(page)).special).toBe(special);
           expect(await coins(page), `${tag}: picking special does not spend coins`).toBe(
             beforeCoins,
           );
@@ -134,7 +201,7 @@ test.describe('v2 Large UI responsive phone layout (t_185a8b87)', () => {
     });
   }
 
-  for (const size of [ANDROID, PHONE]) {
+  for (const size of [ANDROID, PHONE, notched, low, pocket]) {
     for (const largeUi of [true, false]) {
       const tag = `${size.label}-${largeUi ? 'large' : 'normal'}`;
       test(`${tag}: Settings readout, controls, lock and rotation stay framed`, async ({
@@ -150,6 +217,26 @@ test.describe('v2 Large UI responsive phone layout (t_185a8b87)', () => {
             await tap(game, 'title.play');
             await waitPhase(page, 'morning');
             await expect.poll(() => ids(page)).toContain('morning.card.2');
+            if (size === notched || size === pocket) {
+              await page.addStyleTag({
+                content: `@media (orientation:portrait) { :root {--nyan-safe-top:20px;} }
+              @media (orientation:landscape) { :root {--nyan-safe-left:59px;--nyan-safe-right:59px;--nyan-safe-bottom:21px;} }`,
+              });
+              await page.evaluate(() => window.dispatchEvent(new Event('resize')));
+              await expect.poll(async () => (await fullSnap(page)).safe.top).toBe(20);
+            }
+            // Measure the real landscape targets before opening the modal.
+            await rotate(page, size.height, size.width);
+            const landscape = await fullSnap(page);
+            if (size === notched || size === pocket)
+              expect(landscape.safe).toMatchObject({ left: 59, right: 59, bottom: 21 });
+            await expectFrames(page, landscape);
+            expectMorningClear(landscape, size.touch, `${tag} landscape`);
+            const landSpots = [
+              await rectOf(page, 'morning.card.0'),
+              await rectOf(page, 'morning.catalog'),
+            ];
+            await rotate(page, size.width, size.height);
             const card0 = await rectOf(page, 'morning.card.0');
             const shopBtn = await rectOf(page, 'morning.catalog');
             const balanceBefore = await coins(page);
@@ -160,66 +247,47 @@ test.describe('v2 Large UI responsive phone layout (t_185a8b87)', () => {
 
             const opened = await fullSnap(page);
             expectHudClear(opened, `${tag} settings`);
-            expectSettingsClear(opened, size.touch, `${tag} settings open`);
+            expectSettingsClear(opened, size.touch, `${tag} settings open`, false);
+            await checkSettings(page, '1.5x', true, false);
 
             // Exercise live Settings controls, including MUTE (longest readout) and serve toast.
             await tap(game, 'settings.mute');
+            await checkSettings(page, '1.5x', true, true);
             await tap(game, 'settings.pace');
+            await checkSettings(page, '1x', true, true);
             await tap(game, 'settings.serve');
-            await expect
-              .poll(() => drawn(page, 'settings.status'))
-              .toMatch(/MUS \d+ SFX \d+[\s\n]+1(\.5)?x (AUTO|TAP) MUTE/);
+            await checkSettings(page, '1x', false, true);
+            expect((await drawn(page, 'settings.toast.body'))?.replace(/\n/g, ' ')).toBe(
+              'Takes effect tomorrow',
+            );
             const afterControls = await fullSnap(page);
             const statusDrawn = await drawn(page, 'settings.status');
             await capture(page, `${tag}--settings-muted-toast`);
 
-            expectSettingsClear(afterControls, size.touch, `${tag} settings muted + toast`);
+            expectSettingsClear(afterControls, size.touch, `${tag} settings muted + toast`, true);
             expect(statusDrawn).toBe(
               afterControls.texts.find((t) => t.id === 'settings.status')?.text,
             );
 
             // Background input is locked while Settings is open: tapping old card/shop spots
             // (outside any active Settings button) does not start the day or open the shop.
-            const activeRects = afterControls.targets.map((t) => t.cssRect);
-            const cardSpot = uncoveredPoint(card0, activeRects);
-            const shopSpot = uncoveredPoint(shopBtn, activeRects);
-            expect(cardSpot, `${tag}: uncovered card0 spot`).not.toBeNull();
-            await press(game, cardSpot!.x, cardSpot!.y);
-            if (shopSpot) await press(game, shopSpot.x, shopSpot.y);
-            await page.waitForTimeout(150);
-            expect(await phase(page), `${tag}: background tap does not start day`).toBe('morning');
-            expect(await coins(page), `${tag}: balance unchanged`).toBe(balanceBefore);
-            expect(await ids(page), `${tag}: settings still owns input`).toContain(
-              'settings.close',
-            );
-
-            // Rotate to landscape while Settings stays open, then back to portrait.
-            const land = { width: size.height, height: size.width };
-            await page.setViewportSize(land);
-            await page.waitForFunction(
-              ({ w, h }) => {
-                const s = (window as unknown as V2Window).__nyanUi.snapshot();
-                return Math.round(s.cssW) === w && Math.round(s.cssH) === h;
-              },
-              { w: land.width, h: land.height },
-            );
+            await background(game, [card0, shopBtn], balanceBefore, tag);
+            await rotate(page, size.height, size.width);
             await capture(page, `${tag}--settings-rotated`);
             const rotated = await fullSnap(page);
+            await expectFrames(page, rotated);
             expectHudClear(rotated, `${tag} settings rotated`);
-            expectSettingsClear(rotated, size.touch, `${tag} settings rotated`);
+            expectSettingsClear(rotated, size.touch, `${tag} settings rotated`, true);
             expect((await vpInfo(page)).sceneStarts).toBe(1);
 
-            await page.setViewportSize({ width: size.width, height: size.height });
-            await page.waitForFunction(
-              ({ w, h }) => {
-                const s = (window as unknown as V2Window).__nyanUi.snapshot();
-                return Math.round(s.cssW) === w && Math.round(s.cssH) === h;
-              },
-              { w: size.width, h: size.height },
-            );
+            await background(game, landSpots, balanceBefore, `${tag} rotated`);
+            await checkSettings(page, '1x', false, true);
+            await rotate(page, size.width, size.height);
             const restored = await fullSnap(page);
+            await expectFrames(page, restored);
             expectHudClear(restored, `${tag} settings portrait again`);
-            expectSettingsClear(restored, size.touch, `${tag} settings portrait again`);
+            expectSettingsClear(restored, size.touch, `${tag} settings portrait again`, true);
+            await background(game, [card0, shopBtn], balanceBefore, `${tag} restored`);
 
             await tap(game, 'settings.close');
             await expect.poll(() => ids(page)).toContain('morning.card.2');
@@ -232,7 +300,7 @@ test.describe('v2 Large UI responsive phone layout (t_185a8b87)', () => {
     }
   }
 
-  for (const size of [ANDROID, PHONE]) {
+  for (const size of [ANDROID, PHONE, low, pocket, { ...pocket, height: 640, label: '320x640' }]) {
     for (const largeUi of [true, false]) {
       const tag = `${size.label}-${largeUi ? 'large' : 'normal'}`;
       test(`${tag}: Grand Ramen Hall tier-up toast shows full W-to-! message`, async ({
@@ -257,7 +325,8 @@ test.describe('v2 Large UI responsive phone layout (t_185a8b87)', () => {
             const toastDrawn = await drawn(page, 'tier.celebration.body');
             await capture(page, `${tag}--tier-up`);
 
-            const screen: Rect = { x: 0, y: 0, w: s.cssW, h: s.cssH };
+            const screen = safeScreen(s);
+            expect(await drawn(page, 'catalog.title')).toBe('Catalogue');
             expectHudClear(s, `${tag} tier-up`);
             await expectCleanSheet(page, `${tag} tier-up sheet`);
 
@@ -271,7 +340,30 @@ test.describe('v2 Large UI responsive phone layout (t_185a8b87)', () => {
             expect(toastText!.text.replace(/\n/g, ' ')).toBe('Welcome to Grand Ramen Hall!');
             expect(toastDrawn).toBe(toastText!.text);
 
+            await expect.poll(() => drawn(page, 'tier.celebration.body')).toBeUndefined();
+            const after = await fullSnap(page);
+            const persistent = after.texts.find((t) => t.id === 'catalog.status')!;
+            expect(persistent.text.replace(/\n/g, ' ')).toBe('Welcome to Grand Ramen Hall!');
+            expect(await drawn(page, persistent.id)).toBe(persistent.text);
+            expectInside(persistent.cssRect, persistent.parentRect, `${tag} persistent status`);
+            expectInside(persistent.cssRect, safeScreen(after), `${tag} persistent status`);
+            await capture(page, `${tag}--persistent`);
             const afterUpgradeCoins = await coins(page);
+            if ((size === pocket || size === low) && largeUi) {
+              await rotate(page, size.height, size.width);
+              const rotated = await fullSnap(page);
+              const message = rotated.texts.find((t) => t.id === 'catalog.status')!;
+              expect(message.text.replace(/\n/g, ' ')).toBe('Welcome to Grand Ramen Hall!');
+              expect(await drawn(page, message.id)).toBe(message.text);
+              expectInside(message.cssRect, message.parentRect, `${tag} rotated status`);
+              await expectCleanSheet(page, `${tag} rotated sheet`);
+              await rotate(page, size.width, size.height);
+              await tap(game, 'catalog.page.next');
+              expect(await drawn(page, 'catalog.card.0.title')).toBe('Add Seats');
+              await expectCleanSheet(page, `${tag} remaining expansion`);
+              await tap(game, 'catalog.page.prev');
+              expect(await drawn(page, 'catalog.card.0.title')).toBe('Grand Ramen Hall');
+            }
             await tap(game, 'sheet.close');
             await expect.poll(() => ids(page)).toContain('morning.card.2');
             expect(await phase(page), `${tag}: closing shop does not start day`).toBe('morning');

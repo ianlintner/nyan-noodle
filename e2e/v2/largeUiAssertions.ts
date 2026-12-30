@@ -1,8 +1,9 @@
 /** Geometry assertions for the responsive phone scenarios. All bounds are in CSS pixels. */
-import { expect } from '../browserTest';
+import { expect, type Page } from '../browserTest';
 import { overlap, type Rect } from './catalogHarness';
 
 export type FullSnapshot = {
+  safe: { left: number; right: number; top: number; bottom: number };
   cssW: number;
   cssH: number;
   uiZoom: number;
@@ -19,6 +20,13 @@ export type FullSnapshot = {
   }>;
 };
 
+export const safeScreen = (s: FullSnapshot): Rect => ({
+  x: s.safe.left,
+  y: s.safe.top,
+  w: s.cssW - s.safe.left - s.safe.right,
+  h: s.cssH - s.safe.top - s.safe.bottom,
+});
+
 const edgeGap = (a: Rect, b: Rect): number =>
   Math.max(b.x - a.x - a.w, a.x - b.x - b.w, b.y - a.y - a.h, a.y - b.y - b.h);
 
@@ -30,7 +38,7 @@ export function expectInside(r: Rect, bounds: Rect, label: string, tol = 0.5): v
 }
 
 export function expectHudClear(s: FullSnapshot, where: string): void {
-  const screen: Rect = { x: 0, y: 0, w: s.cssW, h: s.cssH };
+  const screen = safeScreen(s);
   const scale = s.uiZoom / s.dpr;
   const gear = s.targets.find((t) => t.id === 'hud.gear');
   expect(gear, `${where}: hud.gear visible`).toBeDefined();
@@ -56,7 +64,7 @@ export function expectHudClear(s: FullSnapshot, where: string): void {
 }
 
 export function expectMorningClear(s: FullSnapshot, touch: boolean, where: string): void {
-  const screen: Rect = { x: 0, y: 0, w: s.cssW, h: s.cssH };
+  const screen = safeScreen(s);
   const cards = [0, 1, 2].map((i) => {
     const t = s.targets.find((item) => item.id === `morning.card.${i}`);
     expect(t, `${where}: morning.card.${i}`).toBeDefined();
@@ -97,6 +105,18 @@ export function expectMorningClear(s: FullSnapshot, touch: boolean, where: strin
     expectInside(ink, t.parentRect, `${where}: "${t.text}" (${t.id}) inside card`);
     expectInside(ink, screen, `${where}: "${t.text}" (${t.id}) on screen`);
   }
+  for (const [i, card] of cards.entries()) {
+    const prefix = `morning.card.${i}.`;
+    const copy = s.texts.filter((t) => t.id.startsWith(prefix));
+    expect(copy).toHaveLength(3);
+    expect(s.copy.find((c) => c.id === `${prefix}visual`)?.cssRect).toEqual(card.cssRect);
+    for (const [j, t] of copy.entries()) {
+      expectInside(t.cssRect, card.cssRect, `${where}: ${t.id} all lines`);
+      for (const other of copy.slice(j + 1)) {
+        expect(overlap(t.cssRect, other.cssRect), `${where}: ${t.id} / ${other.id}`).toBe(false);
+      }
+    }
+  }
   const shopLabel = s.texts.find((item) => item.id === 'morning.catalog.label');
   expect(shopLabel, `${where}: Shop label`).toBeDefined();
   if (shopLabel) {
@@ -111,8 +131,13 @@ export function expectMorningClear(s: FullSnapshot, touch: boolean, where: strin
   }
 }
 
-export function expectSettingsClear(s: FullSnapshot, touch: boolean, where: string): void {
-  const screen: Rect = { x: 0, y: 0, w: s.cssW, h: s.cssH };
+export function expectSettingsClear(
+  s: FullSnapshot,
+  touch: boolean,
+  where: string,
+  confirmed: boolean,
+): void {
+  const screen = safeScreen(s);
   const controls = s.targets.filter((t) => t.id.startsWith('settings.'));
   expect(controls, `${where}: all 10 settings controls`).toHaveLength(10);
   const gear = s.targets.find((t) => t.id === 'hud.gear');
@@ -153,7 +178,8 @@ export function expectSettingsClear(s: FullSnapshot, touch: boolean, where: stri
   }
 
   const toast = s.copy.find((c) => c.id === 'settings.toast');
-  if (toast) {
+  expect(!!toast, `${where}: confirmation frame`).toBe(confirmed);
+  if (confirmed && toast) {
     expectInside(toast.cssRect, screen, `${where}: settings.toast frame`);
     expect(overlap(toast.cssRect, status!.cssRect), `${where}: toast vs status`).toBe(false);
     for (const c of controls) {
@@ -161,7 +187,51 @@ export function expectSettingsClear(s: FullSnapshot, touch: boolean, where: stri
     }
     const body = s.texts.find((t) => t.id === 'settings.toast.body');
     expect(body, `${where}: settings.toast.body`).toBeDefined();
+    expect(body!.text.replace(/\n/g, ' ')).toBe('Takes effect tomorrow');
     expectInside(body!.cssRect, body!.parentRect, `${where}: settings.toast text in box`);
     expectInside(body!.cssRect, screen, `${where}: settings.toast text on screen`);
+  }
+}
+
+export type V2Window = {
+  __nyanUi: { snapshot: () => FullSnapshot };
+  __nyanV2: {
+    drawnSlices: () => Array<Rect & { skin: string; scaleX: number; scaleY: number }>;
+    bridgeState: () => { special: string; pace: string; manualServe: boolean };
+    sceneStarts: number;
+    viewport: () => { uiZoom: number; effDpr: number; uiW: number; uiH: number; largeUi: boolean };
+  };
+};
+
+/** Assert the Phaser objects, not just the audit rectangles. setDisplaySize
+ * can look correct in a bounds test while stretching every painted border. */
+export async function expectFrames(page: Page, s: FullSnapshot) {
+  const frames = await page.evaluate(() => (window as unknown as V2Window).__nyanV2.drawnSlices());
+  const k = s.uiZoom / s.dpr;
+  const rects = (skin: string) =>
+    frames
+      .filter((f) => f.skin === skin)
+      .map((f) => {
+        expect([f.scaleX, f.scaleY], `${skin} native borders`).toEqual([1, 1]);
+        return { x: f.x * k, y: f.y * k, w: f.w * k, h: f.h * k };
+      });
+  const pills = rects('ui/pill_hud');
+  expect(pills).toHaveLength(5);
+  for (const [i, pill] of pills.entries()) {
+    expectInside(pill, safeScreen(s), 'HUD frame');
+    for (const other of pills.slice(i + 1)) expect(overlap(pill, other)).toBe(false);
+    for (const target of s.targets)
+      expect(overlap(pill, target.cssRect), `HUD / ${target.id}`).toBe(false);
+  }
+  const cards = rects('ui/card_parchment');
+  const toast = rects('ui/toast_lantern');
+  for (const copy of s.copy) {
+    if (copy.id.startsWith('morning.card.')) expect(cards).toContainEqual(copy.cssRect);
+    if (copy.id === 'settings.toast') expect(toast).toContainEqual(copy.cssRect);
+  }
+  if (s.targets.some((t) => t.id === 'settings.close')) {
+    const panels = rects('ui/sheet_oak');
+    expect(panels).toHaveLength(1);
+    expectInside(panels[0]!, safeScreen(s), 'settings panel');
   }
 }
