@@ -128,6 +128,19 @@ export function createSettingsModal(
     color: 'ink',
     parentRect: at.status,
   });
+  // Update the actual label and its audited text/bounds together, even without a resize.
+  let statusBox = at.status;
+  const setStatus = (text: string): void => {
+    setPixelTextPosition(
+      statusText,
+      'settings.status',
+      statusBox.x + 2,
+      statusBox.y + 8,
+      statusBox,
+      text,
+      7,
+    );
+  };
   const toast: ToastHandle = createToast(scene, {
     id: 'settings.toast',
     x: Math.floor((vp.uiW - 200) / 2),
@@ -200,7 +213,7 @@ export function createSettingsModal(
       listener.abort();
       dialog.remove();
       if (typeof dialog.showModal === 'function' && !(error instanceof DOMException)) throw error;
-      statusText.setText('Save unavailable');
+      setStatus('Save unavailable');
       return;
     }
     editor = { dialog, listener };
@@ -212,7 +225,7 @@ export function createSettingsModal(
   const repaint = (): void => {
     const settings = liveAudio.settings;
     const state = bridge.getState().save;
-    statusText.setText(
+    setStatus(
       `MUS ${Math.round(settings.music * 100)} SFX ${Math.round(settings.sfx * 100)} ${state.pace} ${state.manualServe ? 'TAP' : 'AUTO'}${settings.muted ? ' MUTE' : ''}`,
     );
     controls.get('settings.mute')?.setIcon?.(settings.muted ? 'icon/sound_off' : 'icon/sound_on');
@@ -322,7 +335,8 @@ export function createSettingsModal(
       panel.setVisible(v);
       statusText.setVisible(v);
       setTextVisible('settings.status', v);
-      if (!v) toast.setVisible(false);
+      if (v) repaint();
+      else toast.setVisible(false);
       for (const button of controls.values()) button.setVisible(v);
     },
     toggle() {
@@ -332,15 +346,8 @@ export function createSettingsModal(
       const next = settingsLayout(nextVp);
       panel.setPosition(next.panel.x, next.panel.y);
       panel.setDisplaySize(next.panel.w, next.panel.h);
-      setPixelTextPosition(
-        statusText,
-        'settings.status',
-        next.status.x + 2,
-        next.status.y + 8,
-        next.status,
-        statusText.text,
-        7,
-      );
+      statusBox = next.status;
+      setStatus(statusText.text);
       SETTINGS_IDS.forEach((id, i) =>
         controls.get(id)!.setPosition(next.controls[i]!.x, next.controls[i]!.y),
       );

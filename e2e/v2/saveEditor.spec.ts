@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '../browserTest';
-import { BASE, type Hooks, open, state, tap, waitPhase } from './frozenHelpers';
+import { auditText, BASE, drawn, type Hooks, open, state, tap, waitPhase } from './frozenHelpers';
 import { REFERENCE_VIEWPORTS } from './viewports';
 
 const visibleSettings = (page: Page): Promise<number> =>
@@ -239,35 +239,56 @@ test('the save editor stays above the keyboard in an arcade frame', async ({ bro
 });
 
 // A transient dialog failure must not strand a hidden editor over Settings.
-test('Save can be retried after a failed native dialog open', async ({ browser }, info) => {
-  test.setTimeout(90_000);
-  const phone = REFERENCE_VIEWPORTS.find((ref) => ref.label === 'phone-android')!;
-  const { page, context } = await open(browser, info, phone);
-  try {
-    const errors: string[] = [];
-    page.on('pageerror', (error) => errors.push(error.message));
-    await tap(page, 'title.play', true);
-    await waitPhase(page, 'morning');
-    await tap(page, 'morning.card.0', true);
-    await waitPhase(page, 'service');
-    await tap(page, 'hud.gear', true);
-    await page.evaluate(() => {
-      const original = HTMLDialogElement.prototype.showModal;
-      HTMLDialogElement.prototype.showModal = function () {
-        HTMLDialogElement.prototype.showModal = original;
-        document.body.dataset.openAttempted = 'yes';
-        throw new DOMException('Opening failed', 'InvalidStateError');
-      };
-    });
-    await tap(page, 'settings.save', true);
-    await expect(page.locator('body')).toHaveAttribute('data-open-attempted', 'yes');
-    await expect(page.locator('dialog.save-editor')).toHaveCount(0);
-    await tap(page, 'settings.save', true);
-    await expect(page.getByRole('textbox', { name: 'Save data' })).toBeVisible();
-    await page.getByRole('button', { name: 'Close', exact: true }).tap();
-    await expect(page.locator('dialog.save-editor')).toHaveCount(0);
-    expect(errors).toEqual([]);
-  } finally {
-    await context.close();
-  }
-});
+for (const reopen of [false, true]) {
+  const when = reopen ? 'after reopening Settings' : 'immediately';
+  test(`Native dialog failure: retry Save ${when}`, async ({ browser }, info) => {
+    test.setTimeout(90_000);
+    const phone = REFERENCE_VIEWPORTS.find((ref) => ref.label === 'phone-android')!;
+    const { page, context } = await open(browser, info, phone);
+    try {
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      await tap(page, 'title.play', true);
+      await waitPhase(page, 'morning');
+      await tap(page, 'morning.card.0', true);
+      await waitPhase(page, 'service');
+      await tap(page, 'hud.gear', true);
+      await expect.poll(() => visibleSettings(page)).toBeGreaterThan(0);
+      const status = () => drawn(page, 'settings.status');
+      const summary = await status();
+      expect(summary).toMatch(/^MUS /);
+      await page.evaluate(() => {
+        const original = HTMLDialogElement.prototype.showModal;
+        HTMLDialogElement.prototype.showModal = function () {
+          HTMLDialogElement.prototype.showModal = original;
+          document.body.dataset.openAttempted = 'yes';
+          throw new DOMException('Opening failed', 'InvalidStateError');
+        };
+      });
+      await tap(page, 'settings.save', true);
+      await expect(page.locator('body')).toHaveAttribute('data-open-attempted', 'yes');
+      await expect(page.locator('dialog.save-editor')).toHaveCount(0);
+      await expect.poll(status).toBe('Save unavailable');
+
+      if (reopen) {
+        // A failed attempt belongs to this visit, not the next Settings sheet.
+        await tap(page, 'settings.close', true);
+        await expect.poll(() => visibleSettings(page)).toBe(0);
+        await tap(page, 'hud.gear', true);
+        await expect.poll(() => visibleSettings(page)).toBeGreaterThan(0);
+        await expect.poll(status).toBe(summary);
+      }
+      expect(await auditText(page, 'settings.status')).toBe(await status());
+
+      await tap(page, 'settings.save', true);
+      await expect(page.getByRole('textbox', { name: 'Save data' })).toBeVisible();
+      await page.getByRole('button', { name: 'Close', exact: true }).tap();
+      await expect(page.locator('dialog.save-editor')).toHaveCount(0);
+      await expect.poll(status).toBe(summary);
+      expect(await auditText(page, 'settings.status')).toBe(summary);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+}
