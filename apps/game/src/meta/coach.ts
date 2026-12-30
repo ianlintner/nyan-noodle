@@ -217,8 +217,8 @@ export interface CalloutRect {
 }
 
 const CALLOUT: Record<CoachScene, CalloutRect> = {
-  // Own band between the Goals panel (ends y=208) and the footer (y=232).
-  prep: { x: 150, y: 219, w: 320, h: 16 },
+  // Own band between the compact Goals panel (ends y=220) and the footer (y=236).
+  prep: { x: 150, y: 222, w: 320, h: 12 },
   // Narrow so it fits between the cooking panel and the Open doors button.
   kitchen: { x: 166, y: 222, w: 184, h: 20 },
   shop: { x: 20, y: 78, w: 320, h: 22 },
@@ -308,9 +308,15 @@ export function installCoach(
             : CALLOUT[shown];
       activeCallout = { id: shown, rect, token: owner };
       drawPanel(scene, rect.x, rect.y, rect.w, rect.h);
-      pixelText(scene, rect.x + 6, rect.y + Math.max(3, (rect.h - 8) / 2), CONTENT[shown].callout, {
-        token: 'ink',
-      });
+      pixelText(
+        scene,
+        rect.x + 6,
+        rect.y + Math.max(2, Math.floor((rect.h - 8) / 2)),
+        CONTENT[shown].callout,
+        {
+          token: 'ink',
+        },
+      );
     });
 
   const showHelp = (): void =>

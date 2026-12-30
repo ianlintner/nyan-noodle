@@ -79,7 +79,7 @@ export class PrepScene extends Phaser.Scene {
       ? { width: PREP_PORTRAIT_WIDTH, height: PREP_PORTRAIT_HEIGHT }
       : { width: NATIVE_WIDTH, height: NATIVE_HEIGHT };
     backdrop(this, frame.width, frame.height);
-    this.msg = messageLine(this, this.portrait ? 405 : 206, frame.width);
+    this.msg = messageLine(this, this.portrait ? 405 : 8, frame.width);
     this.render();
     // A save that failed before a rotation must stay visible after it.
     if (session.saveFailed) {
@@ -155,11 +155,7 @@ export class PrepScene extends Phaser.Scene {
 
   private draw(): void {
     const s = session.state;
-    const tier = getTier(s.tierId);
     const menu = effectiveMenu(s);
-    const W = this.portrait ? PREP_PORTRAIT_WIDTH : NATIVE_WIDTH;
-    const H = this.portrait ? PREP_PORTRAIT_HEIGHT : NATIVE_HEIGHT;
-    const headScale = 1;
     pixelText(this, 8, this.portrait ? 4 : 6, `Day ${s.clock.day} - Prep`, {
       token: 'lanternYellow',
       scale: this.portrait ? 2 : 1,
@@ -167,15 +163,15 @@ export class PrepScene extends Phaser.Scene {
     if (this.portrait) {
       pixelText(this, 8, 20, `${s.economy.fishCoins} coins`, { token: 'cream' });
     } else {
+      // Coins/stars only: the tier name duplicates the Goals panel title and
+      // at late tiers its right-aligned text ran onto the Full screen button.
       pixelText(
         this,
-        W - 8,
+        120,
         8,
-        `${tier.name}   ${s.economy.fishCoins} coins   ${starsNumber(s.economy.reputation)}/5`,
+        `${s.economy.fishCoins} coins   ${starsNumber(s.economy.reputation)}/5`,
         {
           token: 'cream',
-          originX: 1,
-          scale: headScale,
         },
       );
     }
@@ -184,33 +180,34 @@ export class PrepScene extends Phaser.Scene {
     } else {
       this.drawLandscape(s, menu);
     }
-    void H;
   }
 
   private drawLandscape(s: SimState, menu: readonly RecipeId[]): void {
-    // Panels 30..170; Goals 174..232; footer 236..270. Stock buttons are
-    // 72px faces in two rows so their scale-2 labels fit inside the face.
-    const menuPanel = drawPanel(this, 6, 30, 288, 140, { title: 'Menu & prices' });
+    // Panels 34..164; compact Goals 168..220 (11px header, 9px rows, room for
+    // the next-step hint); coach callout 222..234; footer 236..270. The header
+    // band (y=2..32) holds Day/help/coins/Full screen; the message line lives
+    // at y=8, centred, only while a message is shown.
+    const menuPanel = drawPanel(this, 6, 34, 288, 130, { title: 'Menu & prices' });
     let y = menuPanel.content.y + 4;
     for (const id of RECIPE_IDS) {
       this.recipeRow(id, menuPanel.content.x + 4, y, menu.includes(id), false);
-      y += 36;
+      y += 34;
     }
-    const stockPanel = drawPanel(this, 302, 30, 172, 140, { title: 'Stock & kitchen' });
+    const stockPanel = drawPanel(this, 302, 34, 172, 130, { title: 'Stock & kitchen' });
     const cx = stockPanel.content.x;
     let sy = stockPanel.content.y + 4;
     const cap = stockCap(s.tierId);
     rowIcon(this, cx, sy, 'food/bowl_empty', undefined, 0.5);
     pixelText(this, cx + 20, sy + 1, `Stock: ${s.stock}/${cap} bowls`);
-    sy += 12;
+    sy += 11;
     rowIcon(this, cx, sy, 'icon/coin', undefined, 0.5);
     pixelText(this, cx + 20, sy + 1, `Ingredients ${STOCK_BOWL_COST}c per bowl`, {
       token: 'slate',
     });
-    sy += 13;
+    sy += 11;
     this.btn(cx, sy, 72, 30, 'Buy 5', () => this.apply(buyStock(session.state, 5)));
     this.btn(cx + 76, sy, 72, 30, 'Buy 10', () => this.apply(buyStock(session.state, 10)));
-    sy += 32;
+    sy += 30;
     this.btn(cx, sy, 72, 30, 'Fill', () => this.apply(buyStock(session.state, cap)));
     if (pantryOffer(s)) {
       // Face (cx+76, sy), 72x30; pantry.spec.ts clicks its real centre.
@@ -223,7 +220,7 @@ export class PrepScene extends Phaser.Scene {
         token: 'slate',
       });
     }
-    sy += 32;
+    sy += 30;
     rowIcon(this, cx, sy, 'icon/flame', undefined, 0.5);
     pixelText(this, cx + 20, sy + 1, `You cook ${playerCapacity(s)} bowls/day`);
     sy += 11;
@@ -237,7 +234,7 @@ export class PrepScene extends Phaser.Scene {
         : 'No staff hired yet',
       { token: 'slate' },
     );
-    drawGoalsPanel(this, 6, 174, NATIVE_WIDTH - 12, 58, s, 9);
+    drawGoalsPanel(this, 6, 168, NATIVE_WIDTH - 12, 52, s, 9, 11);
     this.footer(6, 236, 120, 80, 180);
   }
 

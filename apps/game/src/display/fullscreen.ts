@@ -23,7 +23,9 @@ const PREP_PLACE: Readonly<
   Record<'portrait' | 'landscape', readonly [x: number, y: number, height: number, width: number]>
 > = {
   portrait: [150, 2, 28, 130],
-  landscape: [150, 2, 28, 180],
+  // Far right, clear of the Day/help/coins header and of the (omitted) tier
+  // name, which the Goals panel already shows.
+  landscape: [380, 2, 30, 90],
 };
 
 /** This page, then the hub page around it: the cabinet can put the game's frame in full screen. */

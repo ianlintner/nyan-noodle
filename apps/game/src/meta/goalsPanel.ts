@@ -59,9 +59,11 @@ export function drawGoalsPanel(
   height: number,
   state: SimState,
   rowPitch = 11,
+  headerHeight = 14,
 ): void {
   const panel = drawPanel(scene, x, y, width, height, {
     title: `Goals - ${getTier(state.tierId).name}`,
+    headerHeight,
   });
   let ry = panel.content.y + 3;
   const left = panel.content.x + 4;

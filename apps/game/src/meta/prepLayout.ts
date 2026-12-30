@@ -31,7 +31,7 @@ export const PREP_LANDSCAPE: PrepLayout = {
   height: NATIVE_HEIGHT,
   controls: [
     { name: 'help', w: 36, h: 36, primary: false, textScale: 1 },
-    { name: 'full screen', w: 180, h: 28, primary: false, textScale: 1 },
+    { name: 'full screen', w: 90, h: 30, primary: false, textScale: 1 },
     { name: 'price -', w: 24, h: 32, primary: true, textScale: 2 },
     { name: 'price +', w: 24, h: 32, primary: true, textScale: 2 },
     { name: 'buy stock', w: 72, h: 30, primary: true, textScale: 2 },

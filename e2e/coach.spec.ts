@@ -18,12 +18,13 @@ interface W {
     scene: { getScenes(activeOnly: boolean): PhaserScene[] };
   };
   __nyanTitle?: { newGame(): void; continueGame(): Promise<void> };
-  __nyanPrep?: { openShop(): void };
+  __nyanPrep?: { openShop(): void; refresh(): void };
   __nyanService?: { openDoors(): void };
   __nyanShop?: { setSpeed(n: number): void };
   __nyanReport?: { upgrades(): void };
-  __nyanSession?: { state: { lastReport?: { day: number } | null } };
+  __nyanSession?: { state: { lastReport?: { day: number } | null }; update(state: unknown): void };
   __nyanCoach?: { snapshot(): Snapshot; flush(): Promise<void>; reset(): Promise<void> };
+  __nyanGoals?: { forceGrandOpening(): string };
 }
 
 /** Live Phaser display-list boxes read from the browser, not from a debug constant. */
@@ -327,6 +328,56 @@ test('callout banners clear real scene UI boxes in landscape and portrait', asyn
   await flag(page, 'upgradesReady');
   // The upgrade callout was never covered by the old scalar gate; assert it too.
   await clear('upgrades');
+});
+
+/** Every non-overlay UI box also clears its siblings: no label runs onto a button. */
+const expectNoBoxOverlaps = async (page: Page, label: string): Promise<void> => {
+  const boxes = (await siblingBoxes(page)).filter((b) => b.label.trim() !== '');
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i]!;
+      const b = boxes[j]!;
+      const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+      const oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+      expect(ox > 0 && oy > 0 ? ox * oy : 0, `${label}: "${a.label}" overlaps "${b.label}"`).toBe(
+        0,
+      );
+    }
+  }
+};
+
+test.describe('Prep header, Goals and message clear every sibling box', () => {
+  for (const [w, h] of [
+    [568, 320],
+    [390, 844],
+  ] as const) {
+    test(`at ${w}x${h}, including the late shop`, async ({ page }) => {
+      test.setTimeout(180_000);
+      await page.setViewportSize({ width: w, height: h });
+      await page.goto('/');
+      await flag(page, 'titleReady');
+      await page.evaluate(async () => {
+        await (window as unknown as W).__nyanCoach!.reset();
+      });
+      await page.evaluate(() => (window as unknown as W).__nyanTitle!.newGame());
+      await flag(page, 'prepReady');
+      await expect.poll(() => snapshot(page)).toMatchObject({ open: 'callout', id: 'prep' });
+      await expectNoBoxOverlaps(page, `prep ${w}x${h}`);
+      // Message line and the late-shop Goals hint (Grand Ramen Hall / 450 coins).
+      await page.evaluate(() => {
+        // Guaranteed Prep message (out of stock); update takes a full SimState.
+        const win = window as unknown as W;
+        const session = win.__nyanSession!;
+        session.update({ ...session.state, stock: 0 } as typeof session.state);
+        win.__nyanPrep!.openShop(); // refuses to open with no stock
+        win.__nyanPrep!.refresh();
+      });
+      await expectNoBoxOverlaps(page, `prep message ${w}x${h}`);
+      await page.evaluate(() => (window as unknown as W).__nyanGoals!.forceGrandOpening());
+      await page.evaluate(() => (window as unknown as W).__nyanPrep!.refresh());
+      await expectNoBoxOverlaps(page, `late shop ${w}x${h}`);
+    });
+  }
 });
 
 test('build callout clears real UI boxes in build mode', async ({ page }) => {
