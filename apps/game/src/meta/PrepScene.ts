@@ -79,7 +79,7 @@ export class PrepScene extends Phaser.Scene {
       ? { width: PREP_PORTRAIT_WIDTH, height: PREP_PORTRAIT_HEIGHT }
       : { width: NATIVE_WIDTH, height: NATIVE_HEIGHT };
     backdrop(this, frame.width, frame.height);
-    this.msg = messageLine(this, this.portrait ? 486 : 236, frame.width);
+    this.msg = messageLine(this, this.portrait ? 405 : 206, frame.width);
     this.render();
     installCoach(this, 'prep', session.coach);
     this.exposeDebugApi();
@@ -139,13 +139,15 @@ export class PrepScene extends Phaser.Scene {
     const menu = effectiveMenu(s);
     const W = this.portrait ? PREP_PORTRAIT_WIDTH : NATIVE_WIDTH;
     const H = this.portrait ? PREP_PORTRAIT_HEIGHT : NATIVE_HEIGHT;
-    const headScale = this.portrait ? 2 : 1;
+    const headScale = 1;
     pixelText(this, 8, 6, `Day ${s.clock.day} - Prep`, { token: 'lanternYellow', scale: 2 });
     pixelText(
       this,
-      W - 8,
+      this.portrait ? W - 36 : W - 8,
       8,
-      `${tier.name}   ${s.economy.fishCoins} coins   ${starsNumber(s.economy.reputation)}/5`,
+      this.portrait
+        ? `${s.economy.fishCoins} coins`
+        : `${tier.name}   ${s.economy.fishCoins} coins   ${starsNumber(s.economy.reputation)}/5`,
       { token: 'cream', originX: 1, scale: headScale },
     );
     if (this.portrait) {
@@ -157,34 +159,35 @@ export class PrepScene extends Phaser.Scene {
   }
 
   private drawLandscape(s: SimState, menu: readonly RecipeId[]): void {
-    const menuPanel = drawPanel(this, 6, 26, 292, 138, { title: 'Menu & prices' });
+    // Panels end at y=148; Goals 152..208; coach callout owns 212..228; footer 232..266.
+    const menuPanel = drawPanel(this, 6, 26, 316, 122, { title: 'Menu & prices' });
     let y = menuPanel.content.y + 4;
     for (const id of RECIPE_IDS) {
       this.recipeRow(id, menuPanel.content.x + 4, y, menu.includes(id), false);
-      y += 38;
+      y += 32;
     }
-    const stockPanel = drawPanel(this, 304, 26, 170, 138, { title: 'Stock & kitchen' });
+    const stockPanel = drawPanel(this, 326, 26, 148, 122, { title: 'Stock & kitchen' });
     const cx = stockPanel.content.x + 4;
     let sy = stockPanel.content.y + 4;
     const cap = stockCap(s.tierId);
     rowIcon(this, cx, sy, 'food/bowl_empty', undefined, 0.5);
     pixelText(this, cx + 20, sy + 1, `Stock: ${s.stock}/${cap} bowls`);
-    sy += 13;
+    sy += 12;
     rowIcon(this, cx, sy, 'icon/coin', undefined, 0.5);
     pixelText(this, cx + 20, sy + 1, `Ingredients ${STOCK_BOWL_COST}c per bowl`, {
       token: 'slate',
     });
-    sy += 16;
+    sy += 13;
     const buy = (n: number, label: string, x: number): void => {
-      createButton(this, x, sy, 54, 32, label, () => this.apply(buyStock(session.state, n)));
+      createButton(this, x, sy, 44, 32, label, () => this.apply(buyStock(session.state, n)));
     };
     buy(5, 'Buy 5', cx);
-    buy(10, 'Buy 10', cx + 58);
-    buy(cap, 'Fill', cx + 116);
-    sy += 38;
+    buy(10, 'Buy 10', cx + 46);
+    buy(cap, 'Fill', cx + 92);
+    sy += 30;
     rowIcon(this, cx, sy, 'icon/flame', undefined, 0.5);
     pixelText(this, cx + 20, sy + 1, `You cook ${playerCapacity(s)} bowls/day`);
-    sy += 13;
+    sy += 12;
     rowIcon(this, cx, sy, 'icon/heart', undefined, 0.5);
     pixelText(
       this,
@@ -195,9 +198,10 @@ export class PrepScene extends Phaser.Scene {
         : 'No staff hired yet',
       { token: 'slate' },
     );
-    sy += 13;
+    sy += 12;
     if (pantryOffer(s)) {
-      createButton(this, cx, sy - 2, 154, 32, `Take ${NEIGHBOUR_PANTRY_BOWLS} free bowls`, () =>
+      // Face centre (cx+70, sy+14); pantry.spec.ts clicks exactly there.
+      createButton(this, cx, sy - 2, 140, 32, `Take ${NEIGHBOUR_PANTRY_BOWLS} free bowls`, () =>
         this.apply(neighbourPantry(session.state)),
       );
     } else {
@@ -205,39 +209,42 @@ export class PrepScene extends Phaser.Scene {
         token: 'slate',
       });
     }
-    drawGoalsPanel(this, 6, 170, NATIVE_WIDTH - 12, 58, s);
-    this.footer(6, 234, 96, 64, 128);
+    drawGoalsPanel(this, 6, 150, NATIVE_WIDTH - 12, 58, s, 9);
+    this.footer(6, 232, 96, 64, 128);
   }
 
   private drawPortrait(s: SimState, menu: readonly RecipeId[]): void {
-    const menuPanel = drawPanel(this, 8, 40, 304, 192, { title: 'Menu & prices' });
+    // Callout owns 28..44; menu 44..240 (56px rows, buttons at +12);
+    // stock 248..404; message band 402..410; goals 412..468;
+    // footer: 472..516, 520..564.
+    const menuPanel = drawPanel(this, 8, 44, 304, 196, { title: 'Menu & prices' });
     let y = menuPanel.content.y + 6;
     for (const id of RECIPE_IDS) {
       this.recipeRow(id, menuPanel.content.x + 4, y, menu.includes(id), true);
-      y += 60;
+      y += 56;
     }
-    const stockPanel = drawPanel(this, 8, 240, 304, 132, { title: 'Stock & kitchen' });
+    const stockPanel = drawPanel(this, 8, 248, 304, 156, { title: 'Stock & kitchen' });
     const cx = stockPanel.content.x + 4;
     let sy = stockPanel.content.y + 4;
     const cap = stockCap(s.tierId);
     rowIcon(this, cx, sy, 'food/bowl_empty', undefined, 0.5);
     pixelText(this, cx + 22, sy + 1, `Stock: ${s.stock}/${cap} bowls`, { scale: 2 });
-    sy += 20;
+    sy += 18;
     rowIcon(this, cx, sy, 'icon/coin', undefined, 0.5);
     pixelText(this, cx + 22, sy + 1, `Ingredients ${STOCK_BOWL_COST}c per bowl`, {
       token: 'slate',
       scale: 2,
     });
-    sy += 26;
+    sy += 24;
     const buy = (n: number, label: string, x: number): void => {
-      createButton(this, x, sy, 92, 48, label, () => this.apply(buyStock(session.state, n)));
+      createButton(this, x, sy, 92, 44, label, () => this.apply(buyStock(session.state, n)));
     };
     buy(5, 'Buy 5', cx);
     buy(10, 'Buy 10', cx + 98);
     buy(cap, 'Fill', cx + 196);
-    sy += 56;
+    sy += 44;
     if (pantryOffer(s)) {
-      createButton(this, cx, sy, 288, 48, `Take ${NEIGHBOUR_PANTRY_BOWLS} free bowls`, () =>
+      createButton(this, cx, sy, 288, 44, `Take ${NEIGHBOUR_PANTRY_BOWLS} free bowls`, () =>
         this.apply(neighbourPantry(session.state)),
       );
     } else {
@@ -252,13 +259,13 @@ export class PrepScene extends Phaser.Scene {
         { token: 'slate', scale: 2 },
       );
     }
-    drawGoalsPanel(this, 8, 380, 304, 76, s, 14);
-    createButton(this, 8, 464, 150, 44, 'Upgrades', () => this.scene.start(SCENE_KEYS.upgrades));
-    createButton(this, 162, 464, 150, 44, 'Title', () => {
+    drawGoalsPanel(this, 8, 412, 304, 56, s, 9);
+    createButton(this, 8, 472, 150, 44, 'Upgrades', () => this.scene.start(SCENE_KEYS.upgrades));
+    createButton(this, 162, 472, 150, 44, 'Title', () => {
       void session.save();
       this.scene.start(SCENE_KEYS.title);
     });
-    createButton(this, 8, 516, 304, 48, 'Open the shop!', () => this.openShop());
+    createButton(this, 8, 520, 304, 44, 'Open the shop!', () => this.openShop());
   }
 
   private footer(x: number, y: number, upgradesW: number, titleW: number, openW: number): void {
@@ -315,23 +322,20 @@ export class PrepScene extends Phaser.Scene {
       return;
     }
     if (portrait) {
-      pixelText(this, x + 30, y + 2, recipe.name, { scale: 2 });
-      const pct = Math.round(s.priceAdjust[id] * PRICE_STEP * 100);
-      pixelText(this, x + 30, y + 22, `Mastery ${s.mastery[id]}  ${pct >= 0 ? '+' : ''}${pct}%`, {
-        token: 'slate',
-      });
+      pixelText(this, x + 30, y + 2, recipe.name, { scale: recipe.name.length <= 8 ? 2 : 1 });
       pixelText(this, x + 286, y + 2, `${salePrice(s, id)}c`, {
         token: PANEL_TEXT.gold,
         scale: 2,
         originX: 1,
       });
-      createButton(this, x + 30, y + 40, 64, 44, on ? 'On' : 'Off', () =>
+      // Buttons sit on the single text line's row: 56px pitch, 44px faces.
+      createButton(this, x + 30, y + 12, 64, 44, on ? 'On' : 'Off', () =>
         this.apply(toggleMenu(session.state, id)),
       );
-      createButton(this, x + 106, y + 40, 48, 44, '-', () =>
+      createButton(this, x + 100, y + 12, 48, 44, '-', () =>
         this.apply(adjustPrice(session.state, id, -1)),
       );
-      createButton(this, x + 162, y + 40, 48, 44, '+', () =>
+      createButton(this, x + 154, y + 12, 48, 44, '+', () =>
         this.apply(adjustPrice(session.state, id, 1)),
       );
       return;
@@ -339,22 +343,20 @@ export class PrepScene extends Phaser.Scene {
     createButton(this, x + 22, y, 44, 32, on ? 'On' : 'Off', () =>
       this.apply(toggleMenu(session.state, id)),
     );
-    pixelText(this, x + 74, y + 2, recipe.name);
+    pixelText(this, x + 74, y + 2, recipe.name, { scale: recipe.name.length <= 8 ? 2 : 1 });
     const pct = Math.round(s.priceAdjust[id] * PRICE_STEP * 100);
-    pixelText(
-      this,
-      x + 74,
-      y + 15,
-      `Mastery ${s.mastery[id]}  ${pct >= 0 ? '+' : ''}${pct}% price`,
-      {
-        token: 'slate',
-      },
-    );
-    pixelText(this, x + 214, y + 2, `${salePrice(s, id)}c`, { token: PANEL_TEXT.gold, scale: 2 });
-    createButton(this, x + 250, y, 32, 32, '-', () =>
+    pixelText(this, x + 74, y + 16, `Mastery ${s.mastery[id]} ${pct >= 0 ? '+' : ''}${pct}%`, {
+      token: 'slate',
+    });
+    pixelText(this, x + 238, y + 2, `${salePrice(s, id)}c`, {
+      token: PANEL_TEXT.gold,
+      scale: 2,
+      originX: 1,
+    });
+    createButton(this, x + 244, y, 28, 32, '-', () =>
       this.apply(adjustPrice(session.state, id, -1)),
     );
-    createButton(this, x + 286, y, 32, 32, '+', () =>
+    createButton(this, x + 274, y, 28, 32, '+', () =>
       this.apply(adjustPrice(session.state, id, 1)),
     );
   }

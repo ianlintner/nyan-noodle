@@ -1,4 +1,5 @@
 import type Phaser from 'phaser';
+import { isPortrait } from '../config';
 import { PAUSE_SCENE_KEY } from '../audio/pause';
 import { createButton } from '../theme/hud';
 
@@ -70,8 +71,13 @@ export function overShopFullscreen(x: number, y: number): boolean {
 export function addFullscreenButton(scene: Phaser.Scene): void {
   const place = PLACES[scene.scene.key];
   if (!place || !fullscreenAvailable()) return;
-  const label = (): string => (fullscreenOwner() ? 'Exit full screen' : 'Full screen');
+  // Portrait Prep's top band is taken by the Day/coins header and its help
+  // button, and the landscape place (170,244) sits on the stock header, so
+  // there is no clean spot in the 320 frame: skip it there (the browser
+  // chrome still offers full screen).
+  if (scene.scene.key === 'PrepScene' && isPortrait()) return;
   const [x, y, height] = place;
+  const label = (): string => (fullscreenOwner() ? 'Exit full screen' : 'Full screen');
   const button = createButton(scene, x, y, WIDTH, height, label(), toggleFullscreen);
   // With a separate HUD camera (the shop), only that one may draw it.
   if (scene.cameras.cameras.length > 1) scene.cameras.main.ignore(button.container);

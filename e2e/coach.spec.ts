@@ -130,7 +130,7 @@ test('? opens help on Prep, Kitchen, Shop, Report, Upgrades and Build', async ({
   await flag(page, 'titleReady');
   await page.evaluate(() => (window as unknown as W).__nyanTitle!.newGame());
   await flag(page, 'prepReady');
-  await openHelp('prep', 242, 12);
+  await openHelp('prep', 144, 22);
   // The keyboard shortcut must work with no overlay open (callout already dismissed).
   await page.keyboard.press('h');
   await expect.poll(() => snapshot(page)).toMatchObject({ open: 'help', id: 'prep' });
@@ -168,6 +168,7 @@ test('? opens help on Prep, Kitchen, Shop, Report, Upgrades and Build', async ({
   );
   const box = (await build.locator('canvas').boundingBox())!;
   const k = box.width / 480;
+  await build.waitForTimeout(300);
   await build.mouse.click(box.x + 242 * k, box.y + 12 * k);
   await expect
     .poll(() => build.evaluate(() => (window as unknown as W).__nyanCoach!.snapshot()))

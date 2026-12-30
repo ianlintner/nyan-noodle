@@ -207,12 +207,8 @@ const BUTTON: Record<CoachScene, { x: number; y: number; w: number; h: number; c
     build: { x: 236, y: 6, w: 12, h: 12, calloutX: 100 },
   };
 
-/**
- * Per-scene safe callout rectangles in native 480x270 space. The old banner at
- * y=22 sat on top of Prep/Shop/Report headers and the Kitchen order strip.
- * These sit in each scene's unused band, clear of headers, rail, HUD and buttons.
- * The "?" hit rectangles in BUTTON are deliberately unchanged.
- */
+// Per-scene safe callout rectangles in native 480x270 space, each in its
+// scene's unused band, clear of headers, rail, HUD and buttons.
 export interface CalloutRect {
   x: number;
   y: number;
@@ -221,7 +217,8 @@ export interface CalloutRect {
 }
 
 const CALLOUT: Record<CoachScene, CalloutRect> = {
-  prep: { x: 150, y: 226, w: 320, h: 16 },
+  // Own band between the Goals panel (ends y=208) and the footer (y=232).
+  prep: { x: 150, y: 212, w: 320, h: 16 },
   // Narrow so it fits between the cooking panel and the Open doors button.
   kitchen: { x: 166, y: 222, w: 184, h: 20 },
   shop: { x: 20, y: 78, w: 320, h: 22 },
@@ -233,15 +230,14 @@ const CALLOUT: Record<CoachScene, CalloutRect> = {
 /** Portrait kitchen has a taller touch pad and a lower Open doors button. */
 const PORTRAIT_KITCHEN_CALLOUT: CalloutRect = { x: 166, y: 232, w: 170, h: 20 };
 
-/** Portrait Prep uses the 320x568 frame: help near the top, callout above the footer. */
+// Portrait Prep callout: own band under the header (menu panel starts at y=44).
 const PORTRAIT_PREP_BUTTON = { x: 286, y: 4, w: 26, h: 26, calloutX: 8 };
-const PORTRAIT_PREP_CALLOUT: CalloutRect = { x: 8, y: 512, w: 304, h: 16 };
+const PORTRAIT_PREP_CALLOUT: CalloutRect = { x: 8, y: 28, w: 304, h: 16 };
+// Landscape Prep help: >=24 CSS px at the 568x320 zoom.
+const LANDSCAPE_PREP_BUTTON = { x: 126, y: 4, w: 36, h: 36, calloutX: 100 };
 
-/**
- * One call per scene. Adds a "?" help button and, on a fresh settings slot, a one-line
- * callout. Overlays are non-interactive so the existing controls keep receiving taps;
- * any tap away from "?" or any key dismisses them.
- */
+// One call per scene: a "?" help button plus a one-time callout on a fresh
+// slot. Overlays never block controls; any tap away or key dismisses them.
 export interface CoachOptions {
   /** Hide each overlay object from every camera except the HUD one (multi-camera scenes). */
   registerUi?: (object: Phaser.GameObjects.GameObject) => void;
@@ -254,10 +250,8 @@ export interface CoachHandle {
   callout(id: CoachScene): void;
 }
 
-/** Padded hit rectangle of a scene's "?" so build input can ignore taps on it. */
+// Padded hit rectangle of a scene's "?" so build input can ignore taps on it.
 export function overCoachButton(id: CoachScene, x: number, y: number, pad = 5): boolean {
-  // createButton() expands touch hit areas by up to 5px via theme/hitArea.ts; the guard must
-  // cover the whole expanded rectangle or a "?" tap can also edit furniture in Build mode.
   const b = BUTTON[id];
   return x >= b.x - pad && x <= b.x + b.w + pad && y >= b.y - pad && y <= b.y + b.h + pad;
 }
@@ -331,7 +325,12 @@ export function installCoach(
 
   const toggleHelp = (): void => (open === 'help' ? hide() : showHelp());
 
-  const spec = initial === 'prep' && isPortrait() ? PORTRAIT_PREP_BUTTON : BUTTON[initial];
+  const spec =
+    initial === 'prep'
+      ? isPortrait()
+        ? PORTRAIT_PREP_BUTTON
+        : LANDSCAPE_PREP_BUTTON
+      : BUTTON[initial];
   const button = createButton(scene, spec.x, spec.y, spec.w, spec.h, '?', toggleHelp);
   button.container.setDepth(900);
   button.container.setData('nyanCoach', initial);
