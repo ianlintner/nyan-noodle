@@ -1,6 +1,11 @@
 import Phaser from 'phaser';
 import { addFullscreenButton } from './fullscreen';
-import { refreshNativeViews, renderScale, showNativeFrame } from './nativeView';
+import {
+  nativeFrameForScene,
+  refreshNativeViews,
+  renderScale,
+  showNativeFrame,
+} from './nativeView';
 
 function sharpenText(object: Phaser.GameObjects.GameObject, scale: number): void {
   if (object instanceof Phaser.GameObjects.Text) {
@@ -39,8 +44,15 @@ export class NativeViewPlugin extends Phaser.Plugins.ScenePlugin {
 
   private onResize(): void {
     const scene = this.scene!;
-    refreshNativeViews(scene);
+    // Portrait Prep switches native frame on rotation; re-centre instead of
+    // re-applying the previous frame's view.
+    const frame = nativeFrameForScene(scene);
     const scale = renderScale(scene);
+    if (scene.cameras.main.width !== frame.width * scale) {
+      showNativeFrame(scene.cameras.main);
+    } else {
+      refreshNativeViews(scene);
+    }
     for (const object of scene.children.list) sharpenText(object, scale);
   }
 }

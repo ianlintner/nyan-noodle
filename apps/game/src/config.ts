@@ -1,6 +1,9 @@
 /** Native layout size: 30x16.875 tiles of 16px. Scenes are laid out in these units at every screen size. */
 export const NATIVE_WIDTH = 480;
 export const NATIVE_HEIGHT = 270;
+/** Classic Prep in portrait: a tall frame that fills a phone instead of letterboxing a 16:9 frame. */
+export const PREP_PORTRAIT_WIDTH = 320;
+export const PREP_PORTRAIT_HEIGHT = 568;
 export const TILE_SIZE = 16;
 
 /** Largest integer zoom (>=1) that fits the native resolution in the given viewport. */
@@ -59,19 +62,18 @@ export function computeViewportFit(
   viewportHeight: number,
   dpr = 1,
   maxScale = MAX_RENDER_SCALE,
+  nativeWidth = NATIVE_WIDTH,
+  nativeHeight = NATIVE_HEIGHT,
 ): ViewportFit {
   const d = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
-  const exact = Math.max(
-    0.1,
-    Math.min(viewportWidth / NATIVE_WIDTH, viewportHeight / NATIVE_HEIGHT),
-  );
+  const exact = Math.max(0.1, Math.min(viewportWidth / nativeWidth, viewportHeight / nativeHeight));
   const devicePx = exact * d; // device pixels per native pixel when filling the viewport
   const whole = Math.floor(devicePx + 1e-6);
   const snap = whole >= 1 && whole / devicePx >= 1 - SNAP_TOLERANCE;
   const zoom = snap ? whole / d : exact;
   const renderScale = Math.min(maxScale, snap ? whole : Math.ceil(devicePx));
-  const width = NATIVE_WIDTH * zoom;
-  const height = NATIVE_HEIGHT * zoom;
+  const width = nativeWidth * zoom;
+  const height = nativeHeight * zoom;
   return {
     zoom,
     renderScale,

@@ -58,6 +58,7 @@ export function drawGoalsPanel(
   width: number,
   height: number,
   state: SimState,
+  rowPitch = 11,
 ): void {
   const panel = drawPanel(scene, x, y, width, height, {
     title: `Goals - ${getTier(state.tierId).name}`,
@@ -76,7 +77,7 @@ export function drawGoalsPanel(
       token: PANEL_TEXT.gold,
       originX: 1,
     });
-    ry += 11;
+    ry += rowPitch;
   }
   const hint = nextStepText(state);
   if (hint) pixelText(scene, left, ry, hint, { token: PANEL_TEXT.gold });

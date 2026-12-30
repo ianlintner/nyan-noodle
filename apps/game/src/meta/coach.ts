@@ -233,6 +233,10 @@ const CALLOUT: Record<CoachScene, CalloutRect> = {
 /** Portrait kitchen has a taller touch pad and a lower Open doors button. */
 const PORTRAIT_KITCHEN_CALLOUT: CalloutRect = { x: 166, y: 232, w: 170, h: 20 };
 
+/** Portrait Prep uses the 320x568 frame: help near the top, callout above the footer. */
+const PORTRAIT_PREP_BUTTON = { x: 286, y: 4, w: 26, h: 26, calloutX: 8 };
+const PORTRAIT_PREP_CALLOUT: CalloutRect = { x: 8, y: 512, w: 304, h: 16 };
+
 /**
  * One call per scene. Adds a "?" help button and, on a fresh settings slot, a one-line
  * callout. Overlays are non-interactive so the existing controls keep receiving taps;
@@ -302,7 +306,12 @@ export function installCoach(
 
   const showCallout = (shown: CoachScene): void =>
     adopt('callout', shown, (owner) => {
-      const rect = shown === 'kitchen' && isPortrait() ? PORTRAIT_KITCHEN_CALLOUT : CALLOUT[shown];
+      const rect =
+        shown === 'kitchen' && isPortrait()
+          ? PORTRAIT_KITCHEN_CALLOUT
+          : shown === 'prep' && isPortrait()
+            ? PORTRAIT_PREP_CALLOUT
+            : CALLOUT[shown];
       activeCallout = { id: shown, rect, token: owner };
       drawPanel(scene, rect.x, rect.y, rect.w, rect.h);
       pixelText(scene, rect.x + 6, rect.y + Math.max(3, (rect.h - 8) / 2), CONTENT[shown].callout, {
@@ -312,7 +321,9 @@ export function installCoach(
 
   const showHelp = (): void =>
     adopt('help', id, () => {
-      drawPanel(scene, 40, 46, 400, 64, { title: `Help - ${id}` });
+      drawPanel(scene, 40, 46, isPortrait() && id === 'prep' ? 240 : 400, 64, {
+        title: `Help - ${id}`,
+      });
       CONTENT[id].help.forEach((line, i) =>
         pixelText(scene, 46, 66 + i * 12, line, { token: i === 2 ? 'slate' : 'ink' }),
       );
@@ -320,7 +331,7 @@ export function installCoach(
 
   const toggleHelp = (): void => (open === 'help' ? hide() : showHelp());
 
-  const spec = BUTTON[initial];
+  const spec = initial === 'prep' && isPortrait() ? PORTRAIT_PREP_BUTTON : BUTTON[initial];
   const button = createButton(scene, spec.x, spec.y, spec.w, spec.h, '?', toggleHelp);
   button.container.setDepth(900);
   button.container.setData('nyanCoach', initial);
