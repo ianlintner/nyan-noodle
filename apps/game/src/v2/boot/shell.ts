@@ -28,6 +28,16 @@ type V2Hook = {
   drawnText?: (id: string) => string | undefined;
   /** Visibility flag on the actual BitmapText object. */
   drawnVisible?: (id: string) => boolean;
+  /** Inspect native geometry separately from display scale on responsive frames. */
+  drawnSlices: () => Array<{
+    skin: string;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    scaleX: number;
+    scaleY: number;
+  }>;
   /** Test hook: pin the sim tick budget so slow headless frames don't cut it. */
   bridgeSetTickBudget?: (n: number) => void;
   /** Settled wallet and report, for HUD double-count regressions. */
@@ -159,6 +169,27 @@ export async function bootV2(): Promise<void> {
     bridgeAdvance: bridge ? (ms) => bridge.advance(ms) : undefined,
     drawnText: (id) => drawnText(id),
     drawnVisible: (id) => drawnVisible(id),
+    drawnSlices: () => {
+      const objects = game.scene.getScene('ui')?.children.getChildren() ?? [];
+      return objects
+        .filter((o) => !('visible' in o) || o.visible)
+        .flatMap((o) => (o instanceof Phaser.GameObjects.Container ? o.list : [o]))
+        .flatMap((o) => {
+          if (!(o instanceof Phaser.GameObjects.NineSlice) || !o.visible) return [];
+          const { x, y, width: w, height: h, scaleX, scaleY, parentContainer: parent } = o;
+          return [
+            {
+              skin: o.frame.name === '__BASE' ? o.texture.key : String(o.frame.name),
+              x: x + (parent?.x ?? 0),
+              y: y + (parent?.y ?? 0),
+              w,
+              h,
+              scaleX,
+              scaleY,
+            },
+          ];
+        });
+    },
     bridgeSetTickBudget: bridge ? (n) => bridge.setTickBudget(n) : undefined,
     bridgeWallet: bridge
       ? () => {

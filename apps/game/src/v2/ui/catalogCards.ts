@@ -168,10 +168,15 @@ function allCards(state: SimState, tab: CatalogTab): CatalogCard[] {
   return expandCards(state);
 }
 
-export function catalogPages(state: SimState, tab: CatalogTab): number {
-  return Math.max(1, Math.ceil(allCards(state, tab).length / CARDS_PER_PAGE));
+export function catalogPages(state: SimState, tab: CatalogTab, perPage = CARDS_PER_PAGE): number {
+  return Math.max(1, Math.ceil(allCards(state, tab).length / perPage));
 }
 
-export function catalogCards(state: SimState, tab: CatalogTab, page: number): CatalogCard[] {
-  return allCards(state, tab).slice(page * CARDS_PER_PAGE, (page + 1) * CARDS_PER_PAGE);
+export function catalogCards(
+  state: SimState,
+  tab: CatalogTab,
+  page: number,
+  perPage = CARDS_PER_PAGE,
+): CatalogCard[] {
+  return allCards(state, tab).slice(page * perPage, (page + 1) * perPage);
 }

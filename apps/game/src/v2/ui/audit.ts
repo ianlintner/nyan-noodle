@@ -78,7 +78,7 @@ export function registerAuditTarget(entry: AuditTargetEntry): void {
 
 export function setAuditTargetBounds(id: string, uiRect: Rect): void {
   const t = targets.get(id);
-  if (t) targets.set(id, { ...t, uiRect });
+  if (t) targets.set(id, { ...t, uiRect, uiW: uiRect.w, uiH: uiRect.h });
 }
 
 export function setAuditTargetVisible(id: string, visible: boolean): void {

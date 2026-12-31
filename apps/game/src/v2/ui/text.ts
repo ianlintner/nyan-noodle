@@ -39,6 +39,7 @@ export type PixelTextOptions = {
   readonly parentRect: Rect;
   /** Explicit cap height for copy that must fit a fixed box (e.g. a card). */
   readonly capHeightUi?: number;
+  readonly maxWidth?: number;
 };
 
 /** Live BitmapText objects by audit id, for e2e checks of drawn (not just
@@ -77,6 +78,49 @@ export function measurePixelText(text: string, capHeightUi: number): Rect {
   };
 }
 
+/** Word-wrap pixel text to fit `maxW` UI px; returns the input unchanged when it fits. */
+export function wrapPixelText(
+  text: string,
+  maxW: number,
+  capHeightUi: number = CAP_HEIGHT_UI,
+): string {
+  if (measurePixelText(text, capHeightUi).w <= maxW) return text;
+  const wrapped: string[] = [];
+  for (const para of text.split('\n')) {
+    const words = para.trim().split(/\s+/).filter(Boolean);
+    if (!words.length) {
+      wrapped.push('');
+      continue;
+    }
+    let line = words[0]!;
+    for (const word of words.slice(1)) {
+      const candidate = `${line} ${word}`;
+      if (measurePixelText(candidate, capHeightUi).w <= maxW) {
+        line = candidate;
+      } else {
+        wrapped.push(line);
+        line = word;
+      }
+    }
+    wrapped.push(line);
+  }
+  return wrapped.join('\n');
+}
+
+/** Preserve every glyph in a fixed-width field, without shrinking the cap height. */
+function fitLine(
+  label: Phaser.GameObjects.BitmapText,
+  text: string,
+  cap: number,
+  maxWidth?: number,
+): Rect {
+  const box = measurePixelText(text, cap);
+  if (maxWidth === undefined) return box;
+  const w = Math.min(box.w, maxWidth);
+  label.setScale(w / box.w, 1);
+  return { ...box, w };
+}
+
 /**
  * Draw one audit-registered text box. `parentRect` must be in the same UI
  * screen space as x/y so U11 containment compares like for like.
@@ -92,7 +136,7 @@ export function createPixelText(
   const py = Math.round(y);
   const label = scene.add.bitmapText(px, py, V2_FONT_KEY, text, cap);
   label.setTint(tint).setOrigin(0, 0);
-  const box = measurePixelText(text, cap);
+  const box = fitLine(label, text, cap, options.maxWidth);
   registerText(id, text, cap, { ...box, x: px, y: py }, parentRect);
   drawn.set(id, label);
   return label;
@@ -107,6 +151,7 @@ export function setPixelTextPosition(
   parentRect: Rect,
   text: string,
   capHeightUi: number,
+  maxWidth?: number,
 ): void {
   const px = Math.round(x);
   const py = Math.round(y);
@@ -114,7 +159,7 @@ export function setPixelTextPosition(
   // Keep the drawn bitmap label in step with the audit registry: HUD figures
   // and the closing report reuse this widget with a new string on every sync.
   label.setText(text);
-  const box = measurePixelText(text, capHeightUi);
+  const box = fitLine(label, text, capHeightUi, maxWidth);
   // registerText resets visibility; remember the old state before replacing it.
   const ui = (
     globalThis as unknown as { __nyanUi?: { snapshot: () => { texts: Array<{ id: string }> } } }

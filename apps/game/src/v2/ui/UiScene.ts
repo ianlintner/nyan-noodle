@@ -169,10 +169,14 @@ export class UiScene extends Phaser.Scene {
 
   private showTierToast(vp: ViewportModel, tierId: ShopTierId): void {
     this.tierToast?.destroy();
+    const body = `Welcome to ${getTier(tierId).name}!`;
+    const at = catalogToastAt(vp, body);
     this.tierToast = createToast(this, {
       id: 'tier.celebration',
-      ...catalogToastAt(vp),
-      body: `Welcome to ${getTier(tierId).name}!`,
+      x: at.x,
+      y: at.y,
+      w: at.w,
+      body,
     });
     this.toastTier = tierId;
     this.toastUntil = this.time.now + 2500;

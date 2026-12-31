@@ -92,7 +92,14 @@ export function titleLayout(vp: ViewportModel): TitleLayout {
     w,
     h,
   };
-  const play = r.primaryBtn;
+  // The landscape counter can be narrower than the 140-unit button.
+  const play = {
+    ...r.primaryBtn,
+    x: Math.max(
+      vp.uiSafe.left,
+      Math.min(r.primaryBtn.x, vp.uiW - vp.uiSafe.right - r.primaryBtn.w),
+    ),
+  };
   if (vp.size === 'phone') return { crest, play, full: null };
 
   // `hudTop` is the container the pill and gear sit in, not an obstacle of its

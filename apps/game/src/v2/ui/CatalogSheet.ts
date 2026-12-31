@@ -8,13 +8,13 @@ import {
   type BaseButtonHandle,
 } from './kit/buttons';
 import { SLICE_SKINS, makeSlice, sliceColor } from './kit/nineSlice';
-import { createPixelText, destroyPixelText, measurePixelText } from './text';
+import { createPixelText, destroyPixelText, measurePixelText, wrapPixelText } from './text';
 import { registerCopy, setTextVisible, unregisterCopy } from './audit';
 import { layout } from './layout/table';
 import { coasterLayout } from './CoasterModal';
 import { isTap } from './gesture';
 import { morningSlots } from './MorningTray';
-import { TOAST_H, TOAST_W } from './kit/toast';
+import { TOAST_H, TOAST_W, toastMetrics } from './kit/toast';
 import { catalogLayout, CATALOG_TABS, type CatalogLayout, type CatalogTab } from './catalogLayout';
 import { catalogCards, catalogPages, type CatalogCard } from './catalogCards';
 import type { SimState } from '@nyan-noodle/sim';
@@ -30,12 +30,23 @@ const TAB_SHORT: Record<CatalogTab, string> = {
   expand: 'ROOM',
 };
 
-export function catalogToastAt(vp: ViewportModel): { x: number; y: number } {
+export function catalogToastAt(
+  vp: ViewportModel,
+  body?: string,
+): { x: number; y: number; w: number; h: number } {
   const { hudTop } = layout(vp);
+  const sheet = catalogLayout(vp, hudTop);
+  // Expand has two entries. If they need separate pages the right-hand
+  // pager must remain exposed while the promotion is on screen.
+  const right = sheet.cards.length === 1 ? sheet.next.x - 4 : hudTop.x + hudTop.w - 4;
+  const w = Math.min(TOAST_W, right - hudTop.x - 4);
+  const h = body ? toastMetrics(body, w).h : TOAST_H;
   const below = Math.max(hudTop.y + hudTop.h, ...morningSlots(vp).map((s) => s.y + s.h)) + 8;
   return {
-    x: Math.round(hudTop.x + (hudTop.w - TOAST_W) / 2),
-    y: Math.max(0, Math.min(below, vp.uiH - vp.uiSafe.bottom - TOAST_H - 8)),
+    x: Math.min(right - w, Math.round(hudTop.x + (hudTop.w - w) / 2)),
+    y: Math.max(hudTop.y + hudTop.h, Math.min(below, vp.uiH - vp.uiSafe.bottom - h - 4)),
+    w,
+    h,
   };
 }
 
@@ -104,6 +115,7 @@ export function createCatalogSheet(
     value: string,
     parent: Rect,
     role: 'body' | 'title' = 'body',
+    maxWidth?: number,
   ): void => {
     if (!value) return;
     const label = createPixelText(scene, {
@@ -112,6 +124,7 @@ export function createCatalogSheet(
       y,
       text: value,
       role,
+      maxWidth,
       color: 'ink',
       parentRect: parent,
     });
@@ -146,7 +159,7 @@ export function createCatalogSheet(
     undo.push(() => handle.destroy());
     const width = measurePixelText(label, 7).w;
     const x = r.x + Math.max(2, Math.floor((r.w - nudge - width) / 2));
-    text(`${id}.label`, x, r.y + Math.floor(r.h / 2) - 4, label, r);
+    text(`${id}.label`, x, r.y + Math.floor(r.h / 2) - 4, label, r, 'body', r.w - nudge - 4);
     return handle;
   };
 
@@ -162,18 +175,14 @@ export function createCatalogSheet(
   const card = (i: number, c: CatalogCard): void => {
     const r = l.cards[i]!;
     panel(SLICE_SKINS.card_parchment, r);
-    const stacked = l.family === 'stacked';
-    const x = r.x + (stacked ? 6 : 5);
-    const line = (n: number): number => r.y + (stacked ? 2 + n * 10 : 4 + n * 12);
-    const room = (stacked ? l.cardCta[i]!.x - x : r.w - 6) - 1;
-    let title = c.title;
-    while (measurePixelText(title, 7).w > room && title.includes(' '))
-      title = title.slice(title.indexOf(' ') + 1);
-    text(`catalog.card.${i}.title`, x, line(0), title, r);
-    text(`catalog.card.${i}.body`, x, line(1), c.stat, r);
+    const x = r.x + 5;
+    const line = (n: number): number => r.y + (l.rows ? 2 + n * 10 : 4 + n * 12);
+    const room = (l.rows ? l.cardCta[i]!.x - x : r.w - 6) - 2;
+    text(`catalog.card.${i}.title`, x, line(0), c.title, r, 'body', room);
+    text(`catalog.card.${i}.body`, x, line(1), c.stat, r, 'body', room);
     if (c.meter) pips(x + measurePixelText(c.stat, 7).w + 5, line(1), c.meter.level, c.meter.max);
-    text(`catalog.card.${i}.info`, x, line(2), c.info, r);
-    text(`catalog.card.${i}.note`, x, line(3), c.note, r);
+    text(`catalog.card.${i}.info`, x, line(2), c.info, r, 'body', room);
+    text(`catalog.card.${i}.note`, x, line(3), c.note, r, 'body', room);
 
     let press: Phaser.Input.Pointer | undefined;
     const cta = button(
@@ -210,14 +219,22 @@ export function createCatalogSheet(
     clear();
     if (!open) return;
     const state = options.bridge.getState().save.state;
-    const pages = catalogPages(state, active);
+    const pages = catalogPages(state, active, l.cards.length);
     page = Math.min(page, pages - 1);
     panel(SLICE_SKINS.sheet_oak, l.sheet);
     registerCopy('catalog.sheet', 'card', 2, l.sheet);
     undo.push(() => unregisterCopy('catalog.sheet'));
     // The side and compact strips are full of tabs: only the stacked sheet has a title row.
     if (l.family === 'stacked')
-      text('catalog.title', l.sheet.x + 8, l.sheet.y + 12, 'Catalogue', l.sheet, 'title');
+      text(
+        'catalog.title',
+        l.sheet.x + 8,
+        l.sheet.y + 12,
+        'Catalogue',
+        l.sheet,
+        'title',
+        l.close.x - l.sheet.x - 12,
+      );
 
     const close = createToolButton(scene, {
       id: 'sheet.close',
@@ -233,13 +250,13 @@ export function createCatalogSheet(
     CATALOG_TABS.forEach((tab, i) => {
       const r = l.tabs[i]!;
       const full = tab.toUpperCase();
-      const label = measurePixelText(full, 7).w + 2 > r.w ? TAB_SHORT[tab] : full;
+      const label = measurePixelText(full, 7).w + 8 > r.w ? TAB_SHORT[tab] : full;
       const skin = SLICE_SKINS.tab_bookmark;
       const h = button(`catalog.tab.${i}`, r, label, skin, () => goTo(tab, 0), 6);
       h.container.setAlpha(tab === active ? 1 : 0.6);
     });
 
-    catalogCards(state, active, page).forEach((c, i) => card(i, c));
+    catalogCards(state, active, page, l.cards.length).forEach((c, i) => card(i, c));
 
     const short = l.compact || l.narrow;
     if (page > 0)
@@ -250,11 +267,15 @@ export function createCatalogSheet(
       button('catalog.page.next', l.next, short ? '>' : 'NEXT', SLICE_SKINS.btn_cream, () =>
         goTo(active, page + 1),
       );
-    const width = measurePixelText(status, 7).w;
-    // Centred on the sheet: a long welcome may be wider than the gap between the pagers,
-    // and the only tab that says it has none.
-    const x = l.sheet.x + Math.max(2, Math.floor((l.sheet.w - width) / 2));
-    text('catalog.status', x, l.status.y, status, l.sheet);
+    // The status survives the transient toast. Use only the free part of
+    // the footer, including the space of absent pager buttons.
+    const left = page > 0 ? l.status.x : l.sheet.x + 2;
+    const right = page < pages - 1 ? l.status.x + l.status.w : l.sheet.x + l.sheet.w - 2;
+    const message = wrapPixelText(status, right - left);
+    const box = measurePixelText(message, 7);
+    const x = left + Math.floor((right - left - box.w) / 2);
+    const y = l.status.y + Math.floor((l.status.h - box.h) / 2);
+    text('catalog.status', x, y, message, l.sheet);
   }
 
   return {
@@ -282,7 +303,9 @@ export function createCatalogSheet(
     },
     sync(nextVp: ViewportModel, nextHudTop: Rect): void {
       vp = nextVp;
+      const first = page * l.cards.length;
       l = catalogLayout(nextVp, nextHudTop);
+      page = Math.floor(first / l.cards.length);
       render();
     },
     destroy: clear,

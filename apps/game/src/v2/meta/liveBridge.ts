@@ -12,9 +12,7 @@ type Command = Parameters<typeof live.step>[2][number];
 type LiveDay = ReturnType<typeof live.startDay>;
 type Station = LiveDay['stations'][number];
 type Stamped = { readonly tick: number; readonly cmd: Command };
-type DayTally = LiveDay['tally'];
 type LiveEvent = ReturnType<typeof live.step>['events'][number];
-type LivePhase = LiveDay['phase'];
 type MorningChoice = Parameters<typeof live.startDay>[1];
 export type LiveBridgePhase = 'title' | 'morning' | 'service' | 'closing';
 export type SaveV2File = {
@@ -54,8 +52,9 @@ export type BridgeDebugState = {
   readonly phase: LiveBridgePhase;
   readonly day: number;
   readonly tick: number;
-  readonly livePhase: LivePhase | null;
-  readonly tally: DayTally | null;
+  readonly livePhase: LiveDay['phase'] | null;
+  readonly special: LiveDay['special'] | null;
+  readonly tally: LiveDay['tally'] | null;
   readonly served: number;
   readonly firstServedAtMs: number | null;
   readonly firstRewardAtMs: number | null;
@@ -97,8 +96,7 @@ const makeSave = (seed: number, pace: '1x' | '1.5x', manualServe: boolean): Save
 });
 export const V2_SAVE_KEY = 'nyan-noodle/save-v2';
 import { validateSaveV2 } from './saveV2Validate';
-export { MAX_SAVE_CHARS, validateSaveV2 } from './saveV2Validate';
-export { checkReport } from './saveV2Validate';
+export { MAX_SAVE_CHARS, checkReport, validateSaveV2 } from './saveV2Validate';
 export { createLocalSaveV2Store } from './saveV2';
 export const DEFAULT_CHOICE: MorningChoice = { specialId: 'extra-chashu', weather: 'clear' };
 export class LiveBridge {
@@ -179,6 +177,7 @@ export class LiveBridge {
       day: save.state.clock.day,
       tick: day?.tick ?? 0,
       livePhase: day?.phase ?? null,
+      special: day?.special ?? null,
       tally: day?.tally ?? null,
       served: day?.tally.served ?? lastReport?.customersServed ?? 0,
       firstServedAtMs: this.firstServedAtMs,
