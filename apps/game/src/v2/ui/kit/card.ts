@@ -22,6 +22,55 @@ export const CARD_H = 120;
 
 export const cardPadX = (cardW: number): number => (cardW < CARD_W ? 6 : 8);
 
+/**
+ * Rightmost text width that keeps ink clear of the card_parchment accent
+ * rule. The nine-slice paints a 1px teal rule at cardW-9 (source column
+ * w-i+1 with i=10); reserve that column plus a 2px interior gap, so ink
+ * ends no later than cardW-11. Callers pass this as fitLine's maxWidth:
+ * cap height (type size) is preserved and only horizontal advance is
+ * squeezed when the label would otherwise touch the rule.
+ */
+export const cardTextMaxWidth = (cardW: number): number =>
+  Math.max(1, cardW - cardPadX(cardW) - 11);
+
+/**
+ * Vertical offsets (UI px) for title/body inside a card of height `h`.
+ * Short cards pack the title, every wrapped body line, and the 11px tag
+ * against the tag's rule-clearing position (see cardTagY) without shrinking
+ * type: the body starts `bodyLines * 11` px above the tag and the title
+ * starts one title line above the body.
+ */
+export const cardTextOffsets = (
+  h: number,
+  titleCapHeight: number = 7,
+  bodyLines: number = 1,
+): { title: number; body: number } => {
+  // Title line height scales with the cap (11px at cap 7); body lines and
+  // the tag are fixed 11px lines. Packing must use the actual title height
+  // and wrapped body line count, not assume 11px / one line.
+  const titleH = Math.max(11, Math.round((11 * titleCapHeight) / 7));
+  const lines = Math.max(1, bodyLines);
+  const tag = cardTagY(h);
+  if (h >= 78) {
+    const body = Math.max(38, 8 + titleH);
+    if (body + lines * 11 <= tag) return { title: 8, body };
+  }
+  // Short cards: back title/body up from the tag's rule-clearing position.
+  const body = tag - lines * 11;
+  return { title: body - titleH, body };
+};
+
+/** Wrapped line count of the body as actually drawn in a card of width `w`. */
+const bodyLineCount = (body: string, cardW: number): number =>
+  cardBodyText(body, cardW).split('\n').length;
+
+/**
+ * Tag offset keeping its full 11px line (descenders included) 2px clear of
+ * the bottom accent rule, which the nine-slice paints at h-9: ink must end
+ * by h-11, so y <= h-22. Tall cards keep the historical 70.
+ */
+export const cardTagY = (h: number): number => Math.min(70, h - 22);
+
 /** Wrap body copy only when a narrow card (e.g. 320px Large UI) cannot fit it on one line. */
 export const cardBodyText = (body: string, cardW: number): string =>
   wrapPixelText(body, Math.max(1, cardW - cardPadX(cardW) - 9), 7);
@@ -62,21 +111,23 @@ export function createCard(
   const titleText = createPixelText(scene, {
     id: `${id}.title`,
     x: x + padX(),
-    y: y + 8,
+    y: y + cardTextOffsets(currentH, titleCapHeight ?? 14, bodyLineCount(body, currentW)).title,
     text: title,
     role: 'title',
     color: 'ink',
     parentRect: { x, y, w: currentW, h: currentH },
     capHeightUi: titleCapHeight,
+    maxWidth: cardTextMaxWidth(currentW),
   });
   const bodyText = createPixelText(scene, {
     id: `${id}.body`,
     x: x + padX(),
-    y: y + 38,
+    y: y + cardTextOffsets(currentH, titleCapHeight ?? 14, bodyLineCount(body, currentW)).body,
     text: cardBodyText(body, currentW),
     role: 'body',
     color: 'ink',
     parentRect: { x, y, w: currentW, h: currentH },
+    maxWidth: cardTextMaxWidth(currentW),
   });
   const stamp = (): void => {
     container.setPosition(currentX, currentY);
@@ -100,19 +151,21 @@ export function createCard(
       titleText,
       `${id}.title`,
       currentX + px,
-      currentY + (currentH < 78 ? 4 : 8),
+      currentY + cardTextOffsets(currentH, currentCap, bodyLineCount(currentBody, currentW)).title,
       parent,
       currentTitle,
       currentCap,
+      cardTextMaxWidth(currentW),
     );
     setPixelTextPosition(
       bodyText,
       `${id}.body`,
       currentX + px,
-      currentY + (currentH < 78 ? 20 : 38),
+      currentY + cardTextOffsets(currentH, currentCap, bodyLineCount(currentBody, currentW)).body,
       parent,
       cardBodyText(currentBody, currentW),
       7,
+      cardTextMaxWidth(currentW),
     );
   };
 
