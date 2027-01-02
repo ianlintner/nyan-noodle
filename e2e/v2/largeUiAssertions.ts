@@ -104,6 +104,12 @@ export function expectMorningClear(s: FullSnapshot, touch: boolean, where: strin
     expectInside(t.parentRect, screen, `${where}: ${t.id} parent`);
     expectInside(ink, t.parentRect, `${where}: "${t.text}" (${t.id}) inside card`);
     expectInside(ink, screen, `${where}: "${t.text}" (${t.id}) on screen`);
+    // Card_parchment teal rule sits at parentRight-9; keep >=11 UI px from
+    // the card's right edge (rule + 2px gap) for every morning text.
+    const rightGapUi = (t.parentRect.x + t.parentRect.w - ink.x - ink.w) / (s.uiZoom / s.dpr);
+    expect(rightGapUi, `${where}: "${t.text}" (${t.id}) clears teal rule`).toBeGreaterThanOrEqual(
+      11,
+    );
   }
   for (const [i, card] of cards.entries()) {
     const prefix = `morning.card.${i}.`;

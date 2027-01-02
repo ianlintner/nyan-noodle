@@ -22,6 +22,17 @@ export const CARD_H = 120;
 
 export const cardPadX = (cardW: number): number => (cardW < CARD_W ? 6 : 8);
 
+/**
+ * Rightmost text width that keeps ink clear of the card_parchment accent
+ * rule. The nine-slice paints a 1px teal rule at cardW-9 (source column
+ * w-i+1 with i=10); reserve that column plus a 2px interior gap, so ink
+ * ends no later than cardW-11. Callers pass this as fitLine's maxWidth:
+ * cap height (type size) is preserved and only horizontal advance is
+ * squeezed when the label would otherwise touch the rule.
+ */
+export const cardTextMaxWidth = (cardW: number): number =>
+  Math.max(1, cardW - cardPadX(cardW) - 11);
+
 /** Wrap body copy only when a narrow card (e.g. 320px Large UI) cannot fit it on one line. */
 export const cardBodyText = (body: string, cardW: number): string =>
   wrapPixelText(body, Math.max(1, cardW - cardPadX(cardW) - 9), 7);
@@ -68,6 +79,7 @@ export function createCard(
     color: 'ink',
     parentRect: { x, y, w: currentW, h: currentH },
     capHeightUi: titleCapHeight,
+    maxWidth: cardTextMaxWidth(currentW),
   });
   const bodyText = createPixelText(scene, {
     id: `${id}.body`,
@@ -77,6 +89,7 @@ export function createCard(
     role: 'body',
     color: 'ink',
     parentRect: { x, y, w: currentW, h: currentH },
+    maxWidth: cardTextMaxWidth(currentW),
   });
   const stamp = (): void => {
     container.setPosition(currentX, currentY);
@@ -104,6 +117,7 @@ export function createCard(
       parent,
       currentTitle,
       currentCap,
+      cardTextMaxWidth(currentW),
     );
     setPixelTextPosition(
       bodyText,
@@ -113,6 +127,7 @@ export function createCard(
       parent,
       cardBodyText(currentBody, currentW),
       7,
+      cardTextMaxWidth(currentW),
     );
   };
 
