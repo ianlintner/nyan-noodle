@@ -83,7 +83,17 @@ describe('card copy', () => {
   it('packs short cards so title, body and tag all clear the bottom rule', () => {
     expect(cardTextOffsets(50)).toEqual({ title: 3, body: 15 });
     expect(cardTextOffsets(120)).toEqual({ title: 8, body: 38 });
-    // Tag line (11px) ends by h-11: 2px inside the h-9 rule.
+    // Tag line (11px) ends by h-11: 2px inside the h-9 rule, for every
+    // allowed height down to the 48px minimum, with no overlap above it.
+    for (const h of [48, 49, 50, 86, 120]) {
+      expect(cardTagY(h) + 11).toBeLessThanOrEqual(h - 11);
+      const { title, body } = cardTextOffsets(h);
+      expect(body).toBeGreaterThanOrEqual(title + 11);
+      expect(cardTagY(h)).toBeGreaterThanOrEqual(body + 11);
+    }
+    expect(cardTextOffsets(48)).toEqual({ title: 4, body: 15 });
+    expect(cardTagY(48)).toBe(26);
+    expect(cardTagY(48) + 11).toBe(48 - 11);
     expect(cardTagY(50)).toBe(28);
     expect(cardTagY(50) + 11).toBe(50 - 11);
     expect(cardTagY(86)).toBe(64);

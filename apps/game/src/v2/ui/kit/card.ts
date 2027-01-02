@@ -38,15 +38,20 @@ export const cardTextMaxWidth = (cardW: number): number =>
  * Short cards pack the two 11px lines at 3/15 so a 11px tag can still sit
  * above the bottom accent rule (see cardTagY) without shrinking type.
  */
-export const cardTextOffsets = (h: number): { title: number; body: number } =>
-  h < 78 ? { title: 3, body: 15 } : { title: 8, body: 38 };
+export const cardTextOffsets = (h: number): { title: number; body: number } => {
+  if (h >= 78) return { title: 8, body: 38 };
+  if (h >= 50) return { title: 3, body: 15 };
+  // Shortest allowed cards (h >= 48): back the three 11px lines up from the
+  // tag's rule-clearing position so title/body/tag never overlap.
+  return { title: h - 44, body: h - 33 };
+};
 
 /**
  * Tag offset keeping its full 11px line (descenders included) 2px clear of
  * the bottom accent rule, which the nine-slice paints at h-9: ink must end
  * by h-11, so y <= h-22. Tall cards keep the historical 70.
  */
-export const cardTagY = (h: number): number => Math.max(27, Math.min(70, h - 22));
+export const cardTagY = (h: number): number => Math.min(70, h - 22);
 
 /** Wrap body copy only when a narrow card (e.g. 320px Large UI) cannot fit it on one line. */
 export const cardBodyText = (body: string, cardW: number): string =>
