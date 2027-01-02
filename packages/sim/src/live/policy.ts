@@ -5,8 +5,10 @@ import { furnishToCapacity } from '../furnish';
 import {
   RECIPE_UNLOCKS,
   STAFF_HIRE_COST,
+  STAFF_LEVEL_MAX,
   buyEquipment,
   hireStaff,
+  levelStaff,
   masteryCost,
   trainMastery,
   unlockRecipe,
@@ -176,8 +178,9 @@ function advancedPolicy(style: 'reference' | 'master'): Policy {
         ),
     );
     if (!reference && waiting) {
+      // Pep boosts every staffed station, not just Momo's broth timer.
       const station = day.stations.find(
-        (s) => s.role === 'broth' && day.tick >= s.pepCooldownUntilTick,
+        (s) => s.level >= 1 && s.role !== 'floor' && day.tick >= s.pepCooldownUntilTick,
       );
       if (station) return [{ t: 'pep', staff: station.staffId }];
       const needy = day.cats.find((c) => c.state === 'waiting' && c.petCooldownTicks === 0);
@@ -242,7 +245,21 @@ function spendSequence(start: SimState, reserve: number): SimState {
     s = next(s, upgradeTier(s));
   }
   s = furnishToCapacity(s, Math.max(0, s.economy.fishCoins - reserve));
-  if (canSpend(s, reserve, STAFF_HIRE_COST)) s = next(s, hireStaff(s));
+  // Hire as many staff as the star gates and reserve allow, then level the
+  // first non-maxed member (cheapest next level first is roster order).
+  while (canSpend(s, reserve, STAFF_HIRE_COST)) {
+    const hired = next(s, hireStaff(s));
+    if (hired === s) break;
+    s = hired;
+  }
+  for (const member of s.staff.roster) {
+    if (member.level >= STAFF_LEVEL_MAX) continue;
+    const leveled = next(s, levelStaff(s, member.id));
+    if (leveled !== s) {
+      s = leveled;
+      break;
+    }
+  }
   // First locked recipe, then first affordable equipment, then first trainable mastery.
   for (const id of ['miso', 'tonkotsu'] as const) {
     if (!s.unlockedRecipes.includes(id) && canSpend(s, reserve, RECIPE_UNLOCKS[id].cost)) {
@@ -253,13 +270,12 @@ function spendSequence(start: SimState, reserve: number): SimState {
       }
     }
   }
+  // Kitchen perks: buy every affordable equipment level in priority order.
   for (const id of EQUIPMENT_ORDER) {
-    if (canSpend(s, reserve, equipmentCost(id, s))) {
+    while (canSpend(s, reserve, equipmentCost(id, s))) {
       const bought = next(s, buyEquipment(s, id));
-      if (bought !== s) {
-        s = bought;
-        break;
-      }
+      if (bought === s) break;
+      s = bought;
     }
   }
   for (const id of s.unlockedRecipes) {

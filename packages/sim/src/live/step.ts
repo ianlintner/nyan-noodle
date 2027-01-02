@@ -10,7 +10,7 @@ import {
   IDLE_DECAY_EVERY_TICKS,
   IDLE_DECAY_FLOW,
   IDLE_DECAY_START_TICKS,
-  LIVE_AUTO_REFILL_CAP,
+  LIVE_AUTO_REFILL_BY_TIER,
   LIVE_BASKET_BOWLS,
   LULL_END_TICK,
   RUSH_END_TICK,
@@ -64,7 +64,7 @@ export function startDay(
         state.stock,
         Math.min(
           stockCap(state.tierId),
-          LIVE_AUTO_REFILL_CAP + equipmentLevel(state.equipment?.burner) * 2,
+          LIVE_AUTO_REFILL_BY_TIER[state.tierId] + equipmentLevel(state.equipment?.burner) * 2,
         ),
       );
   const [arrivals, persona, events, staff] = seedStreams(state.seed, state.clock.day);

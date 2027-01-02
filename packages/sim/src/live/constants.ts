@@ -9,9 +9,13 @@ export const FIRST_ARRIVAL_TICK = 5;
 export const G2_EVENT_TICK = 450;
 export const G2_EVENT_EXPIRY_TICK = 600;
 
-export const CART_ARRIVAL_TICKS = { lull: 100, rush: 80 } as const;
-export const STALL_ARRIVAL_TICKS = { lull: 90, rush: 70 } as const;
-export const SHOP_ARRIVAL_TICKS = { lull: 75, rush: 60 } as const;
+export const TIER_ARRIVAL_TICKS = {
+  cart: { lull: 100, rush: 80 },
+  stall: { lull: 75, rush: 58 },
+  'small-shop': { lull: 55, rush: 42 },
+  'ramen-bar': { lull: 40, rush: 30 },
+  'grand-hall': { lull: 30, rush: 22 },
+} as const;
 export const ARRIVAL_JITTER_PCT = 15;
 
 export const FIRMNESSES: readonly Firmness[] = ['soft', 'regular', 'firm'];
@@ -31,7 +35,14 @@ export const PEP_DURATION_TICKS = 100;
 export const PEP_COOLDOWN_TICKS = 300;
 
 export const LIVE_BASKET_BOWLS = 6;
-export const LIVE_AUTO_REFILL_CAP = 12;
+/** Morning auto-refill bowls per shop tier (Cart pinned at 12 for the canonical step hash). */
+export const LIVE_AUTO_REFILL_BY_TIER = {
+  cart: 12,
+  stall: 20,
+  'small-shop': 32,
+  'ramen-bar': 50,
+  'grand-hall': 80,
+} as const;
 
 export const IDLE_DECAY_START_TICKS = 80;
 export const IDLE_DECAY_EVERY_TICKS = 10;

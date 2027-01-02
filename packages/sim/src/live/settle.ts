@@ -26,10 +26,20 @@ export function settle(state: SimState, day: LiveDay): SettleResult {
   const costs = wages + state.stockSpent;
   const profit = revenue + tips - costs;
   const before = state.economy.reputation;
-  const repAfter = Math.min(
-    MAX_REPUTATION,
-    Math.round((before + day.tally.repMilli / 1000) * 100) / 100,
-  );
+  const raw = day.tally.repMilli / 1000;
+  const band =
+    before < 1.5
+      ? { factor: 0.9, cap: 0.35 }
+      : before < 2.5
+        ? { factor: 0.5, cap: 0.3 }
+        : before < 3.5
+          ? { factor: 0.35, cap: 0.25 }
+          : { factor: 0.15, cap: 0.15 };
+  const scaled =
+    day.tally.repMilli > 0
+      ? Math.max(0.01, Math.min(band.cap, Math.round(raw * band.factor * 100) / 100))
+      : 0;
+  const repAfter = Math.min(MAX_REPUTATION, Math.round((before + scaled) * 100) / 100);
 
   // Returning regulars are deduplicated per regularIndex: at most one visit each per day.
   const regulars: Regular[] = state.regulars.map((r) => ({ ...r }));

@@ -4,15 +4,13 @@ import { effectiveMenu } from '../prep';
 import { RECIPES } from '../recipes';
 import {
   ARRIVAL_JITTER_PCT,
-  CART_ARRIVAL_TICKS,
   EAT_TICKS,
   EAT_TICKS_FEVER,
   FIRMNESSES,
   LULL_END_TICK,
   ORDER_TICKS,
   REGULAR_ROLL_PCT,
-  SHOP_ARRIVAL_TICKS,
-  STALL_ARRIVAL_TICKS,
+  TIER_ARRIVAL_TICKS,
   WALK_IN_TICKS,
   YAWN_WAIT_TICKS,
   equipmentLevel,
@@ -89,9 +87,7 @@ export function seatedUnservedCount(day: LiveDay | Draft): number {
 }
 
 function arrivalBase(state: SimState): { lull: number; rush: number } {
-  if (state.tierId === 'cart') return CART_ARRIVAL_TICKS;
-  if (state.tierId === 'stall') return STALL_ARRIVAL_TICKS;
-  return SHOP_ARRIVAL_TICKS;
+  return TIER_ARRIVAL_TICKS[state.tierId];
 }
 
 function scheduleArrival(state: SimState, d: Draft, tick: number): void {
