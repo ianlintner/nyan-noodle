@@ -1,6 +1,7 @@
 import type Phaser from 'phaser';
 import { isPortrait, NATIVE_HEIGHT } from '../config';
 import { createButton, drawPanel, pixelText } from '../theme/hud';
+import { CONTENT } from './coachContent';
 
 /** `token` identifies the owning overlay so a late hide never clears a newer one. */
 let activeOverlay: { kind: 'callout' | 'help'; id: CoachScene; token: object } | null = null;
@@ -140,62 +141,6 @@ export class CoachStore {
   }
 }
 
-interface CoachContent {
-  readonly callout: string;
-  readonly help: readonly string[];
-}
-
-const CONTENT: Record<CoachScene, CoachContent> = {
-  prep: {
-    callout: 'Tap recipes, buy stock, then Open the shop!',
-    help: [
-      'POINTER: menu On/Off, +/- price, Buy stock',
-      'KEYS: no shortcuts in Prep - tap the buttons',
-      'Stock is the number of bowls you can serve today.',
-    ],
-  },
-  kitchen: {
-    callout: 'Tap a ticket to start cooking',
-    help: [
-      'TOUCH: ticket, HOLD the heat, STOP the noodles,',
-      'tap 1-6 pads in order, then SERVE.',
-      'Keep the needle green; stop on the green bar.',
-    ],
-  },
-  shop: {
-    callout: 'Watch the day run - xN button sets the speed',
-    help: [
-      'TOUCH: drag to pan, pinch to zoom, tap the xN speed button',
-      'KEYS: arrows/WASD pan, +/- zoom',
-      'xN cycles speed x1-x8; Skip day ends service at once.',
-    ],
-  },
-  report: {
-    callout: 'Read takings, then start the next day',
-    help: [
-      'POINTER: Upgrades or Start day',
-      'KEYS: no shortcuts on the report',
-      'Complaints cost reputation; tips pay extra coins.',
-    ],
-  },
-  upgrades: {
-    callout: 'Spend coins and stars to grow the shop',
-    help: [
-      'POINTER: tap a row button to buy or train',
-      'KEYS: no shortcuts in the upgrade shop',
-      'Mastery lifts quality; staff add cooking capacity.',
-    ],
-  },
-  build: {
-    callout: 'Pick a tool, tap a tile, R to rotate',
-    help: [
-      'TOUCH: tap a tool, tap a grid cell; panel buttons move/sell/rotate',
-      'KEYS: R rotate, arrows/WASD pan, +/- zoom',
-      'Tap Done (or Open shop) to leave build mode.',
-    ],
-  },
-};
-
 /** The "?" sits in empty header space (or beside the kitchen rail). */
 const BUTTON: Record<CoachScene, { x: number; y: number; w: number; h: number; calloutX: number }> =
   {
@@ -207,12 +152,8 @@ const BUTTON: Record<CoachScene, { x: number; y: number; w: number; h: number; c
     build: { x: 236, y: 6, w: 12, h: 12, calloutX: 100 },
   };
 
-/**
- * Per-scene safe callout rectangles in native 480x270 space. The old banner at
- * y=22 sat on top of Prep/Shop/Report headers and the Kitchen order strip.
- * These sit in each scene's unused band, clear of headers, rail, HUD and buttons.
- * The "?" hit rectangles in BUTTON are deliberately unchanged.
- */
+// Per-scene safe callout rectangles in native 480x270 space, each in its
+// scene's unused band, clear of headers, rail, HUD and buttons.
 export interface CalloutRect {
   x: number;
   y: number;
@@ -221,7 +162,9 @@ export interface CalloutRect {
 }
 
 const CALLOUT: Record<CoachScene, CalloutRect> = {
-  prep: { x: 150, y: 226, w: 320, h: 16 },
+  // Own band at y=34, shared with the Prep message line (painted above it);
+  // panels start at y=48 and Goals at y=176.
+  prep: { x: 150, y: 34, w: 320, h: 12 },
   // Narrow so it fits between the cooking panel and the Open doors button.
   kitchen: { x: 166, y: 222, w: 184, h: 20 },
   shop: { x: 20, y: 78, w: 320, h: 22 },
@@ -233,11 +176,14 @@ const CALLOUT: Record<CoachScene, CalloutRect> = {
 /** Portrait kitchen has a taller touch pad and a lower Open doors button. */
 const PORTRAIT_KITCHEN_CALLOUT: CalloutRect = { x: 166, y: 232, w: 170, h: 20 };
 
-/**
- * One call per scene. Adds a "?" help button and, on a fresh settings slot, a one-line
- * callout. Overlays are non-interactive so the existing controls keep receiving taps;
- * any tap away from "?" or any key dismisses them.
- */
+// Portrait Prep callout: own band under the header (menu panel starts at y=50).
+const PORTRAIT_PREP_BUTTON = { x: 286, y: 4, w: 26, h: 26, calloutX: 8 };
+const PORTRAIT_PREP_CALLOUT: CalloutRect = { x: 8, y: 32, w: 304, h: 16 };
+// Landscape Prep help: >=24 CSS px at the 568x320 zoom.
+const LANDSCAPE_PREP_BUTTON = { x: 76, y: 4, w: 36, h: 36, calloutX: 100 };
+
+// One call per scene: a "?" help button plus a one-time callout on a fresh
+// slot. Overlays never block controls; any tap away or key dismisses them.
 export interface CoachOptions {
   /** Hide each overlay object from every camera except the HUD one (multi-camera scenes). */
   registerUi?: (object: Phaser.GameObjects.GameObject) => void;
@@ -250,10 +196,8 @@ export interface CoachHandle {
   callout(id: CoachScene): void;
 }
 
-/** Padded hit rectangle of a scene's "?" so build input can ignore taps on it. */
+// Padded hit rectangle of a scene's "?" so build input can ignore taps on it.
 export function overCoachButton(id: CoachScene, x: number, y: number, pad = 5): boolean {
-  // createButton() expands touch hit areas by up to 5px via theme/hitArea.ts; the guard must
-  // cover the whole expanded rectangle or a "?" tap can also edit furniture in Build mode.
   const b = BUTTON[id];
   return x >= b.x - pad && x <= b.x + b.w + pad && y >= b.y - pad && y <= b.y + b.h + pad;
 }
@@ -302,17 +246,30 @@ export function installCoach(
 
   const showCallout = (shown: CoachScene): void =>
     adopt('callout', shown, (owner) => {
-      const rect = shown === 'kitchen' && isPortrait() ? PORTRAIT_KITCHEN_CALLOUT : CALLOUT[shown];
+      const rect =
+        shown === 'kitchen' && isPortrait()
+          ? PORTRAIT_KITCHEN_CALLOUT
+          : shown === 'prep' && isPortrait()
+            ? PORTRAIT_PREP_CALLOUT
+            : CALLOUT[shown];
       activeCallout = { id: shown, rect, token: owner };
       drawPanel(scene, rect.x, rect.y, rect.w, rect.h);
-      pixelText(scene, rect.x + 6, rect.y + Math.max(3, (rect.h - 8) / 2), CONTENT[shown].callout, {
-        token: 'ink',
-      });
+      pixelText(
+        scene,
+        rect.x + 6,
+        rect.y + Math.max(2, Math.floor((rect.h - 8) / 2)),
+        CONTENT[shown].callout,
+        {
+          token: 'ink',
+        },
+      );
     });
 
   const showHelp = (): void =>
     adopt('help', id, () => {
-      drawPanel(scene, 40, 46, 400, 64, { title: `Help - ${id}` });
+      drawPanel(scene, 40, 46, isPortrait() && id === 'prep' ? 240 : 400, 64, {
+        title: `Help - ${id}`,
+      });
       CONTENT[id].help.forEach((line, i) =>
         pixelText(scene, 46, 66 + i * 12, line, { token: i === 2 ? 'slate' : 'ink' }),
       );
@@ -320,7 +277,12 @@ export function installCoach(
 
   const toggleHelp = (): void => (open === 'help' ? hide() : showHelp());
 
-  const spec = BUTTON[initial];
+  const spec =
+    initial === 'prep'
+      ? isPortrait()
+        ? PORTRAIT_PREP_BUTTON
+        : LANDSCAPE_PREP_BUTTON
+      : BUTTON[initial];
   const button = createButton(scene, spec.x, spec.y, spec.w, spec.h, '?', toggleHelp);
   button.container.setDepth(900);
   button.container.setData('nyanCoach', initial);

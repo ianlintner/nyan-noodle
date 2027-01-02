@@ -1,79 +1,15 @@
-import { expect, test, type Page, type TestInfo } from './browserTest';
-
-/**
- * First-run coaching: a fresh settings slot shows one callout per scene, and every coached
- * screen exposes a "?" with keyboard/touch controls. Phaser text lives on the canvas, so the
- * assertions read the small read-only debug snapshot instead of DOM selectors.
- */
-interface Snapshot {
-  seen: string[];
-  open: 'callout' | 'help' | null;
-  id: string | null;
-  text: string | null;
-  calloutBounds: { id: string; x: number; y: number; w: number; h: number } | null;
-}
-interface W {
-  __nyan?: {
-    registry: { get(key: string): unknown };
-    scene: { getScenes(activeOnly: boolean): PhaserScene[] };
-  };
-  __nyanTitle?: { newGame(): void; continueGame(): Promise<void> };
-  __nyanPrep?: { openShop(): void };
-  __nyanService?: { openDoors(): void };
-  __nyanShop?: { setSpeed(n: number): void };
-  __nyanReport?: { upgrades(): void };
-  __nyanSession?: { state: { lastReport?: { day: number } | null } };
-  __nyanCoach?: { snapshot(): Snapshot; flush(): Promise<void>; reset(): Promise<void> };
-}
-
-/** Live Phaser display-list boxes read from the browser, not from a debug constant. */
-interface PhaserScene {
-  scene: { key: string };
-  children: {
-    list: {
-      type: string;
-      name: string;
-      depth: number;
-      text?: string;
-      x?: number;
-      y?: number;
-      width?: number;
-      height?: number;
-      list?: { text?: string }[];
-      getBounds?(): { x: number; y: number; width: number; height: number };
-    }[];
-  };
-}
-interface UiBox {
-  type: string;
-  label: string;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
+import { expect, test, type Page } from './browserTest';
+import {
+  clickNative,
+  flag,
+  setLateGameHeader,
+  shot,
+  snapshot,
+  type W,
+  type UiBox,
+} from './coachHelpers';
 
 test.use({ viewport: { width: 1280, height: 720 } });
-
-const flag = (page: Page, key: string) =>
-  page.waitForFunction((k) => (window as unknown as W).__nyan?.registry.get(k) === true, key, {
-    timeout: 40_000,
-  });
-const snapshot = (page: Page): Promise<Snapshot> =>
-  page.evaluate(() => (window as unknown as W).__nyanCoach!.snapshot());
-
-/** Native 480x270 coordinates -> real mouse click on the scaled canvas. */
-async function clickNative(page: Page, x: number, y: number): Promise<void> {
-  const box = (await page.locator('canvas').boundingBox())!;
-  const k = box.width / 480;
-  await page.mouse.click(box.x + x * k, box.y + y * k);
-}
-
-const shot = async (page: Page, info: TestInfo, name: string) => {
-  if (info.project.name !== 'chromium') return;
-  await page.waitForTimeout(150);
-  await page.screenshot({ path: `docs/playable/${name}.png` });
-};
 
 test('a new save sees the Prep callout once and not after a reload', async ({ page }, info) => {
   test.setTimeout(60_000);
@@ -117,6 +53,18 @@ test('? opens help on Prep, Kitchen, Shop, Report, Upgrades and Build', async ({
     expected = 'KEYS',
   ) => {
     await clickNative(page, x, y);
+    // A click that lands while the one-time callout is still settling may only
+    // dismiss it; retry once before asserting help opened.
+    try {
+      await expect
+        .poll(() => snapshot(page), { timeout: 2_000 })
+        .toMatchObject({
+          open: 'help',
+          id,
+        });
+    } catch {
+      await clickNative(page, x, y);
+    }
     await expect.poll(() => snapshot(page)).toMatchObject({ open: 'help', id });
     const text = (await snapshot(page)).text ?? '';
     expect(text, id).toContain(expected);
@@ -130,7 +78,7 @@ test('? opens help on Prep, Kitchen, Shop, Report, Upgrades and Build', async ({
   await flag(page, 'titleReady');
   await page.evaluate(() => (window as unknown as W).__nyanTitle!.newGame());
   await flag(page, 'prepReady');
-  await openHelp('prep', 242, 12);
+  await openHelp('prep', 94, 22);
   // The keyboard shortcut must work with no overlay open (callout already dismissed).
   await page.keyboard.press('h');
   await expect.poll(() => snapshot(page)).toMatchObject({ open: 'help', id: 'prep' });
@@ -168,6 +116,7 @@ test('? opens help on Prep, Kitchen, Shop, Report, Upgrades and Build', async ({
   );
   const box = (await build.locator('canvas').boundingBox())!;
   const k = box.width / 480;
+  await build.waitForTimeout(300);
   await build.mouse.click(box.x + 242 * k, box.y + 12 * k);
   await expect
     .poll(() => build.evaluate(() => (window as unknown as W).__nyanCoach!.snapshot()))
@@ -314,6 +263,87 @@ test('callout banners clear real scene UI boxes in landscape and portrait', asyn
   await flag(page, 'upgradesReady');
   // The upgrade callout was never covered by the old scalar gate; assert it too.
   await clear('upgrades');
+});
+
+/** Every non-overlay UI box also clears its siblings: no label runs onto a button. */
+const expectNoBoxOverlaps = async (page: Page, label: string): Promise<void> => {
+  const boxes = (await siblingBoxes(page)).filter((b) => b.label.trim() !== '');
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i]!;
+      const b = boxes[j]!;
+      const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+      const oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+      expect(ox > 0 && oy > 0 ? ox * oy : 0, `${label}: "${a.label}" overlaps "${b.label}"`).toBe(
+        0,
+      );
+    }
+  }
+};
+
+test.describe('Prep header, Goals and message clear every sibling box', () => {
+  for (const [w, h] of [
+    [568, 320],
+    [390, 844],
+  ] as const) {
+    test(`at ${w}x${h}, including the late shop`, async ({ page }) => {
+      test.setTimeout(180_000);
+      await page.setViewportSize({ width: w, height: h });
+      await page.goto('/');
+      await flag(page, 'titleReady');
+      await page.evaluate(async () => {
+        await (window as unknown as W).__nyanCoach!.reset();
+      });
+      await page.evaluate(() => (window as unknown as W).__nyanTitle!.newGame());
+      await flag(page, 'prepReady');
+      await expect.poll(() => snapshot(page)).toMatchObject({ open: 'callout', id: 'prep' });
+      await expectNoBoxOverlaps(page, `prep ${w}x${h}`);
+      // The debug openShop bypasses the stock guard, so force a real
+      // failing action to guarantee a visible message on Prep.
+      await page.evaluate(() => {
+        (window as unknown as W).__nyanPrep!.forceBroke!();
+        (window as unknown as W).__nyanPrep!.buy!(5);
+      });
+      // The message must paint above the coach callout (depths 950/951),
+      // not merely avoid sibling boxes.
+      const depths = await page.evaluate(() => {
+        const scenes = (window as unknown as W).__nyan!.scene.getScenes(true);
+        const all = scenes.flatMap((s) => s.children.list);
+        const wanted = (window as unknown as W).__nyanPrep!.message();
+        const msg = all.find((o) => o.type === 'Text' && o.text === wanted && wanted !== '');
+        const overlay = all.filter((o) => o.depth === 950 || o.depth === 951);
+        return { wanted, msgDepth: msg?.depth, overlay: overlay.length };
+      });
+      expect(depths.wanted, 'a Prep message is showing').not.toBe('');
+      expect(depths.overlay, 'coach callout still open under the message').toBeGreaterThan(0);
+      expect(depths.msgDepth, 'message paints above the callout').toBeGreaterThan(951);
+      // Message line and the late-shop Goals hint (Grand Ramen Hall / 450 coins).
+      await page.evaluate(() => {
+        // Guaranteed Prep message (out of stock); update takes a full SimState.
+        const win = window as unknown as W;
+        const session = win.__nyanSession!;
+        session.update({ ...session.state, stock: 0 } as typeof session.state);
+        win.__nyanPrep!.openShop(); // refuses to open with no stock
+        win.__nyanPrep!.refresh();
+      });
+      await expectNoBoxOverlaps(page, `prep message ${w}x${h}`);
+      await page.evaluate(() => (window as unknown as W).__nyanGoals!.forceGrandOpening());
+      await page.evaluate(() => (window as unknown as W).__nyanPrep!.refresh());
+      await expectNoBoxOverlaps(page, `late shop ${w}x${h}`);
+      // Late-game header values: two-digit and maximal-length day/coin
+      // counts must still clear every sibling (portrait Day/coins, Full
+      // screen). Day 999 - Prep (~135px) stays left of x=182 on its own
+      // row, and a six-digit coin count (~58px) stays on its row.
+      for (const [day, coins] of [
+        [12, 12345],
+        [123, 99999],
+        [999, 999999],
+      ] as const) {
+        await setLateGameHeader(page, day, coins);
+        await expectNoBoxOverlaps(page, `late-game header Day ${day}/${coins} ${w}x${h}`);
+      }
+    });
+  }
 });
 
 test('build callout clears real UI boxes in build mode', async ({ page }) => {

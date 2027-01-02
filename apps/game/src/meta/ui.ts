@@ -22,13 +22,13 @@ export function loadAtlas(scene: Phaser.Scene): void {
 /** Dusk ramen-shop backdrop behind the meta screens: warm wood wall, lantern glow,
  * a counter band along the bottom, and a few drifting steam wisps. Fills the navy
  * void so the prep/kitchen/title screens read as a lit room, not floating panels. */
-export function backdrop(scene: Phaser.Scene): void {
+export function backdrop(scene: Phaser.Scene, width = NATIVE_WIDTH, height = NATIVE_HEIGHT): void {
   scene.cameras.main.setBackgroundColor(PALETTE.nightBlue);
   const g = scene.add.graphics();
 
   // Wall: vertical wood-clad planks with rung shadows, top-lit warm.
-  const w = NATIVE_WIDTH;
-  const h = NATIVE_HEIGHT;
+  const w = width;
+  const h = height;
   g.fillStyle(color('nightBlue'), 1);
   g.fillRect(0, 0, w, h);
   for (let x = 0; x < w; x += 32) {
@@ -98,11 +98,12 @@ export function statusLine(scene: Phaser.Scene, x: number, y: number): Phaser.Ga
 export function messageLine(
   scene: Phaser.Scene,
   y = NATIVE_HEIGHT - 34,
+  width = NATIVE_WIDTH,
 ): {
   say(text: string, good?: boolean): void;
   text: Phaser.GameObjects.Text;
 } {
-  const text = pixelText(scene, NATIVE_WIDTH / 2, y, '', { token: 'brothGold', originX: 0.5 });
+  const text = pixelText(scene, width / 2, y, '', { token: 'brothGold', originX: 0.5 });
   return {
     text,
     say(message, good = true) {

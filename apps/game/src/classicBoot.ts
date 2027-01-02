@@ -4,6 +4,8 @@ import {
   MIN_RENDER_SCALE,
   NATIVE_HEIGHT,
   NATIVE_WIDTH,
+  PREP_PORTRAIT_HEIGHT,
+  PREP_PORTRAIT_WIDTH,
   computeViewportFit,
   type ViewportFit,
 } from './config';
@@ -93,12 +95,33 @@ export function bootClassic(): void {
     // `?sharp=full` keeps every pixel anyway, for tests that run on such a machine.
     const keepSharp = new URLSearchParams(window.location.search).get('sharp') === 'full';
     let maxScale = !keepSharp && drawsInSoftware() ? 1 : MAX_RENDER_SCALE;
+    /** Classic Prep only: the tall frame while Prep is showing in portrait. */
+    let prepPortrait = false;
+    const currentDims = (): { width: number; height: number } =>
+      prepPortrait
+        ? { width: PREP_PORTRAIT_WIDTH, height: PREP_PORTRAIT_HEIGHT }
+        : { width: NATIVE_WIDTH, height: NATIVE_HEIGHT };
     const currentFit = (): ViewportFit => {
       const { width, height } = viewportSize();
-      return computeViewportFit(width, height, window.devicePixelRatio || 1, maxScale);
+      const dims = currentDims();
+      return computeViewportFit(
+        width,
+        height,
+        window.devicePixelRatio || 1,
+        maxScale,
+        dims.width,
+        dims.height,
+      );
     };
     let fit = currentFit();
     let lastPortrait = fit.portrait;
+    const refitForPrep = (portrait: boolean): void => {
+      if (portrait === prepPortrait) return;
+      prepPortrait = portrait;
+      applyFit();
+    };
+    (window as unknown as { __nyanSetPrepPortrait: typeof refitForPrep }).__nyanSetPrepPortrait =
+      refitForPrep;
 
     const game = new Phaser.Game({
       type: Phaser.AUTO,
@@ -130,10 +153,12 @@ export function bootClassic(): void {
      */
     function applyFit(): void {
       fit = currentFit();
-      const width = NATIVE_WIDTH * fit.renderScale;
-      const height = NATIVE_HEIGHT * fit.renderScale;
+      const dims = currentDims();
+      const width = dims.width * fit.renderScale;
+      const height = dims.height * fit.renderScale;
       game.scale.setZoom(fit.zoom / fit.renderScale);
-      if (game.scale.width !== width) game.scale.resize(width, height);
+      if (game.scale.width !== width || game.scale.height !== height)
+        game.scale.resize(width, height);
       const canvas = game.canvas;
       canvas.style.position = 'absolute';
       canvas.style.left = `${fit.left}px`;

@@ -1,7 +1,26 @@
 import type Phaser from 'phaser';
-import { NATIVE_HEIGHT, NATIVE_WIDTH } from '../config';
+import {
+  NATIVE_HEIGHT,
+  NATIVE_WIDTH,
+  PREP_PORTRAIT_HEIGHT,
+  PREP_PORTRAIT_WIDTH,
+  isPortrait,
+} from '../config';
 
 type Camera = Phaser.Cameras.Scene2D.Camera;
+
+/** Native-space frame a scene draws in; Prep uses the tall frame in portrait. */
+export interface NativeFrame {
+  width: number;
+  height: number;
+}
+
+export function nativeFrameForScene(scene: Phaser.Scene): NativeFrame {
+  if (scene.scene?.key === 'PrepScene' && isPortrait()) {
+    return { width: PREP_PORTRAIT_WIDTH, height: PREP_PORTRAIT_HEIGHT };
+  }
+  return { width: NATIVE_WIDTH, height: NATIVE_HEIGHT };
+}
 
 /** What a camera looks at, in native units, independent of the canvas resolution. */
 interface NativeView {
@@ -17,7 +36,7 @@ const epochs = new WeakMap<Phaser.Scene, number>();
 
 /** Canvas pixels per native pixel right now. Pointer x/y are in canvas pixels: divide by this. */
 export function renderScale(scene: Phaser.Scene): number {
-  const scale = scene.scale.width / NATIVE_WIDTH;
+  const scale = scene.scale.width / nativeFrameForScene(scene).width;
   noteScale(scene, scale);
   return scale;
 }
@@ -26,7 +45,7 @@ const viewKeys = new WeakMap<Phaser.Scene, number>();
 
 /** Generation of the current pointer transform. Compare with a value captured on pointerdown. */
 export function renderScaleEpoch(scene: Phaser.Scene): number {
-  noteScale(scene, scene.scale.width / NATIVE_WIDTH);
+  noteScale(scene, scene.scale.width / nativeFrameForScene(scene).width);
   return epochs.get(scene) ?? 0;
 }
 
@@ -44,15 +63,17 @@ function noteScale(scene: Phaser.Scene, scale: number): void {
 /** Point a full-frame camera at a native position; the canvas resolution is applied on top. */
 export function setNativeView(camera: Camera, x: number, y: number, zoom: number): void {
   views.set(camera, { x, y, zoom });
+  const frame = nativeFrameForScene(camera.scene);
   const scale = renderScale(camera.scene);
-  camera.setSize(NATIVE_WIDTH * scale, NATIVE_HEIGHT * scale);
+  camera.setSize(frame.width * scale, frame.height * scale);
   camera.setZoom(zoom * scale);
   camera.centerOn(x, y);
 }
 
-/** Show the whole native frame: 480x270 units, origin at the top left. */
+/** Show the whole native frame for this scene: 480x270, or 320x568 for portrait Prep. */
 export function showNativeFrame(camera: Camera): void {
-  setNativeView(camera, NATIVE_WIDTH / 2, NATIVE_HEIGHT / 2, 1);
+  const frame = nativeFrameForScene(camera.scene);
+  setNativeView(camera, frame.width / 2, frame.height / 2, 1);
 }
 
 /** Add a second camera that shows the native frame, for a HUD above a zoomed world. */
