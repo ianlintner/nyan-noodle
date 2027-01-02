@@ -36,6 +36,7 @@ import {
   expectHudClear,
   expectInside,
   expectMorningClear,
+  expectMorningRulePixels,
   expectSettingsClear,
   safeScreen,
   type FullSnapshot,
@@ -175,6 +176,7 @@ test.describe('v2 Large UI responsive phone layout (t_185a8b87)', () => {
           expectHudClear(s, `${tag} morning`);
           await expectFrames(page, s);
           expectMorningClear(s, size.touch, `${tag} morning`);
+          await expectMorningRulePixels(page, s, `${tag} morning`);
 
           // Cycle all three card slots (0, 1, 2) across normal and Large UI so every card is independently tapped.
           const pickIdx = idx % 3;
@@ -235,6 +237,7 @@ test.describe('v2 Large UI responsive phone layout (t_185a8b87)', () => {
               expect(landscape.safe).toMatchObject({ left: 59, right: 59, bottom: 21 });
             await expectFrames(page, landscape);
             expectMorningClear(landscape, size.touch, `${tag} landscape`);
+            await expectMorningRulePixels(page, landscape, `${tag} landscape`);
             const landSpots = [
               await rectOf(page, 'morning.card.0'),
               await rectOf(page, 'morning.catalog'),

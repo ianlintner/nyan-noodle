@@ -78,6 +78,9 @@ describe('card copy', () => {
     // audit box: if fitLine stopped scaling, this fails.
     const labels = vi.mocked(scene.add.bitmapText).mock.results;
     expect(labels.at(-2)!.value.setScale).toHaveBeenCalledWith(57 / 59, 1);
+    // The body label is squeezed the same way (59px natural width, 57px cap),
+    // not just the title: if fitLine stopped scaling, this fails too.
+    expect(labels.at(-1)!.value.setScale).toHaveBeenCalledWith(57 / 59, 1);
     card.destroy();
   });
   it('packs short cards so title, body and tag all clear the bottom rule', () => {
@@ -104,8 +107,20 @@ describe('card copy', () => {
         expect(body, `h=${h} cap=${cap}`).toBeGreaterThanOrEqual(title + titleH);
         expect(cardTagY(h), `h=${h} cap=${cap}`).toBeGreaterThanOrEqual(body + 11);
         expect(cardTagY(h) + 11, `h=${h} cap=${cap}`).toBeLessThanOrEqual(h - 11);
+        // A two-line wrapped body must not overlap the tag (or the title):
+        // it backs the body up by another 11px instead.
+        const two = cardTextOffsets(h, cap, 2);
+        expect(two.body + 22, `h=${h} cap=${cap} 2-line body`).toBeLessThanOrEqual(cardTagY(h));
+        expect(two.title + titleH, `h=${h} cap=${cap} 2-line title`).toBeLessThanOrEqual(two.body);
+        // Title stays on-card only where title + 2 body lines + tag fit
+        // above the rule (h >= titleH + 33); below that no unshrunk layout fits.
+        if (cardTagY(h) >= titleH + 22)
+          expect(two.title, `h=${h} cap=${cap} 2-line`).toBeGreaterThanOrEqual(0);
       }
     }
+    // The reported near-square regression: 73x66 card, body wraps to two
+    // lines (33..55) and must stay clear of the tag instead of colliding.
+    expect(cardTextOffsets(66, 7, 2)).toEqual({ title: 11, body: 22 });
     expect(cardTagY(48)).toBe(26);
     expect(cardTagY(48) + 11).toBe(48 - 11);
     expect(cardTagY(50)).toBe(28);

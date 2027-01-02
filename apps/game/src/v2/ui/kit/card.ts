@@ -35,24 +35,34 @@ export const cardTextMaxWidth = (cardW: number): number =>
 
 /**
  * Vertical offsets (UI px) for title/body inside a card of height `h`.
- * Short cards pack the two 11px lines at 3/15 so a 11px tag can still sit
- * above the bottom accent rule (see cardTagY) without shrinking type.
+ * Short cards pack the title, every wrapped body line, and the 11px tag
+ * against the tag's rule-clearing position (see cardTagY) without shrinking
+ * type: the body starts `bodyLines * 11` px above the tag and the title
+ * starts one title line above the body.
  */
 export const cardTextOffsets = (
   h: number,
   titleCapHeight: number = 7,
+  bodyLines: number = 1,
 ): { title: number; body: number } => {
-  // Title line height scales with the cap (11px at cap 7); body and tag are
-  // fixed 11px lines. Packing must use the actual title height, not assume 11.
+  // Title line height scales with the cap (11px at cap 7); body lines and
+  // the tag are fixed 11px lines. Packing must use the actual title height
+  // and wrapped body line count, not assume 11px / one line.
   const titleH = Math.max(11, Math.round((11 * titleCapHeight) / 7));
+  const lines = Math.max(1, bodyLines);
   const tag = cardTagY(h);
   if (h >= 78) {
     const body = Math.max(38, 8 + titleH);
-    if (body + 11 <= tag) return { title: 8, body };
+    if (body + lines * 11 <= tag) return { title: 8, body };
   }
   // Short cards: back title/body up from the tag's rule-clearing position.
-  return { title: tag - 11 - titleH, body: tag - 11 };
+  const body = tag - lines * 11;
+  return { title: body - titleH, body };
 };
+
+/** Wrapped line count of the body as actually drawn in a card of width `w`. */
+const bodyLineCount = (body: string, cardW: number): number =>
+  cardBodyText(body, cardW).split('\n').length;
 
 /**
  * Tag offset keeping its full 11px line (descenders included) 2px clear of
@@ -101,7 +111,7 @@ export function createCard(
   const titleText = createPixelText(scene, {
     id: `${id}.title`,
     x: x + padX(),
-    y: y + cardTextOffsets(currentH, titleCapHeight ?? 14).title,
+    y: y + cardTextOffsets(currentH, titleCapHeight ?? 14, bodyLineCount(body, currentW)).title,
     text: title,
     role: 'title',
     color: 'ink',
@@ -112,7 +122,7 @@ export function createCard(
   const bodyText = createPixelText(scene, {
     id: `${id}.body`,
     x: x + padX(),
-    y: y + cardTextOffsets(currentH, titleCapHeight ?? 14).body,
+    y: y + cardTextOffsets(currentH, titleCapHeight ?? 14, bodyLineCount(body, currentW)).body,
     text: cardBodyText(body, currentW),
     role: 'body',
     color: 'ink',
@@ -141,7 +151,7 @@ export function createCard(
       titleText,
       `${id}.title`,
       currentX + px,
-      currentY + cardTextOffsets(currentH, currentCap).title,
+      currentY + cardTextOffsets(currentH, currentCap, bodyLineCount(currentBody, currentW)).title,
       parent,
       currentTitle,
       currentCap,
@@ -151,7 +161,7 @@ export function createCard(
       bodyText,
       `${id}.body`,
       currentX + px,
-      currentY + cardTextOffsets(currentH, currentCap).body,
+      currentY + cardTextOffsets(currentH, currentCap, bodyLineCount(currentBody, currentW)).body,
       parent,
       cardBodyText(currentBody, currentW),
       7,

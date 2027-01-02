@@ -1,6 +1,7 @@
 /** Geometry assertions for the responsive phone scenarios. All bounds are in CSS pixels. */
 import { expect, type Page } from '../browserTest';
 import { overlap, type Rect } from './catalogHarness';
+import { decodePixels } from './pngPixels';
 
 export type FullSnapshot = {
   safe: { left: number; right: number; top: number; bottom: number };
@@ -151,6 +152,75 @@ export function expectMorningClear(s: FullSnapshot, touch: boolean, where: strin
       rightSpace / (s.uiZoom / s.dpr),
       `${where}: Shop clears its inset stripe`,
     ).toBeGreaterThanOrEqual(7);
+  }
+}
+
+const dist = (a: readonly number[], b: readonly number[]): number =>
+  Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!);
+
+/**
+ * Rendered-ink check (not the audit registry): every pixel of the teal
+ * accent rules — right rule at cardW-9, bottom rule at cardH-9 — must be
+ * the unblended seafoamGlaze accent, and the 1 UI px interior band next to
+ * each rule must carry no ink. If a glyph overran the rule, the rule pixel
+ * would be darkened/blended and this fails even if the registry box fits.
+ */
+export async function expectMorningRulePixels(
+  page: Page,
+  s: FullSnapshot,
+  where: string,
+): Promise<void> {
+  const cards = s.copy.filter((c) => c.id.startsWith('morning.card.'));
+  expect(cards, `${where}: morning card frames for pixel check`).toHaveLength(3);
+  const img = decodePixels(await page.locator('canvas').first().screenshot());
+  const scale = img.width / s.cssW;
+  // Rule offsets (9 UI px) and the 1 UI px guard band project to CSS via
+  // uiZoom/dpr, then to device pixels via the screenshot scale.
+  const k = s.uiZoom / s.dpr;
+  const ui = (v: number): number => Math.round(v * k * scale);
+  const accent: readonly number[] = [0x6b, 0xb6, 0xb8]; // seafoamGlaze
+  const ink: readonly number[] = [0x2b, 0x1d, 0x2e];
+  const px = (x: number, y: number) =>
+    img.pixel(Math.max(0, Math.min(img.width - 1, x)), Math.max(0, Math.min(img.height - 1, y)));
+  for (const card of cards) {
+    const r = card.cssRect;
+    const band = Math.max(1, ui(1));
+    const rightX = Math.round(r.x * scale) + Math.round((r.w / k - 9) * k * scale);
+    const bottomY = Math.round(r.y * scale) + Math.round((r.h / k - 9) * k * scale);
+    const y0 = Math.round(r.y * scale) + ui(10);
+    const y1 = Math.round(r.y * scale) + Math.round((r.h / k - 10) * k * scale);
+    const x0 = Math.round(r.x * scale) + ui(10);
+    const x1 = Math.round(r.x * scale) + Math.round((r.w / k - 10) * k * scale);
+    let rightChecked = 0;
+    for (let y = y0; y < y1; y++) {
+      for (let x = rightX; x < rightX + band; x++) {
+        expect(
+          dist(px(x, y), accent),
+          `${where}: ${card.id} right rule pixel (${x},${y}) unblended`,
+        ).toBeLessThanOrEqual(40);
+        rightChecked++;
+      }
+      expect(
+        dist(px(rightX - band, y), ink),
+        `${where}: ${card.id} interior band left of right rule (${y})`,
+      ).toBeGreaterThan(60);
+    }
+    expect(rightChecked, `${where}: ${card.id} right rule sampled`).toBeGreaterThan(0);
+    let bottomChecked = 0;
+    for (let x = x0; x < x1; x++) {
+      for (let y = bottomY; y < bottomY + band; y++) {
+        expect(
+          dist(px(x, y), accent),
+          `${where}: ${card.id} bottom rule pixel (${x},${y}) unblended`,
+        ).toBeLessThanOrEqual(40);
+        bottomChecked++;
+      }
+      expect(
+        dist(px(x, bottomY - band), ink),
+        `${where}: ${card.id} interior band above bottom rule (${x})`,
+      ).toBeGreaterThan(60);
+    }
+    expect(bottomChecked, `${where}: ${card.id} bottom rule sampled`).toBeGreaterThan(0);
   }
 }
 
