@@ -81,7 +81,7 @@ describe('card copy', () => {
     card.destroy();
   });
   it('packs short cards so title, body and tag all clear the bottom rule', () => {
-    expect(cardTextOffsets(50)).toEqual({ title: 3, body: 15 });
+    expect(cardTextOffsets(50)).toEqual({ title: 6, body: 17 });
     expect(cardTextOffsets(120)).toEqual({ title: 8, body: 38 });
     // Tag line (11px) ends by h-11: 2px inside the h-9 rule, for every
     // allowed height down to the 48px minimum, with no overlap above it.
@@ -92,6 +92,20 @@ describe('card copy', () => {
       expect(cardTagY(h)).toBeGreaterThanOrEqual(body + 11);
     }
     expect(cardTextOffsets(48)).toEqual({ title: 4, body: 15 });
+    // 96px cards use cap 9 (14px title line): short cards must back the
+    // title up by the full title height, not the 11px body height.
+    expect(cardTextOffsets(48, 9)).toEqual({ title: 1, body: 15 });
+    expect(cardTextOffsets(50, 9)).toEqual({ title: 3, body: 17 });
+    for (let h = 48; h <= 120; h++) {
+      for (const cap of [7, 9]) {
+        const titleH = Math.max(11, Math.round((11 * cap) / 7));
+        const { title, body } = cardTextOffsets(h, cap);
+        expect(title, `h=${h} cap=${cap}`).toBeGreaterThanOrEqual(0);
+        expect(body, `h=${h} cap=${cap}`).toBeGreaterThanOrEqual(title + titleH);
+        expect(cardTagY(h), `h=${h} cap=${cap}`).toBeGreaterThanOrEqual(body + 11);
+        expect(cardTagY(h) + 11, `h=${h} cap=${cap}`).toBeLessThanOrEqual(h - 11);
+      }
+    }
     expect(cardTagY(48)).toBe(26);
     expect(cardTagY(48) + 11).toBe(48 - 11);
     expect(cardTagY(50)).toBe(28);
@@ -115,8 +129,8 @@ describe('card copy', () => {
         };
       }
     ).__nyanUi.snapshot();
-    expect(snapshot.texts.find((t) => t.id === 'morning.card.1.title')!.cssRect.y).toBe(3);
-    expect(snapshot.texts.find((t) => t.id === 'morning.card.1.body')!.cssRect.y).toBe(15);
+    expect(snapshot.texts.find((t) => t.id === 'morning.card.1.title')!.cssRect.y).toBe(6);
+    expect(snapshot.texts.find((t) => t.id === 'morning.card.1.body')!.cssRect.y).toBe(17);
     card.destroy();
   });
   it('replaces title and body when the morning choices are re-dealt', () => {

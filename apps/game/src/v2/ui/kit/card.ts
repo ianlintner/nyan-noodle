@@ -38,12 +38,20 @@ export const cardTextMaxWidth = (cardW: number): number =>
  * Short cards pack the two 11px lines at 3/15 so a 11px tag can still sit
  * above the bottom accent rule (see cardTagY) without shrinking type.
  */
-export const cardTextOffsets = (h: number): { title: number; body: number } => {
-  if (h >= 78) return { title: 8, body: 38 };
-  if (h >= 50) return { title: 3, body: 15 };
-  // Shortest allowed cards (h >= 48): back the three 11px lines up from the
-  // tag's rule-clearing position so title/body/tag never overlap.
-  return { title: h - 44, body: h - 33 };
+export const cardTextOffsets = (
+  h: number,
+  titleCapHeight: number = 7,
+): { title: number; body: number } => {
+  // Title line height scales with the cap (11px at cap 7); body and tag are
+  // fixed 11px lines. Packing must use the actual title height, not assume 11.
+  const titleH = Math.max(11, Math.round((11 * titleCapHeight) / 7));
+  const tag = cardTagY(h);
+  if (h >= 78) {
+    const body = Math.max(38, 8 + titleH);
+    if (body + 11 <= tag) return { title: 8, body };
+  }
+  // Short cards: back title/body up from the tag's rule-clearing position.
+  return { title: tag - 11 - titleH, body: tag - 11 };
 };
 
 /**
@@ -93,7 +101,7 @@ export function createCard(
   const titleText = createPixelText(scene, {
     id: `${id}.title`,
     x: x + padX(),
-    y: y + cardTextOffsets(currentH).title,
+    y: y + cardTextOffsets(currentH, titleCapHeight ?? 14).title,
     text: title,
     role: 'title',
     color: 'ink',
@@ -104,7 +112,7 @@ export function createCard(
   const bodyText = createPixelText(scene, {
     id: `${id}.body`,
     x: x + padX(),
-    y: y + cardTextOffsets(currentH).body,
+    y: y + cardTextOffsets(currentH, titleCapHeight ?? 14).body,
     text: cardBodyText(body, currentW),
     role: 'body',
     color: 'ink',
@@ -133,7 +141,7 @@ export function createCard(
       titleText,
       `${id}.title`,
       currentX + px,
-      currentY + cardTextOffsets(currentH).title,
+      currentY + cardTextOffsets(currentH, currentCap).title,
       parent,
       currentTitle,
       currentCap,
@@ -143,7 +151,7 @@ export function createCard(
       bodyText,
       `${id}.body`,
       currentX + px,
-      currentY + cardTextOffsets(currentH).body,
+      currentY + cardTextOffsets(currentH, currentCap).body,
       parent,
       cardBodyText(currentBody, currentW),
       7,
