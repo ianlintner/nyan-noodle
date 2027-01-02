@@ -100,15 +100,32 @@ export function expectMorningClear(s: FullSnapshot, touch: boolean, where: strin
     expectInside(c.cssRect, screen, `${where}: ${c.id} frame`);
   }
   for (const t of s.texts.filter((item) => item.id.startsWith('morning.card.'))) {
-    const ink: Rect = { ...t.cssRect, h: t.capHeightCss };
+    // Use the full registered line box (cap + descenders), not just the cap
+    // strip: ink can reach the bottom of the 11px line cell.
+    const ink: Rect = { ...t.cssRect };
     expectInside(t.parentRect, screen, `${where}: ${t.id} parent`);
     expectInside(ink, t.parentRect, `${where}: "${t.text}" (${t.id}) inside card`);
     expectInside(ink, screen, `${where}: "${t.text}" (${t.id}) on screen`);
-    // Card_parchment teal rule sits at parentRight-9; keep >=11 UI px from
-    // the card's right edge (rule + 2px gap) for every morning text.
-    const rightGapUi = (t.parentRect.x + t.parentRect.w - ink.x - ink.w) / (s.uiZoom / s.dpr);
-    expect(rightGapUi, `${where}: "${t.text}" (${t.id}) clears teal rule`).toBeGreaterThanOrEqual(
-      11,
+    // Teal rules sit at parentRight-9 and parentBottom-9 (nine-slice
+    // bottom inset 10, rule at source h-10+1). Keep ink 2px inside each
+    // rule: >=11 UI px from the card edges. The 1px left edge needs the
+    // pad (6 UI px) minus that edge: >=5. Tolerance absorbs CSS projection
+    // rounding at fractional DPR (e.g. 10.999999999999998).
+    const scale = s.uiZoom / s.dpr;
+    const tol = 1e-6;
+    const rightGapUi = (t.parentRect.x + t.parentRect.w - ink.x - ink.w) / scale;
+    expect(
+      rightGapUi,
+      `${where}: "${t.text}" (${t.id}) clears right teal rule`,
+    ).toBeGreaterThanOrEqual(11 - tol);
+    const bottomGapUi = (t.parentRect.y + t.parentRect.h - ink.y - ink.h) / scale;
+    expect(
+      bottomGapUi,
+      `${where}: "${t.text}" (${t.id}) clears bottom teal rule`,
+    ).toBeGreaterThanOrEqual(11 - tol);
+    const leftGapUi = (ink.x - t.parentRect.x) / scale;
+    expect(leftGapUi, `${where}: "${t.text}" (${t.id}) clears left edge`).toBeGreaterThanOrEqual(
+      5 - tol,
     );
   }
   for (const [i, card] of cards.entries()) {

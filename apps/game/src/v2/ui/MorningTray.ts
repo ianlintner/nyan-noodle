@@ -6,7 +6,7 @@ import type Phaser from 'phaser';
 import { live } from '@nyan-noodle/sim';
 import type { Rect, ViewportModel } from '../boot/viewport';
 import { layout } from './layout/table';
-import { createCard, cardPadX, cardTextMaxWidth, CARD_W, CARD_H } from './kit/card';
+import { createCard, cardPadX, cardTagY, cardTextMaxWidth, CARD_W, CARD_H } from './kit/card';
 import { createFitButton } from './fitButton';
 import { catalogLayout, morningRowHeight } from './catalogLayout';
 import { createPixelText, measurePixelText, setPixelTextPosition, destroyPixelText } from './text';
@@ -164,7 +164,7 @@ export function createMorningTray(
         tags[i]!,
         `morning.card.${i}.tag`,
         slot.x + cardPadX(slot.w),
-        slot.y + Math.min(70, slot.h - 16),
+        slot.y + cardTagY(slot.h),
         slot,
         label.title,
         7,

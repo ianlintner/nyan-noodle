@@ -33,6 +33,21 @@ export const cardPadX = (cardW: number): number => (cardW < CARD_W ? 6 : 8);
 export const cardTextMaxWidth = (cardW: number): number =>
   Math.max(1, cardW - cardPadX(cardW) - 11);
 
+/**
+ * Vertical offsets (UI px) for title/body inside a card of height `h`.
+ * Short cards pack the two 11px lines at 3/15 so a 11px tag can still sit
+ * above the bottom accent rule (see cardTagY) without shrinking type.
+ */
+export const cardTextOffsets = (h: number): { title: number; body: number } =>
+  h < 78 ? { title: 3, body: 15 } : { title: 8, body: 38 };
+
+/**
+ * Tag offset keeping its full 11px line (descenders included) 2px clear of
+ * the bottom accent rule, which the nine-slice paints at h-9: ink must end
+ * by h-11, so y <= h-22. Tall cards keep the historical 70.
+ */
+export const cardTagY = (h: number): number => Math.max(27, Math.min(70, h - 22));
+
 /** Wrap body copy only when a narrow card (e.g. 320px Large UI) cannot fit it on one line. */
 export const cardBodyText = (body: string, cardW: number): string =>
   wrapPixelText(body, Math.max(1, cardW - cardPadX(cardW) - 9), 7);
@@ -73,7 +88,7 @@ export function createCard(
   const titleText = createPixelText(scene, {
     id: `${id}.title`,
     x: x + padX(),
-    y: y + 8,
+    y: y + cardTextOffsets(currentH).title,
     text: title,
     role: 'title',
     color: 'ink',
@@ -84,7 +99,7 @@ export function createCard(
   const bodyText = createPixelText(scene, {
     id: `${id}.body`,
     x: x + padX(),
-    y: y + 38,
+    y: y + cardTextOffsets(currentH).body,
     text: cardBodyText(body, currentW),
     role: 'body',
     color: 'ink',
@@ -113,7 +128,7 @@ export function createCard(
       titleText,
       `${id}.title`,
       currentX + px,
-      currentY + (currentH < 78 ? 4 : 8),
+      currentY + cardTextOffsets(currentH).title,
       parent,
       currentTitle,
       currentCap,
@@ -123,7 +138,7 @@ export function createCard(
       bodyText,
       `${id}.body`,
       currentX + px,
-      currentY + (currentH < 78 ? 20 : 38),
+      currentY + cardTextOffsets(currentH).body,
       parent,
       cardBodyText(currentBody, currentW),
       7,

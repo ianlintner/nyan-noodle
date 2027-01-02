@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 vi.mock('phaser', () => ({ default: {} }));
 
 import { installAuditHook } from '../audit';
-import { createCard, cardTextMaxWidth } from './card';
+import { createCard, cardTagY, cardTextMaxWidth, cardTextOffsets } from './card';
 
 beforeAll(() => installAuditHook(() => true));
 
@@ -28,7 +28,7 @@ const scene = {
   add: {
     container: () => obj(),
     nineslice: vi.fn(() => obj()),
-    bitmapText: () => obj(),
+    bitmapText: vi.fn(() => obj()),
   },
 } as unknown as Phaser.Scene;
 
@@ -74,6 +74,39 @@ describe('card copy', () => {
     const title = snapshot.texts.find((t) => t.id === 'morning.card.0.title')!;
     expect(title.cssRect.w).toBe(57);
     expect(title.capHeightUi).toBe(7);
+    // The drawn label itself is squeezed horizontally (57/59), not just the
+    // audit box: if fitLine stopped scaling, this fails.
+    const labels = vi.mocked(scene.add.bitmapText).mock.results;
+    expect(labels.at(-2)!.value.setScale).toHaveBeenCalledWith(57 / 59, 1);
+    card.destroy();
+  });
+  it('packs short cards so title, body and tag all clear the bottom rule', () => {
+    expect(cardTextOffsets(50)).toEqual({ title: 3, body: 15 });
+    expect(cardTextOffsets(120)).toEqual({ title: 8, body: 38 });
+    // Tag line (11px) ends by h-11: 2px inside the h-9 rule.
+    expect(cardTagY(50)).toBe(28);
+    expect(cardTagY(50) + 11).toBe(50 - 11);
+    expect(cardTagY(86)).toBe(64);
+    expect(cardTagY(120)).toBe(70);
+    const card = createCard(scene, {
+      id: 'morning.card.1',
+      x: 0,
+      y: 0,
+      w: 74,
+      h: 50,
+      title: 'Cozy broth',
+      body: 'Warm bowls',
+      titleCapHeight: 7,
+    });
+    const snapshot = (
+      globalThis as unknown as {
+        __nyanUi: {
+          snapshot: () => { texts: Array<{ id: string; cssRect: { y: number; h: number } }> };
+        };
+      }
+    ).__nyanUi.snapshot();
+    expect(snapshot.texts.find((t) => t.id === 'morning.card.1.title')!.cssRect.y).toBe(3);
+    expect(snapshot.texts.find((t) => t.id === 'morning.card.1.body')!.cssRect.y).toBe(15);
     card.destroy();
   });
   it('replaces title and body when the morning choices are re-dealt', () => {

@@ -126,6 +126,7 @@ test.describe('v2 Large UI responsive phone layout (t_185a8b87)', () => {
   const pocket: Size = { label: '320x480', width: 320, height: 480, dpr: 3, touch: true };
   const low = { ...pocket, dpr: 1, label: '320x480-dpr1' };
   const fractional = { ...pocket, height: 568, dpr: 2.4, label: '320x568-dpr2.4' };
+  const reported = { ...pocket, height: 568, dpr: 2, label: '320x568-dpr2' };
   const notched = { ...ANDROID, label: '360x640-insets' };
   const short = { ...pocket, width: 480, height: 320, label: '480x320' };
   const cases = [
@@ -134,6 +135,8 @@ test.describe('v2 Large UI responsive phone layout (t_185a8b87)', () => {
       largeUi: true,
       late: true,
     })),
+    { size: reported, largeUi: true, late: true },
+    { size: reported, largeUi: false, late: true },
     ...phoneCorners,
     ...otherScreens,
     { size: pocket, largeUi: false, late: false },
